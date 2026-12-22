@@ -5,6 +5,8 @@
 #include "DSP/Spectral/LsaGain.h"
 #include "Support/Signals.h"
 
+#include "DSP/Core/SlidingQuantile.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <complex>
@@ -187,4 +189,31 @@ TEST_CASE ("Parameter table is consistent", "[core][parameters]")
     CHECK (findParam ("nothing") == Param::Count);
     for (int m = 0; m < kNumModules; ++m)
         CHECK (std::string (paramInfo (commonParam ((ModuleId) m, Common::Order)).name) == "Order");
+}
+
+TEST_CASE ("Sliding quantile equals the sorted window", "[core]")
+{
+    constexpr int series = 5, window = 64;
+    zygote::repair::SlidingQuantile q;
+    q.prepare (series, window, -8.0f, 8.0f);
+    const auto x = gaussian (series * 600, 3, 2.0f);
+    for (int t = 0; t < 600; ++t)
+    {
+        q.push (x.data() + t * series, series, 50, 0.1f);
+        if (t % 37 != 0 && t != 599)
+            continue;
+        for (int s = 0; s < series; ++s)
+        {
+            std::vector<float> v;
+            for (int j = std::max (0, t - 49); j <= t; ++j)
+                v.push_back (x[(size_t) (j * series + s)]);
+            std::sort (v.begin(), v.end());
+            // Between the neighbours of the exact place, to one level.
+            const int place = (int) (0.1f * (float) v.size());
+            INFO ("value " << t << ", series " << s);
+            CHECK (q.get (s) > v[(size_t) std::max (0, place - 1)] - 0.13f);
+            CHECK (q.get (s) < v[(size_t) std::min ((int) v.size() - 1, place + 1)] + 0.13f);
+        }
+    }
+    CHECK (q.size() == 50);
 }

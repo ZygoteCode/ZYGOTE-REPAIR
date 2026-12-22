@@ -1,6 +1,7 @@
 #include "DSP/Modules/DeClip.h"
 
 #include "DSP/Core/FastMath.h"
+#include "DSP/Core/Tune.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,7 +87,7 @@ void DeClip::prepare (double sampleRate, int)
     fs = sampleRate;
     const double rate = std::max (1.0, fs / 48000.0);
     longestRun = (int) std::lround (0.005 * fs);
-    const int maxReach = (int) std::lround (512 * rate) + 64, maxHop = (int) std::lround (128 * rate) + 8;
+    const int maxReach = (int) std::lround (1024 * rate) + 64, maxHop = (int) std::lround (256 * rate) + 8;
     const int maxFrame = 4096 * (rate > 1.5 ? (rate > 3.0 ? 4 : 2) : 1);
     lineSize = 2 * maxFrame + maxReach + maxHop + (int) std::lround (2200 * rate) + 8192;
     ar.prepare (160, (int) std::lround (2100 * rate) + maxReach + maxHop, 4);
@@ -102,6 +103,7 @@ void DeClip::prepare (double sampleRate, int)
         c.in.assign ((std::size_t) (2 * lineSize), 0.0f);
         c.out.assign ((std::size_t) (2 * lineSize), 0.0f);
         c.sparse.assign ((std::size_t) lineSize, 0.0f);
+        c.fused.assign ((std::size_t) lineSize, 0.0f);
         c.frame.assign ((std::size_t) maxFrame, 0.0f);
         c.target.assign ((std::size_t) maxFrame, 0.0f);
         c.kind.assign ((std::size_t) maxFrame, 0);
@@ -117,6 +119,15 @@ void DeClip::prepare (double sampleRate, int)
     for (int i = 0; i < 3; ++i)
         fft[(std::size_t) i].prepare (2 * (maxFrame >> (2 - i)));
     frameSize = 0;
+    fusionSize = 2048 * (rate > 1.5 ? (rate > 3.0 ? 4 : 2) : 1);
+    fusionHop = fusionSize / 4;
+    fusionFft.prepare (fusionSize);
+    fusionWindow.resize ((std::size_t) fusionSize);
+    for (int i = 0; i < fusionSize; ++i)
+        fusionWindow[(std::size_t) i] = (float) std::sin (kPi * (i + 0.5) / fusionSize);
+    for (auto* v : { &firstRe, &firstIm, &secondRe, &secondIm })
+        v->assign ((std::size_t) fusionSize / 2 + 1, 0.0f);
+    disagreement.assign ((std::size_t) fusionSize / 2 + 2, 0.0f);
     reset();
 }
 
@@ -124,7 +135,7 @@ void DeClip::reset() noexcept
 {
     for (auto& c : channel)
     {
-        for (auto* v : { &c.in, &c.out, &c.sparse })
+        for (auto* v : { &c.in, &c.out, &c.sparse, &c.fused })
             std::fill (v->begin(), v->end(), 0.0f);
         c.level = {};
         c.done = lineSize;
@@ -132,7 +143,7 @@ void DeClip::reset() noexcept
         c.iteration = 0;
     }
     clock = lineSize; // times are positive
-    fill = frameFill = 0;
+    fill = frameFill = fusionFill = 0;
     activity = overshoot = 0.0;
     event = {};
 }
@@ -149,8 +160,9 @@ int DeClip::configure (const ParamSet& p, Quality, int) noexcept
     }
     else
     {
-        reach = (int) std::lround ((128 << length) * rate);
-        hop = (int) std::lround ((length == 0 ? 64 : 128) * rate);
+        // Hybrid waits for the sparse frames anyway: the autoregressive solution may look twice as far ahead.
+        reach = (int) std::lround (((method == 3 ? 256 : 128) << length) * rate);
+        hop = (int) std::lround ((length == 0 ? 64 : 128) * (method == 3 ? 2 : 1) * rate);
     }
     latency = reach + hop;
     if (method >= 2)
@@ -165,6 +177,9 @@ int DeClip::configure (const ParamSet& p, Quality, int) noexcept
         }
         frameHop = frameSize / 2;
         latency = std::max (latency, frameSize + frameHop);
+        solved = latency;
+        if (method == 3)
+            latency += fusionSize;
     }
     reset();
     return latency;
@@ -402,6 +417,53 @@ void DeClip::finishFrame (Channel& c) noexcept
     c.busy = false;
 }
 
+/** Hybrid. Two reconstructions with nothing in common but the known samples: where they agree they are probably right, and
+    their difference D shows how wrong they are, bin by bin, without knowing the original. With independent errors the mean
+    Z of both carries the error power w (1 - w) |D|^2, which a Wiener gain takes out. Above 1.5 kHz the autoregressive one
+    has more say: there the sparse one is rough. Works on the segment that ends at `end`; only clipped samples use it. */
+void DeClip::fuse (Channel& c, std::int64_t end) noexcept
+{
+    const std::int64_t start = end - fusionSize;
+    const float* in = at (c.in, start);
+    const float* out = at (c.out, start);
+    int count = 0;
+    for (int i = 0; i < fusionSize; ++i)
+        count += out[i] != in[i] || c.sparse[(std::size_t) ((start + i) % lineSize)] != 0.0f;
+    if (count == 0)
+        return;
+    for (int i = 0; i < fusionSize; ++i)
+        wTime[(std::size_t) i] = out[i] * fusionWindow[(std::size_t) i];
+    fusionFft.forward (wTime.data(), firstRe.data(), firstIm.data());
+    for (int i = 0; i < fusionSize; ++i)
+        wTime[(std::size_t) i] = (in[i] + c.sparse[(std::size_t) ((start + i) % lineSize)]) * fusionWindow[(std::size_t) i];
+    fusionFft.forward (wTime.data(), secondRe.data(), secondIm.data());
+    const int bins = fusionSize / 2 + 1;
+    disagreement[0] = 0.0f;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float dr = firstRe[i] - secondRe[i], di = firstIm[i] - secondIm[i];
+        disagreement[i + 1] = disagreement[i] + dr * dr + di * di;
+    }
+    const float hz = (float) (fs / fusionSize), low = (float) ZR_TUNED (clipLow, 0.55), high = (float) ZR_TUNED (clipHigh, 0.78), turn = (float) ZR_TUNED (clipTurn, 1500.0);
+    const float trust = (float) ZR_TUNED (clipTrust, 1.0);
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float w = low + (high - low) * std::clamp (fastLog2 (std::max (1.0f, (float) k * hz) / turn) + 0.5f, 0.0f, 1.0f);
+        const float re = w * firstRe[i] + (1.0f - w) * secondRe[i], im = w * firstIm[i] + (1.0f - w) * secondIm[i];
+        const int a = std::max (0, k - 2), b = std::min (bins, k + 3);
+        const float error = trust * w * (1.0f - w) * (disagreement[(std::size_t) b] - disagreement[(std::size_t) a]) / (float) (b - a);
+        const float g = std::max (0.02f, 1.0f - error / (re * re + im * im + 1.0e-20f));
+        firstRe[i] = re * g;
+        firstIm[i] = im * g;
+    }
+    fusionFft.inverse (firstRe.data(), firstIm.data(), wTime.data());
+    // The squares of four overlapping windows sum to two.
+    for (int i = 0; i < fusionSize; ++i)
+        c.fused[(std::size_t) ((start + i) % lineSize)] += 0.5f * wTime[(std::size_t) i] * fusionWindow[(std::size_t) i];
+}
+
 // ---- processing -------------------------------------------------------------------------------------------
 
 /** Collects repaired samples into events of the defect graph: a gap of 20 ms or a length of 0.3 s closes one. */
@@ -443,7 +505,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     int done = 0;
     while (done < n)
     {
-        const int m = std::min ({ n - done, hop - fill, method >= 2 ? frameHop - frameFill : hop });
+        const int m = std::min ({ n - done, hop - fill, method >= 2 ? frameHop - frameFill : hop, fusionHop - fusionFill });
         for (int c = 0; c < channels; ++c)
         {
             auto& ch = channel[(std::size_t) c];
@@ -453,6 +515,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                 store (ch.in, clock + i, v);
                 store (ch.out, clock + i, v);
                 ch.sparse[(std::size_t) ((clock + i) % lineSize)] = 0.0f;
+                ch.fused[(std::size_t) ((clock + i) % lineSize)] = 0.0f;
                 ch.level[0].push (v, shortest, longestRun);
                 ch.level[1].push (-v, shortest, longestRun);
             }
@@ -500,6 +563,14 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
             }
             frameFill = frameFill == frameHop ? 0 : frameFill;
         }
+        fusionFill += m;
+        if (fusionFill == fusionHop)
+        {
+            fusionFill = 0;
+            if (method == 3)
+                for (int c = 0; c < channels; ++c)
+                    fuse (channel[(std::size_t) c], clock - solved);
+        }
         for (int c = 0; c < channels; ++c)
         {
             auto& ch = channel[(std::size_t) c];
@@ -512,7 +583,14 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                 if (method >= 2)
                 {
                     const float s = ch.sparse[(std::size_t) ((first + i) % lineSize)];
-                    d = method == 2 ? s : 0.5f * (d + s);
+                    if (method == 2)
+                        d = s;
+                    else if (d != 0.0f || s != 0.0f)
+                    {
+                        // A clipped sample was at least as large as what is left of it.
+                        const float v = ch.fused[(std::size_t) ((first + i) % lineSize)];
+                        d = (in[i] >= 0.0f ? std::max (v, in[i]) : std::min (v, in[i])) - in[i];
+                    }
                 }
                 float y = in[i];
                 if (d != 0.0f)

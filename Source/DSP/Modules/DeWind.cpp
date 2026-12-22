@@ -7,6 +7,11 @@
 
 namespace zygote::repair
 {
+namespace
+{
+constexpr int kRatioWindow = 512; // values, 10.7 ms apart
+}
+
 void DeWind::prepare (double, int maxBinsIn)
 {
     stage.prepare (maxBinsIn);
@@ -14,13 +19,15 @@ void DeWind::prepare (double, int maxBinsIn)
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
     {
-        for (auto* v : { &c.average, &c.memoryRe, &c.memoryIm, &c.pastPower, &c.nowPower, &c.tonal, &c.wind, &c.gain, &c.clean })
+        for (auto* v : { &c.average, &c.memoryRe, &c.memoryIm, &c.pastPower, &c.nowPower, &c.tonal, &c.wind, &c.gain, &c.clean, &c.now })
             v->assign (n, 0.0f);
+        c.ratio.prepare (maxBins, kRatioWindow, -28.0f, 4.0f);
         c.historyRe.assign (n * kMaxLag, 0.0f);
         c.historyIm.assign (n * kMaxLag, 0.0f);
     }
-    for (auto* v : { &weight, &position, &density, &harmonic, &possible, &work, &crossRe, &crossIm, &power0, &power1 })
+    for (auto* v : { &weight, &position, &density, &harmonic, &possible, &chance, &work, &crossRe, &crossIm, &power0, &power1 })
         v->assign (n, 0.0f);
+    prefix.assign (n + 1, 0.0f);
     (void) LsaTable::instance();
 }
 
@@ -32,6 +39,7 @@ void DeWind::configure (const ParamSet& p, const SpectralLayout& l) noexcept
     bins = l.bins;
     norm = 1.0 / ((double) l.size * l.size);
     lag = std::clamp (l.size / l.hop, 1, kMaxLag);
+    every = std::max (1, (int) std::lround (0.0107 / l.hopSeconds()));
     for (int k = 0; k < bins; ++k)
     {
         const double hz = std::max (k * l.binHz(), 0.5 * l.binHz());
@@ -54,13 +62,15 @@ void DeWind::reset() noexcept
         std::fill (c.gain.begin(), c.gain.end(), 1.0f);
         c.slope = 3.0f;
         c.turbulent = c.scene = c.presence = c.level = 0.0f;
+        c.low = 0.0f;
+        c.ratio.reset();
         c.since = -1;
     }
     std::fill (crossRe.begin(), crossRe.end(), 0.0f);
     std::fill (crossIm.begin(), crossIm.end(), 0.0f);
     std::fill (power0.begin(), power0.end(), 0.0f);
     std::fill (power1.begin(), power1.end(), 0.0f);
-    historyAt = seen = 0;
+    historyAt = seen = waited = 0;
     talking = pitch = pause = heard = 0.0f;
 }
 
@@ -108,6 +118,7 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
         const float x = re[k], y = im[k], u = pastRe[k], v = pastIm[k], n = (float) norm;
         const float now = (x * x + y * y) * n + 1.0e-16f;
         c.average[i] = now + a * (c.average[i] - now);
+        c.now[i] = now;
         const float cr = (x * u + y * v) * n, ci = (y * u - x * v) * n, before = (u * u + v * v) * n;
         c.memoryRe[i] = m * c.memoryRe[i] + (1.0f - m) * cr;
         c.memoryIm[i] = m * c.memoryIm[i] + (1.0f - m) * ci;
@@ -150,19 +161,49 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
     const float follow = layout.coefficient (0.4);
     c.slope = slope + (1.0f - (1.0f - follow) * c.presence * (1.0f - talking)) * (c.slope - slope); // learned while nobody speaks
 
-    // 3. Is it wind? Loud enough against the voice, steep, and without phase memory: a bass note keeps its phase.
-    double modelled = 1.0e-14, turbulent = 0.0, all = 1.0e-14;
-    for (int k = 0; k < top; ++k)
+    // 3. The wind: its level below 60 Hz times the shape of its spectrum.
     {
-        // In a pause the wind is what is there; else it is what the line says.
-        const auto i = (std::size_t) k;
-        const float modelledPower = fastExp2 (line - slope * position[i]);
-        c.wind[i] = modelledPower + pause * (float) ZR_TUNED (windLocal, 1.0) * std::max (0.0f, c.average[i] - modelledPower);
+        const int edge = std::max (2, (int) (66.0 / layout.binHz()) + 1);
+        float now = 1.0e-16f;
+        for (int k = 1; k < edge; ++k)
+            now += (re[k] * re[k] + im[k] * im[k]) * (float) norm / (float) (edge - 1);
+        const float g = layout.coefficient (ZR_TUNED (windGust, 0.020));
+        c.low = now + g * (c.low - now);
+        const float base = fastLog2 (c.low);
+        if (waited == 0)
+        {
+            for (int k = 0; k < top; ++k)
+                work[(std::size_t) k] = fastLog2 (c.average[(std::size_t) k]) - base;
+            c.ratio.push (work.data(), top, (int) (ZR_TUNED (windWindow, 4.0) / (every * layout.hopSeconds())), (float) ZR_TUNED (windQuantile, 0.05));
+        }
+        // Until a second of it has been heard, no more than 9 dB less per octave above 47 Hz.
+        const float known = std::min (1.0f, (float) c.ratio.size() / 60.0f);
+        for (int k = 0; k < top; ++k)
+        {
+            const auto i = (std::size_t) k;
+            const float seenShape = c.ratio.get (std::max (1, k)), usual = -3.0f * std::max (0.0f, position[i] + 1.09f);
+            work[i] = known * seenShape + (1.0f - known) * std::min (seenShape, usual);
+        }
+        // Smoothed over a third of an octave.
+        prefix[0] = 0.0f;
+        for (int k = 0; k < top; ++k)
+            prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + work[(std::size_t) k];
+        const float bias = (float) ZR_TUNED (windBias, 2.0), mix = (float) ZR_TUNED (windLine, 0.0);
+        for (int k = 0; k < top; ++k)
+        {
+            const auto i = (std::size_t) k;
+            const int h = (int) ((float) k * 0.122f), lo = std::max (0, k - h), hi = std::min (top, k + h + 1);
+            const float wind = base + (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) / (float) (hi - lo) + bias;
+            c.wind[i] = fastExp2 (wind + mix * (line - slope * position[i] + 2.0f - wind));
+        }
     }
+
+    // 4. Is it wind? Loud enough against the voice, steep, and without phase memory: a bass note keeps its phase.
+    double modelled = 1.0e-14, turbulent = 0.0, all = 1.0e-14;
     for (int k = 0; k < upper; ++k)
     {
         const auto i = (std::size_t) k;
-        modelled += std::min (c.wind[i], c.average[i]);
+        modelled += std::min (fastExp2 (line - slope * position[i]) + pause * std::max (0.0f, c.average[i] - fastExp2 (line - slope * position[i])), c.average[i]);
         if (k >= lowest || k * layout.binHz() < 35.0)
             continue; // around zero frequency a tone meets its own mirror image and has no steady phase
         // Right after an onset there is no earlier frame to compare with: no proof of turbulence.
@@ -183,38 +224,61 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
     c.presence = (float) smoothstep (c.scene, 0.2, 0.55);
 }
 
-/** Gain of one channel from the wind power in c.wind. */
+/** Where the voice can be, as a prior probability for every bin. */
+void DeWind::expectVoice (const ParamSet& p) noexcept
+{
+    const float trust = 0.4f + (float) p.unit (Param::WindVoice);
+    const float onHarmonic = (float) ZR_TUNED (windHarmonic, 0.9), between = (float) ZR_TUNED (windBetween, 0.02), other = (float) ZR_TUNED (windUnvoiced, 0.5);
+    const float width = (float) ZR_TUNED (windWidth, 22.0), lowest = (float) ZR_TUNED (windLowest, 120.0), fade = (float) ZR_TUNED (windFade, 1200.0);
+    const float idle = (float) ZR_TUNED (windIdle, 0.15);
+    const float v = pitch > 0.0f ? talking : 0.0f;
+    for (int k = 0; k < top; ++k)
+    {
+        const float f = (float) (k * layout.binHz());
+        float h = 0.0f;
+        if (v > 0.0f && f > 0.6f * pitch)
+        {
+            const float d = (f - pitch * std::max (1.0f, std::floor (f / pitch + 0.5f))) / (width + 0.012f * f);
+            h = fastExp2 (-0.7213475f * d * d);
+            h += (1.0f - h) * 0.6f * std::clamp ((f - fade) * 0.001f, 0.0f, 1.0f); // the pitch is not exact enough up there
+        }
+        const float u = std::clamp (0.5f * fastLog2 (std::max (f, 1.0f) / lowest), 0.0f, 1.0f) * (idle + (1.0f - idle) * heard);
+        const float q = v * (onHarmonic * h + between) + (1.0f - v) * other * u;
+        chance[(std::size_t) k] = std::clamp (q * trust, 0.001f, 0.97f);
+    }
+}
+
+/** Gain of one channel from the wind power in c.wind: log-spectral amplitude, weighted with the probability that a voice is
+    there at all (Cohen and Berdugo 2001). */
 void DeWind::computeGain (Channel& c, const SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
     const auto& lsa = LsaTable::instance();
-    const float reduction = (float) p.get (Param::WindReduction), floor = fastDbToGain (-reduction);
-    // The line lies below the mean of a fluctuating power, and more is taken out while nobody speaks.
-    const float over = (float) (ZR_TUNED (windOver, 4.5) + (ZR_TUNED (windOverVoice, 3.0) - ZR_TUNED (windOver, 4.5)) * talking);
-    const float keep = std::pow ((float) ZR_TUNED (windPriorMemory, 0.92), (float) (layout.hopSeconds() / 0.008));
-    const float protect = (float) p.unit (Param::WindVoice), bass = (float) p.unit (Param::WindBass);
+    const float reduction = (float) p.get (Param::WindReduction);
+    const float keep = std::pow ((float) ZR_TUNED (windPriorMemory, 0.92), (float) (layout.hopSeconds() / 0.0053333));
+    const float bass = (float) p.unit (Param::WindBass), least = fastDbToPower ((float) ZR_TUNED (windXiMin, -28.0));
     const float transient = (float) p.unit (Param::WindTransient) * std::clamp (voice.onset / 9.0f - 0.2f, 0.0f, 1.0f) * heard; // the flutter of the wind is no attack
-    const float attack = layout.coefficient (0.006), release = layout.coefficient (0.05 * std::pow (0.35, p.unit (Param::WindAdaptive)));
+    const float attack = layout.coefficient (ZR_TUNED (windAttack, 0.001)), release = layout.coefficient (ZR_TUNED (windRelease, 0.004) * std::pow (0.35, p.unit (Param::WindAdaptive) - 0.6));
     const int bassTop = layout.bin (180.0);
+    const float bottom = 0.55f * (talking > 0.3f && pitch > 60.0f ? pitch : 110.0f); // no voice below it
     for (int k = 0; k < top; ++k)
     {
         const auto i = (std::size_t) k;
-        // What keeps its phase is a voice or a note, not turbulence.
-        const float w = c.wind[i] * (1.0f - (float) ZR_TUNED (windTonal, 0.95) * c.tonal[i]) * c.presence * weight[i] * over + 1.0e-18f;
-        const float gamma = std::min (c.average[i] / w, 1.0e6f);
-        const float instant = gamma > 1.0f ? gamma - 1.0f : 0.0f;
-        const float xi = std::max (keep * c.clean[i] / w + (1.0f - keep) * instant, 0.002f);
-        const float q = xi / (1.0f + xi);
-        float g = std::min (q * lsa.factor (std::max (q * gamma, 1.0e-4f)), 1.0f);
-        g = std::max (g, floor);
-        // The harmonics of the voice and what keeps its phase stand above the line: they are not turbulence.
-        const float sure = std::clamp ((gamma - 1.0f) * 0.5f, 0.0f, 1.0f);
-        const float hold = std::max (protect * harmonic[i], (k <= bassTop ? bass : 0.5f * protect) * c.tonal[i]) * sure;
-        g += (1.0f - g) * std::max (hold, transient * sure);
-        const float s = g > c.gain[i] ? attack : release;
-        c.gain[i] = g + s * (c.gain[i] - g);
-        c.clean[i] = c.gain[i] * c.gain[i] * c.average[i];
+        const float w = c.wind[i] * c.presence * weight[i] + 1.0e-18f;
+        const float gamma = std::min (c.now[i] / w, 1.0e6f), instant = gamma > 1.0f ? gamma - 1.0f : 0.0f;
+        const float xi = std::max (keep * c.clean[i] / w + (1.0f - keep) * instant, least), s = xi / (1.0f + xi), v = std::max (s * gamma, 1.0e-4f);
+        const float here = std::max (std::min (s * lsa.factor (v), 1.0f), 1.0e-4f);
+        // Notes of a bass keep their phase as a voice does.
+        const float q = std::max (chance[i], k <= bassTop ? bass * c.tonal[i] : 0.0f);
+        const float present = 1.0f / (1.0f + (1.0f - q) / q * (1.0f + xi) * fastExp2 (-1.442695f * std::min (v, 60.0f)));
+        const float f = (float) (k * layout.binHz()), depth = f < bottom ? 2.0f * reduction : reduction;
+        float g = fastExp2 (present * fastLog2 (here) - (1.0f - present) * depth * 0.1660964f);
+        g = std::max (g, fastDbToGain (-depth));
+        g += (1.0f - g) * transient * std::clamp ((gamma - 1.0f) * 0.5f, 0.0f, 1.0f) * chance[i];
+        const float a = g > c.gain[i] ? attack : release;
+        c.gain[i] = g + a * (c.gain[i] - g);
+        c.clean[i] = c.gain[i] * c.gain[i] * c.now[i];
     }
 }
 
@@ -232,11 +296,13 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
             weight[(std::size_t) k] = (float) (1.0 - smoothstep (std::log2 (std::max (1.0, k * layout.binHz()) / focus), 0.0, 1.0));
     }
     locateVoice (voice);
+    expectVoice (p);
 
     const int channels = frame.channels;
     for (int d = 0; d < channels; ++d)
         analyse (state[(std::size_t) d], frame.re[(std::size_t) d], frame.im[(std::size_t) d], frame);
     historyAt = (historyAt + 1) % lag;
+    waited = (waited + 1) % every;
     ++seen;
 
     const float stereo = channels == 2 ? (float) p.unit (Param::WindStereo) : 0.0f;

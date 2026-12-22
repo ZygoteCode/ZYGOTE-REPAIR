@@ -18,7 +18,8 @@ namespace zygote::repair
       the left have already been repaired, those to the right are solved together with the current ones and solved
       again with every new piece of signal; so a few milliseconds of look-ahead are enough.
     - Sparse: consistent sparse decomposition (analysis SPADE) of overlapping frames, worked off in small steps.
-    - Hybrid: the sparse solver begins at the autoregressive solution, the result is the mean of both. */
+    - Hybrid: the sparse solver begins at the autoregressive solution; both are then compared in the spectrum, and what
+      they disagree on is taken out of their mean. */
 class DeClip final : public TimeModule
 {
 public:
@@ -43,6 +44,7 @@ private:
     {
         std::vector<float> in, out;    // written twice: always contiguous
         std::vector<float> sparse;     // ring: overlap-add of the sparse estimate (difference to the input)
+        std::vector<float> fused;      // ring: overlap-add of what both reconstructions agree on
         std::array<Level, 2> level;    // positive, negative
         std::int64_t done = 0;         // samples before this time are final
         // sparse solver, one frame at a time
@@ -68,11 +70,12 @@ private:
     void beginFrame (Channel& c, std::int64_t start) noexcept;
     void iterate (Channel& c) noexcept;
     void finishFrame (Channel& c) noexcept;
+    void fuse (Channel& c, std::int64_t end) noexcept;
     void analyse (Channel& c) noexcept;
     void note (const ModuleContext& context, std::int64_t from, std::int64_t until, std::int64_t toInput) noexcept;
 
     double fs = 48000.0;
-    int lineSize = 0, reach = 256, hop = 128, latency = 0, method = 1, fill = 0, longestRun = 240;
+    int lineSize = 0, reach = 256, hop = 128, latency = 0, solved = 0, method = 1, fill = 0, longestRun = 240;
     int frameSize = 2048, frameHop = 1024, iterations = 40, frameFill = 0;
     std::int64_t clock = 0;
     // settings of the current block
@@ -87,6 +90,10 @@ private:
     std::vector<float> limit, frameWindow, wRe, wIm, wMag, wTime, zRe, zIm;
     std::array<RealFft, 3> fft; // one per look-ahead: configure() must not allocate
     int plan = 1;
+    // Hybrid: the two reconstructions checked against each other
+    RealFft fusionFft;
+    int fusionSize = 2048, fusionHop = 512, fusionFill = 0;
+    std::vector<float> fusionWindow, firstRe, firstIm, secondRe, secondIm, disagreement;
     std::array<Channel, kMaxChannels> channel;
     double activity = 0.0;
     double overshoot = 0.0;
