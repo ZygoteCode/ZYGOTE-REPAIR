@@ -10,12 +10,12 @@ namespace zygote::repair
 {
 /** Z-DEHUM: mains hum taken off instead of notched out (docs/mathematics/dsp_formulation.md, section 5).
 
-    Every harmonic of the hum is a slowly changing sinusoid A_h exp (j h phi). Its amplitude is read about every
-    20 ms in a band of 10 Hz, together with what lies half-way to the neighbouring harmonics. That second value says
-    how much voice there is at this moment, and the amplitudes are averaged with the inverse of it as weight: the
-    model learns in the pauses and between the partials of the voice and holds still while the voice covers the hum.
-    A deviation that keeps its phase is a real change of the hum and is followed; one that does not is a voice.
-    The model is subtracted without latency; the common rotation of all harmonics steers the frequency. */
+    Every harmonic of the hum is a slowly changing sinusoid A_h exp (j h phi). It is read about every 20 ms in a band
+    of 10 Hz, together with what lies half-way to the neighbouring harmonics: that second value says how much voice
+    there is at this moment. The amplitude is the value on which the readings of the last seconds agree, a location
+    estimate with heavy-tailed errors whose scale is the measured voice: the pauses and the gaps between the partials
+    of a voice count, a partial that lies on the harmonic does not. The model is subtracted without latency; the
+    common rotation of all harmonics steers the frequency. */
 class DeHum final : public TimeModule
 {
 public:
@@ -29,24 +29,34 @@ public:
     [[nodiscard]] double frequency() const noexcept { return found ? hz : 0.0; }
 
 private:
-    static constexpr int kHistory = 256; // steps, power of two
+    static constexpr int kHistory = 256;  // demodulated steps, power of two
+    static constexpr int kReadings = 256; // readings per harmonic, power of two (about 5 s)
     struct alignas (16) Lines
     {
         std::array<float, kMaxHarmonics> re {}, im {};
     };
+    struct Readings // written twice, so that the last kReadings are always contiguous
+    {
+        std::array<float, 2 * kReadings> re {}, im {}, around {};
+    };
+    struct Fit
+    {
+        double re = 0, im = 0, weight = 0, error = 0, support = 0, number = 0;
+    };
     struct Harmonic
     {
-        double sumR = 0, sumI = 0, weight = 0, weightedPower = 0; // inverse-variance average
-        double devR = 0, devI = 0, devPower = 0;                  // deviation from the model
-        double modelR = 0, modelI = 0;
+        double re = 0, im = 0; // amplitude in the coordinates of the hum
+        bool valid = false;
     };
     struct Channel
     {
-        Lines model, slope, sum;                 // amplitudes in use, their change per sample, running demodulation
-        std::vector<Lines> history;              // demodulated steps
+        Lines model, slope, sum;       // amplitudes in use, their change per sample, running demodulation
+        std::vector<Lines> history;    // demodulated steps
+        std::vector<Readings> reading; // one set per harmonic
         std::array<Harmonic, kMaxHarmonics> harmonic {};
     };
 
+    [[nodiscard]] Fit refine (const Readings& r, int count, double dynamic, double floor, double re, double im, int passes) const noexcept;
     void begin (double frequency) noexcept;      // starts a new model
     void endStep (int channels, const ParamSet& p) noexcept;
     void estimate (int channels, const ParamSet& p) noexcept;
@@ -59,7 +69,10 @@ private:
     std::array<Channel, kMaxChannels> channel;
     alignas (16) std::array<float, kMaxHarmonics> oscR {}, oscI {}, rotR {}, rotI {}, share {}, shareSlope {};
     std::array<float, kHistory> window {}, windowCos {}, windowSin {};
+    std::array<float, kReadings> decay {}; // weight of the age of a reading, oldest first
     double phase = 0.0, hz = 50.0, age = 0.0;
+    double offset = 0.0; // phase of the hum against the oscillators, in units of the fundamental
+    int readings = 0, readingPos = 0;
     bool found = false;
 
     // Detection of the fundamental: averaged spectrum of a decimated copy.

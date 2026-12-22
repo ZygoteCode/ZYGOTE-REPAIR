@@ -42,7 +42,10 @@ void DeHum::prepare (double sampleRate, int)
     sorted.assign (64, 0.0f);
     fft.prepare (kSpectrum);
     for (auto& c : channel)
+    {
         c.history.assign ((std::size_t) kHistory, Lines {});
+        c.reading.assign ((std::size_t) kMaxHarmonics, Readings {});
+    }
     reset();
 }
 
@@ -54,8 +57,8 @@ void DeHum::reset() noexcept
         c.harmonic.fill (Harmonic {});
         std::fill (c.history.begin(), c.history.end(), Lines {});
     }
-    fill = stepIndex = stepsSince = 0;
-    phase = age = 0.0;
+    fill = stepIndex = stepsSince = readings = readingPos = 0;
+    phase = age = offset = 0.0;
     found = false;
     share.fill (0.0f);
     shareSlope.fill (0.0f);
@@ -79,9 +82,8 @@ void DeHum::begin (double frequency) noexcept
 {
     hz = candidate = frequency;
     found = true;
-    age = 0.0;
-    stepsSince = 0;
-    fill = 0;
+    age = offset = 0.0;
+    stepsSince = fill = readings = readingPos = 0;
     for (auto& c : channel)
     {
         c.model = c.slope = c.sum = Lines {};
@@ -239,24 +241,83 @@ void DeHum::endStep (int channels, const ParamSet& p) noexcept
     loadOscillators();
 }
 
+/** Iteratively reweighted average of the readings: weight = age / (voice around the harmonic + squared distance from
+    the estimate), the maximum-likelihood location under errors with heavy tails. `support` counts the readings that
+    agree with the result, `error` is its variance. */
+DeHum::Fit DeHum::refine (const Readings& r, int count, double dynamic, double floor, double re0, double im0, int passes) const noexcept
+{
+    const int start = readingPos + kReadings - count; // oldest of the last `count`
+    const float* yr = r.re.data() + start;
+    const float* yi = r.im.data() + start;
+    const float* v = r.around.data() + start;
+    const float* d = decay.data() + kReadings - count;
+    const __m128 k = _mm_set1_ps ((float) dynamic), f = _mm_set1_ps ((float) floor);
+    Fit fit;
+    fit.re = re0;
+    fit.im = im0;
+    const auto total = [] (__m128 x) {
+        alignas (16) float t[4];
+        _mm_store_ps (t, x);
+        return (double) t[0] + t[1] + t[2] + t[3];
+    };
+    for (int pass = 0; pass < passes; ++pass)
+    {
+        const __m128 mr = _mm_set1_ps ((float) fit.re), mi = _mm_set1_ps ((float) fit.im);
+        __m128 sr = _mm_setzero_ps(), si = sr, sw = sr, se = sr, ss = sr, sq = sr;
+        for (int i = 0; i < count; i += 4) // count is a multiple of four
+        {
+            const __m128 a = _mm_loadu_ps (yr + i), b = _mm_loadu_ps (yi + i), near = _mm_loadu_ps (v + i), age4 = _mm_loadu_ps (d + i);
+            const __m128 dr = _mm_sub_ps (a, mr), di = _mm_sub_ps (b, mi);
+            const __m128 spread = _mm_add_ps (near, _mm_add_ps (_mm_mul_ps (dr, dr), _mm_mul_ps (di, di)));
+            const __m128 w = _mm_div_ps (age4, _mm_add_ps (f, _mm_mul_ps (k, spread)));
+            sr = _mm_add_ps (sr, _mm_mul_ps (w, a));
+            si = _mm_add_ps (si, _mm_mul_ps (w, b));
+            sw = _mm_add_ps (sw, w);
+            sq = _mm_add_ps (sq, _mm_mul_ps (w, w));
+            se = _mm_add_ps (se, _mm_mul_ps (_mm_mul_ps (w, w), spread));
+            ss = _mm_add_ps (ss, _mm_div_ps (_mm_mul_ps (age4, near), spread));
+        }
+        fit.weight = total (sw) + 1.0e-30;
+        fit.re = total (sr) / fit.weight;
+        fit.im = total (si) / fit.weight;
+        fit.error = total (se) / (fit.weight * fit.weight);
+        fit.support = total (ss);
+        fit.number = fit.weight * fit.weight / (total (sq) + 1.0e-30);
+    }
+    return fit;
+}
+
 /** New amplitudes, subtraction gains and frequency, about every 20 ms. */
 void DeHum::estimate (int channels, const ParamSet& p) noexcept
 {
-    const double t = stepsSince * step / fs;
-    const double trust0 = p.unit (Param::HumDynamic);
-    const double memory = 1.0 / (kPi * p.get (Param::HumWidth));
-    // Until the memory is filled every reading counts the same.
-    const double forget = std::exp (-t / std::min (memory, std::max (0.1, age)));
-    const double devSmooth = 1.0 - std::exp (-t / ZR_TUNED (humSteadyTime, 0.5));
-    const double depth = 1.0 - dbToGain (-p.get (Param::HumReduction)), upper = p.unit (Param::HumTilt);
-    const double overlap = (double) span * step / fs / t * 0.6;
-    const int used = std::min (harmonics, std::max (1, (int) (0.48 * fs / hz)));
     const int ramp = std::max (4, span / 8) * step; // the next estimate comes after this many samples
+    const double t = ramp / fs;
+    const double dynamic = p.unit (Param::HumDynamic);
+    const double level = std::pow (1.0 - dynamic, ZR_TUNED (humDynPow, 4.0));
+    const double memory = 1.0 / (kPi * p.get (Param::HumWidth));
+    const double depth = 1.0 - dbToGain (-p.get (Param::HumReduction)), upper = p.unit (Param::HumTilt);
+    const double overlap = std::max (1.0, 0.6 * span * step / ramp); // readings per independent reading
+    const int used = std::min (harmonics, std::max (1, (int) (0.48 * fs / hz)));
+
+    readingPos = (readingPos + 1) & (kReadings - 1);
+    readings = std::min (readings + 1, kReadings);
+    const int count = std::max (4, std::min ({ readings, kReadings, (int) std::ceil (4.0 * memory / t) }) & ~3);
+    {
+        const double forget = std::exp (-t / memory);
+        double d = 1.0;
+        for (int i = kReadings - 1; i >= kReadings - count; --i)
+        {
+            decay[(std::size_t) i] = (float) d;
+            d *= forget;
+        }
+    }
 
     double error = 0.0, information = 0.0;
     std::array<double, kMaxHarmonics> shares {};
-    std::array<Lines, kMaxChannels> reading {};
-    std::array<std::array<double, kMaxHarmonics>, kMaxChannels> around {};
+    std::array<std::array<double, 2>, kMaxHarmonics> turn {};
+    for (int h = 0; h < used; ++h)
+        turn[(std::size_t) h] = { std::cos (offset * (h + 1)), std::sin (offset * (h + 1)) };
+    const int slot = (readingPos + kReadings - 1) & (kReadings - 1);
     for (int c = 0; c < channels; ++c)
     {
         auto& ch = channel[(std::size_t) c];
@@ -276,40 +337,81 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
                 _mm_store_ps (si.data() + h, _mm_add_ps (_mm_load_ps (si.data() + h), _mm_mul_ps (b, ws)));
             }
         }
-        reading[(std::size_t) c].re = cr;
-        reading[(std::size_t) c].im = ci;
         for (int h = 0; h < used; ++h)
         {
             const auto i = (std::size_t) h;
+            auto& r = ch.reading[i];
+            auto& m = ch.harmonic[i];
             const double ur = kr[i] - si[i], ui = ki[i] + sr[i], lr = kr[i] + si[i], li = ki[i] - sr[i];
-            around[(std::size_t) c][i] = 0.5 * (ur * ur + ui * ui + lr * lr + li * li) + 1.0e-13;
-        }
-        // Rotation of the readings against the model, in units of the fundamental's phase.
-        for (int h = 0; h < used; ++h)
-        {
-            const auto& m = ch.harmonic[(std::size_t) h];
-            const double power = m.modelR * m.modelR + m.modelI * m.modelI;
-            if (m.weight <= 0.0 || power < 1.0e-13)
-                continue;
-            const double cross = ci[(std::size_t) h] * m.modelR - cr[(std::size_t) h] * m.modelI;
-            const double deviation = (cr[(std::size_t) h] - m.modelR) * (cr[(std::size_t) h] - m.modelR) + (ci[(std::size_t) h] - m.modelI) * (ci[(std::size_t) h] - m.modelI);
-            const double r = around[(std::size_t) c][(std::size_t) h] + 0.25 * deviation;
-            const double number = h + 1.0;
-            const double angle = std::clamp (cross / power, -0.8, 0.8);
-            error += number * angle * power / r;
-            information += number * number * power / r;
+            const double around = 0.5 * (ur * ur + ui * ui + lr * lr + li * li) + 1.0e-13;
+            const double zr = cr[i] * turn[i][0] + ci[i] * turn[i][1], zi = ci[i] * turn[i][0] - cr[i] * turn[i][1];
+            for (const int at : { slot, slot + kReadings })
+            {
+                r.re[(std::size_t) at] = (float) zr;
+                r.im[(std::size_t) at] = (float) zi;
+                r.around[(std::size_t) at] = (float) around;
+            }
+            // Rotation of the new reading against the model, in units of the fundamental's phase.
+            const double power = m.re * m.re + m.im * m.im;
+            if (m.valid && power > 1.0e-13)
+            {
+                const double deviation = (zr - m.re) * (zr - m.re) + (zi - m.im) * (zi - m.im);
+                const double spread = around + 0.25 * deviation, number = h + 1.0;
+                error += number * std::clamp ((zi * m.re - zr * m.im) / power, -0.8, 0.8) * power / spread;
+                information += number * number * power / spread;
+            }
+
+            // Average level of the voice here: with Dynamic Detection at 0 every reading weighs the same.
+            const int start = readingPos + kReadings - count;
+            double mean = 0.0;
+            for (int j = 0; j < count; j += 4)
+                mean += r.around[(std::size_t) (start + j)];
+            mean = mean * 4.0 / count;
+            const double floor = level * (mean + power) + 1.0e-6 * power + 1.0e-13;
+            Fit fit = m.valid ? refine (r, count, 1.0 - level, floor, m.re, m.im, 2) : Fit {};
+            if (! m.valid || (readings + h) % 4 == 0)
+            {
+                // Other starting points: the clearest reading of the memory and the newest ones.
+                int clearest = 0;
+                for (int j = 1; j < count; ++j)
+                    if (r.around[(std::size_t) (start + j)] < r.around[(std::size_t) (start + clearest)])
+                        clearest = j;
+                double nr = 0.0, ni = 0.0;
+                const int newest = std::min (count, 8);
+                for (int j = count - newest; j < count; ++j)
+                {
+                    nr += r.re[(std::size_t) (start + j)] / newest;
+                    ni += r.im[(std::size_t) (start + j)] / newest;
+                }
+                const Fit a = refine (r, count, 1.0 - level, floor, r.re[(std::size_t) (start + clearest)], r.im[(std::size_t) (start + clearest)], 3);
+                const Fit b = refine (r, count, 1.0 - level, floor, nr, ni, 3);
+                if (! m.valid || a.support > 1.05 * fit.support)
+                    fit = a;
+                if (b.support > 1.05 * fit.support)
+                    fit = b;
+            }
+            m.re = fit.re;
+            m.im = fit.im;
+            m.valid = true;
+
+            // An amplitude that does not stand out of its own uncertainty is not hum: nothing is subtracted. A few
+            // readings always agree with each other, so they prove less.
+            const double independent = fit.number / overlap;
+            const double certain = (m.re * m.re + m.im * m.im) / (overlap * fit.error + 1.0e-20) / (1.0 + ZR_TUNED (humFew, 8.0) / (independent * independent));
+            const double trust = smoothstep (certain, ZR_TUNED (humSure0, 4.0), ZR_TUNED (humSure1, 12.0));
+            const double tilt = h < 4 ? 1.0 : upper + (1.0 - upper) * std::max (0.0, 1.0 - (h - 3) / 6.0);
+            shares[i] += depth * tilt * trust / channels;
         }
     }
 
     // Second-order loop, as fast as the readings are clear.
     const double tracking = p.unit (Param::HumTracking);
-    double turn = 0.0;
     if (tracking > 0.0 && information > 0.0 && age > 0.3)
     {
         const double e = std::clamp (error / information, -0.5, 0.5);
         const double clear = information / (information + ZR_TUNED (humClear, 30.0));
         const double natural = kTwoPi * ZR_TUNED (humLoop, 1.6) * tracking * clear * (age < 2.0 ? 1.6 : 1.0);
-        turn = std::min (0.5, 1.6 * natural * t) * e;
+        offset += std::min (0.5, 1.6 * natural * t) * e;
         const double centre = candidate > 0.0 ? candidate : hz;
         hz = std::clamp (hz + natural * natural * t * e / kTwoPi, centre * 0.985, centre * 1.015);
     }
@@ -320,59 +422,16 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
         for (int h = 0; h < kMaxHarmonics; ++h)
         {
             const auto i = (std::size_t) h;
-            auto& m = ch.harmonic[i];
             if (h >= used)
             {
-                m = Harmonic {};
+                ch.harmonic[i] = Harmonic {};
                 ch.model.re[i] = ch.model.im[i] = ch.slope.re[i] = ch.slope.im[i] = 0.0f;
                 continue;
             }
-            if (turn != 0.0)
-            {
-                const double cr = std::cos (turn * (h + 1)), ci = std::sin (turn * (h + 1));
-                const auto rotate = [cr, ci] (double& a, double& b) {
-                    const double r = a * cr - b * ci;
-                    b = a * ci + b * cr;
-                    a = r;
-                };
-                rotate (m.sumR, m.sumI);
-                rotate (m.modelR, m.modelI);
-                rotate (m.devR, m.devI);
-            }
-            const double zr = reading[(std::size_t) c].re[i], zi = reading[(std::size_t) c].im[i], near = around[(std::size_t) c][i];
-            const double dr = zr - m.modelR, di = zi - m.modelI, dev = dr * dr + di * di;
-            const double modelPower = m.modelR * m.modelR + m.modelI * m.modelI;
-            m.devR += devSmooth * (dr - m.devR);
-            m.devI += devSmooth * (di - m.devI);
-            m.devPower += devSmooth * (dev - m.devPower);
-            const double devMean = m.devR * m.devR + m.devI * m.devI;
-            const double steady = age > 1.0 ? smoothstep (devMean / (m.devPower + 1.0e-20), 0.55, 0.85) : 0.0;
-            // A reading far from the model without a constant phase is somebody singing on this harmonic.
-            const double foreign = age > 0.6 ? dev * (1.0 - steady) : 0.0;
-            const double variance = near + foreign + 1.0e-4 * modelPower;
-            if (steady > 0.0 && devMean > 6.0 * near + 0.01 * modelPower)
-            {
-                // The hum itself has changed: the past counts less.
-                const double keep = 1.0 - 0.35 * steady;
-                m.sumR *= keep;
-                m.sumI *= keep;
-                m.weight *= keep;
-                m.weightedPower *= keep * keep;
-            }
-            const double w = std::pow (variance, -trust0);
-            m.sumR = forget * m.sumR + w * zr;
-            m.sumI = forget * m.sumI + w * zi;
-            m.weight = forget * m.weight + w;
-            m.weightedPower = forget * forget * m.weightedPower + w * w * variance;
-            m.modelR = m.sumR / m.weight;
-            m.modelI = m.sumI / m.weight;
-            const double power = m.modelR * m.modelR + m.modelI * m.modelI;
-            const double doubt = overlap * m.weightedPower / (m.weight * m.weight);
-            const double trust = std::max (0.0, 1.0 - ZR_TUNED (humDoubt, 2.0) * doubt / (power + 1.0e-20));
-            const double tilt = h < 4 ? 1.0 : upper + (1.0 - upper) * std::max (0.0, 1.0 - (h - 3) / 6.0);
-            shares[i] += depth * tilt * trust / channels;
-            ch.slope.re[i] = (float) ((m.modelR - ch.model.re[i]) / ramp);
-            ch.slope.im[i] = (float) ((m.modelI - ch.model.im[i]) / ramp);
+            const auto& m = ch.harmonic[i];
+            const double cr = std::cos (offset * (h + 1)), ci = std::sin (offset * (h + 1));
+            ch.slope.re[i] = (float) ((m.re * cr - m.im * ci - ch.model.re[i]) / ramp);
+            ch.slope.im[i] = (float) ((m.re * ci + m.im * cr - ch.model.im[i]) / ramp);
         }
     }
     for (int h = 0; h < kMaxHarmonics; ++h)
@@ -412,22 +471,26 @@ void DeHum::detect (const ParamSet& p) noexcept
     }
 
     const double binHz = lowRate / kSpectrum;
+    // Until the early short spectra have left the average a line is twice as wide.
+    const int skirt = spectra > 30 ? 3 : 6;
     const auto line = [&] (double f) {
-        // Height of the strongest bin near f over the median of its surroundings, dB.
-        const int centre = (int) std::lround (f / binHz);
-        if (centre < 20 || centre + 18 >= bins)
+        // Height of the peak near f over the median of its surroundings and over its own skirts, dB: hum is as narrow
+        // as the window allows, a partial of a voice is not.
+        int k = (int) std::lround (f / binHz);
+        if (k < 20 || k + 19 >= bins)
             return 0.0;
-        float top = 0.0f;
-        for (int k = centre - 1; k <= centre + 1; ++k)
-            top = std::max (top, average[(std::size_t) k]);
+        for (const int j : { k - 1, k + 1 })
+            if (average[(std::size_t) j] > average[(std::size_t) k])
+                k = j;
         int count = 0;
-        for (int k = 6; k <= 17; ++k)
+        for (int j = 6; j <= 17; ++j)
         {
-            sorted[(std::size_t) count++] = average[(std::size_t) (centre - k)];
-            sorted[(std::size_t) count++] = average[(std::size_t) (centre + k)];
+            sorted[(std::size_t) count++] = average[(std::size_t) (k - j)];
+            sorted[(std::size_t) count++] = average[(std::size_t) (k + j)];
         }
         std::nth_element (sorted.begin(), sorted.begin() + count / 2, sorted.begin() + count);
-        return std::clamp (powerToDb ((double) top + 1.0e-16) - powerToDb ((double) sorted[(std::size_t) (count / 2)] + 1.0e-16) - 6.0, 0.0, 24.0);
+        const double around = std::max (sorted[(std::size_t) (count / 2)], 0.5f * (average[(std::size_t) (k - skirt)] + average[(std::size_t) (k + skirt)]));
+        return std::clamp (powerToDb ((double) average[(std::size_t) k] + 1.0e-16) - powerToDb (around + 1.0e-16) - 6.0, 0.0, 45.0);
     };
     double best = 0.0, bestHz = 0.0, bestTop = 0.0;
     int bestLines = 0;
@@ -458,8 +521,8 @@ void DeHum::detect (const ParamSet& p) noexcept
     const bool present = comb || bestTop > ZR_TUNED (humSingle, 16.0);
     if (present)
     {
-        // Exact frequency from the interpolated peaks. The strongest of the first three lines is the anchor; the
-        // others count only when they agree with it.
+        // Exact frequency from the interpolated peaks: one of the first three lines is the anchor, the one with which
+        // most of the others agree.
         const auto peak = [&] (double f) {
             int k = (int) std::lround (f / binHz);
             for (const int j : { k - 1, k + 1 })
@@ -469,19 +532,30 @@ void DeHum::detect (const ParamSet& p) noexcept
             const double d = l - 2.0 * m + r;
             return (k + (d < -1.0e-6 ? std::clamp (0.5 * (l - r) / d, -0.5, 0.5) : 0.0)) * binHz;
         };
-        int first = 1;
-        for (int h = 2; h <= 3; ++h)
-            if (line (h * bestHz) > line (first * bestHz))
-                first = h;
-        const double anchor = peak (first * bestHz) / first;
-        double sum = 0.0, weight = 0.0;
-        for (int h = 1; h <= 12 && h * anchor < 0.38 * lowRate; ++h)
+        const auto gather = [&] (double anchor, double& sum, double& weight) {
+            double score = 0.0;
+            for (int h = 1; h <= 12 && h * anchor < 0.38 * lowRate; ++h)
+            {
+                const double v = line (h * anchor), at = peak (h * anchor);
+                if (v <= 6.0 || std::abs (at / h - anchor) > 0.03 + 0.1 / h)
+                    continue;
+                score += v;
+                sum += v * h * at;
+                weight += v * h * h;
+            }
+            return score;
+        };
+        double sum = 0.0, weight = 0.0, score = 0.0;
+        for (int h = 1; h <= 3; ++h)
         {
-            const double v = line (h * anchor), at = peak (h * anchor);
-            if (h != first && (v <= 6.0 || std::abs (at / h - anchor) > 0.03 + 0.1 / h))
-                continue;
-            sum += v * h * at;
-            weight += v * h * h;
+            double a = 0.0, b = 0.0;
+            const double v = gather (peak (h * bestHz) / h, a, b) * (1.0 - 0.12 * (h - 1));
+            if (v > score)
+            {
+                score = v;
+                sum = a;
+                weight = b;
+            }
         }
         if (weight > 0.0)
             bestHz = std::clamp (sum / weight, bestHz * 0.992, bestHz * 1.008);
@@ -501,7 +575,7 @@ void DeHum::detect (const ParamSet& p) noexcept
         agree = 1;
     }
     missing = present ? 0 : missing + 1;
-    if (present && agree >= (comb ? 3 : 12) && (! found || std::abs (bestHz - hz) > 0.8))
+    if (present && agree >= (comb ? 3 : (bestTop > 28.0 ? 5 : 12)) && (! found || std::abs (bestHz - hz) > 0.8))
         begin (bestHz);
     else if (found && missing > 80)
         found = false;

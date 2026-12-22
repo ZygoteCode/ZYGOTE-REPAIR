@@ -5,7 +5,7 @@
 An audio restoration suite in **one VST3 plug-in**: twelve repair modules that share one analysis, one
 spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0).
 
-> **Status: in development, no release yet.** The engine, De-Noise, De-Click and De-Crackle work and are
+> **Status: in development, no release yet.** The engine, De-Noise, De-Click, De-Crackle and De-Hum work and are
 > tested; the other modules, the plug-in shell and the interface are being built. This page describes what
 > exists; planned parts are marked as planned.
 
@@ -16,7 +16,8 @@ spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0)
 | De-Noise | working (statistical engine; neural mode planned) |
 | De-Click | working (digital, vinyl and thump modes) |
 | De-Crackle | working |
-| De-Clip, De-Hum, De-Plosive, De-Wind, De-Bleed, De-Reverb, Mouth De-Click, De-Breath, De-Ess | planned |
+| De-Hum | working |
+| De-Clip, De-Plosive, De-Wind, De-Bleed, De-Reverb, Mouth De-Click, De-Breath, De-Ess | planned |
 
 Every module can be switched, soloed, listened to (what it removes), reordered, mixed and placed in one of two
 parallel lanes.
