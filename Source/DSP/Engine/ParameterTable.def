@@ -113,7 +113,7 @@ ZR_FLOAT  (BleedAmount,       "bleedAmount",      "Bleed Amount",           DeBl
 ZR_FLOAT  (BleedStrength,     "bleedStrength",    "Separation Strength",    DeBleed, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (BleedPreserve,     "bleedPreserve",    "Source Preservation",    DeBleed, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (BleedLeakage,      "bleedLeakage",     "Leakage Reduction",      DeBleed, 0, 40, 18, 0, Db)
-ZR_FLOAT  (BleedCoherence,    "bleedCoherence",   "Phase Coherence",        DeBleed, 0, 100, 70, 0, Percent)
+ZR_FLOAT  (BleedCoherence,    "bleedCoherence",   "Phase Coherence",        DeBleed, 0, 100, 100, 0, Percent)
 ZR_FLOAT  (BleedStereo,       "bleedStereo",      "Stereo Preservation",    DeBleed, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (BleedArtifact,     "bleedArtifact",    "Artifact Control",       DeBleed, 0, 100, 50, 0, Percent)
 ZR_BOOL   (BleedLearn,        "bleedLearn",       "Learn",                  DeBleed, 0)

@@ -3,11 +3,13 @@ include(Catch)
 # DSP tests of the JUCE-independent library.
 add_executable(zyrepair_tests
     Support/AllocationCounter.cpp
+    Unit/ClipTests.cpp
     Unit/CoreTests.cpp
     Unit/EngineTests.cpp
     Unit/HumTests.cpp
     Unit/ImpulseTests.cpp
     Unit/NoiseTests.cpp
+    Unit/SpectralRepairTests.cpp
     Unit/VoiceEventTests.cpp
 )
 target_include_directories(zyrepair_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

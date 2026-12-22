@@ -27,6 +27,7 @@ struct VoiceFrame
     float onset = 0.0f;                      // dB rise of 300 Hz .. 6 kHz over the previous 25 ms
     float lowRatioDb = 0.0f;                 // 20 .. 160 Hz against 200 Hz .. 4 kHz
     float coherenceLow = 1.0f;               // inter-channel coherence below 400 Hz (1 for mono)
+    float partials = 0.0f;                   // effective number of harmonics below 3.4 kHz: 1 for a drum, 4 .. 15 for a voice
     std::array<float, kBands> bandDb {};     // band levels
     std::array<float, kBands> bandFloorDb {};// band noise floors
 };

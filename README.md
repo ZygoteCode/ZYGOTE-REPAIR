@@ -5,7 +5,7 @@
 An audio restoration suite in **one VST3 plug-in**: twelve repair modules that share one analysis, one
 spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0).
 
-> **Status: in development, no release yet.** The engine, the VST3 shell and eight of the twelve modules work and
+> **Status: in development, no release yet.** The engine, the VST3 shell and eleven of the twelve modules work and
 > are tested; the last four modules, the neural modes and the interface are being built. This page describes what
 > exists; planned parts are marked as planned.
 
@@ -21,7 +21,10 @@ spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0)
 | Mouth De-Click | working (neural detector planned) |
 | De-Breath | working: natural, controlled, remove (neural detector planned) |
 | De-Ess | working: wide, split, spectral, hybrid |
-| De-Clip, De-Wind, De-Bleed, De-Reverb | planned |
+| De-Clip | working: smooth, autoregressive, sparse, hybrid; finds the clipping level by itself |
+| De-Wind | working (neural mode planned) |
+| De-Bleed | working: side-chain reference, learned profile, blind gate |
+| De-Reverb | planned |
 
 Every module can be switched, soloed, listened to (what it removes), reordered, mixed and placed in one of two
 parallel lanes.

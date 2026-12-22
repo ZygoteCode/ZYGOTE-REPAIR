@@ -211,7 +211,7 @@ void VoiceAnalyzer::analyse() noexcept
     }
 
     // Slow level of the voiced speech.
-    const double voicedActive = f.voicing * f.active;
+    const double voicedActive = f.voicing * f.active * smoothstep (f.partials, 1.02, 1.3); // a drum has one partial
     if (voicedActive > 0.45)
     {
         const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));
@@ -317,8 +317,28 @@ void VoiceAnalyzer::estimatePitch (VoiceFrame& f, double broadbandPower) noexcep
         return;
     const double peak = value (bestLag);
     f.voicing = (float) smoothstep (peak, 0.30, 0.72);
-    if (f.voicing > 0.05f)
-        f.f0 = (float) (fs / bestLag);
+    if (f.voicing <= 0.05f)
+        return;
+    f.f0 = (float) (fs / bestLag);
+
+    // Participation number of the harmonics: how far they stand above the gaps between them (compressed spectrum).
+    const double spacing = (double) fftSize / bestLag;
+    const auto level = [&] (double bin) {
+        const int k = std::clamp ((int) std::lround (bin), 1, pitchSize - 1);
+        return std::max (re[(std::size_t) k], std::max (re[(std::size_t) k - 1], re[(std::size_t) k + 1]));
+    };
+    const auto gap = [&] (double bin) {
+        const int k = std::clamp ((int) std::lround (bin), 1, pitchSize - 1);
+        return std::min (re[(std::size_t) k], std::min (re[(std::size_t) k - 1], re[(std::size_t) k + 1]));
+    };
+    double sum = 0.0, squares = 1.0e-30;
+    for (int h = 1; h <= 40 && (h + 0.5) * spacing < highBin; ++h)
+    {
+        const double a = std::max (0.0, (double) level (h * spacing) - 0.5 * (gap ((h - 0.5) * spacing) + gap ((h + 0.5) * spacing)));
+        sum += a;
+        squares += a * a;
+    }
+    f.partials = (float) (sum * sum / squares);
 }
 
 } // namespace zygote::repair

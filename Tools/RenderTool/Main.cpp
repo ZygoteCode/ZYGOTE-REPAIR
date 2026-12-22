@@ -25,8 +25,36 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+ #include <intrin.h>
+#endif
+
 using namespace zygote;
 using namespace zygote::repair;
+
+/** Processor time of this thread in seconds: other programs on the machine do not count. */
+static double threadSeconds()
+{
+#ifdef _WIN32
+    static const double rate = [] {
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto c0 = __rdtsc();
+        while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds (40)) {}
+        const auto c1 = __rdtsc();
+        return (double) (c1 - c0) / std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    }();
+    ULONG64 cycles = 0;
+    QueryThreadCycleTime (GetCurrentThread(), &cycles);
+    return (double) cycles / rate;
+#else
+    return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
+}
 
 static int runJob (const std::vector<std::string>& args)
 {
@@ -158,9 +186,9 @@ static int runJob (const std::vector<std::string>& args)
         data.resize ((std::size_t) channels);
         for (auto& c : data)
             c.resize ((std::size_t) (n + (align ? latency : 0)), 0.0f);
-        const auto start = std::chrono::steady_clock::now();
+        const double start = threadSeconds();
         run (data, n + (align ? latency : 0), false);
-        seconds = std::min (seconds, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
+        seconds = std::min (seconds, threadSeconds() - start);
     }
     if (! out.empty())
     {
@@ -177,7 +205,7 @@ static int runJob (const std::vector<std::string>& args)
     if (! frames.empty())
     {
         // Frames of the shared voice analysis, raw 32-bit floats in the order of VoiceFrame.
-        static_assert (sizeof (VoiceFrame) == (14 + 2 * VoiceFrame::kBands) * sizeof (float));
+        static_assert (sizeof (VoiceFrame) == (15 + 2 * VoiceFrame::kBands) * sizeof (float));
         std::ofstream os (frames, std::ios::binary);
         const auto& v = engine.voice();
         for (std::int64_t f = std::max<std::int64_t> (0, v.frameCount() - 4000); f < v.frameCount(); ++f)

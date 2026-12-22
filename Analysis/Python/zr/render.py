@@ -16,7 +16,7 @@ EXE = Path(os.environ.get("ZYREPAIR_RENDER", ROOT / "build" / "dsp" / "Tools" / 
 WORK = Path(os.environ.get("ZYREPAIR_WORK", Path(tempfile.gettempdir()) / "zyrepair"))
 
 # Scalars of one analysis frame (VoiceAnalyzer.h); frame i is centred on (i - 1) * hop samples.
-FRAME = ("level", "speech", "noise", "snr", "voicing", "f0", "centroid", "flatness", "sibilance", "breath", "active", "onset", "lowratio", "coherence")
+FRAME = ("level", "speech", "noise", "snr", "voicing", "f0", "centroid", "flatness", "sibilance", "breath", "active", "onset", "lowratio", "coherence", "partials")
 
 
 @dataclass
