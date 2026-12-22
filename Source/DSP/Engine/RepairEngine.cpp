@@ -153,6 +153,7 @@ RepairEngine::RepairEngine()
 
 RepairEngine::~RepairEngine() = default;
 
+DeBleed& RepairEngine::debleed() noexcept { return static_cast<DeBleed&> (*spectralModules[(std::size_t) ModuleId::DeBleed]); }
 DeNoise& RepairEngine::denoise() noexcept { return static_cast<DeNoise&> (*spectralModules[(std::size_t) ModuleId::DeNoise]); }
 
 bool RepairEngine::isStructural (Param p) noexcept

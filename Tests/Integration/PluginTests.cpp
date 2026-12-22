@@ -100,7 +100,7 @@ TEST_CASE ("The reported latency is the real one, also after the host bypasses",
     CHECK (error < 1.0e-5);
 }
 
-TEST_CASE ("State round trip restores parameters, A/B slots and the noise profile", "[plugin][state]")
+TEST_CASE ("State round trip restores parameters, A/B slots and what was learned", "[plugin][state]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     juce::MemoryBlock saved;
@@ -113,6 +113,9 @@ TEST_CASE ("State round trip restores parameters, A/B slots and the noise profil
         setParam (p, Param::ClickMode, 2);
         setParam (p, Param::NoiseOn, 1);
         setParam (p, Param::NoiseLearn, 1);
+        setParam (p, Param::BleedOn, 1);
+        setParam (p, Param::BleedModel, 1);
+        setParam (p, Param::BleedLearn, 1);
         p.prepareToPlay (48000.0, 512);
         juce::MidiBuffer midi;
         for (int b = 0; b < 60; ++b)
@@ -121,9 +124,11 @@ TEST_CASE ("State round trip restores parameters, A/B slots and the noise profil
             p.processBlock (io, midi);
         }
         setParam (p, Param::NoiseLearn, 0);
+        setParam (p, Param::BleedLearn, 0);
         auto io = noiseBuffer (2, 512, 99, 0.01f);
         p.processBlock (io, midi);
         REQUIRE (p.hasNoiseProfile());
+        REQUIRE (p.hasBleedProfile());
         p.getStateInformation (saved);
     }
     ZygoteRepairProcessor q;
@@ -132,10 +137,14 @@ TEST_CASE ("State round trip restores parameters, A/B slots and the noise profil
     CHECK_THAT (getParam (q, Param::ClickMode), Catch::Matchers::WithinAbs (2.0, 1e-3));
     CHECK (q.getEditHistory().getActiveSlot() == 1);
     CHECK (q.hasNoiseProfile());
+    CHECK (q.hasBleedProfile());
     q.getEditHistory().selectSlot (0);
     CHECK_THAT (getParam (q, Param::NoiseReduction), Catch::Matchers::WithinAbs (21.0, 1e-3));
     q.clearNoiseProfile();
     CHECK_FALSE (q.hasNoiseProfile());
+    CHECK (q.hasBleedProfile());
+    q.clearBleedProfile();
+    CHECK_FALSE (q.hasBleedProfile());
 
     // Damaged session data must not crash or change anything.
     juce::MemoryBlock broken (saved.getData(), saved.getSize() / 2);
@@ -166,6 +175,11 @@ TEST_CASE ("Parameters: unique identifiers, text round trip, every factory prese
                 CHECK (r->getText (back, 64) == text);
             }
         }
+    // The middle of a frequency control is the geometric mean, and its text has no stray decimals.
+    auto* focus = dynamic_cast<juce::RangedAudioParameter*> (p.getValueTreeState().getParameter ("windFocus"));
+    REQUIRE (focus != nullptr);
+    CHECK_THAT (focus->convertFrom0to1 (0.5f), Catch::Matchers::WithinRel (std::sqrt (100.0f * 4000.0f), 1e-3f));
+    CHECK (focus->getText (focus->convertTo0to1 (204.4f), 64) == "204 Hz");
     CHECK (ids.size() == p.getParameters().size());
     CHECK (ids.size() == zygote::repair::kNumParams);
     auto& pm = p.getPresetManager();

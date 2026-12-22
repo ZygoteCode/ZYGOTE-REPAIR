@@ -2,6 +2,7 @@
 
 #include "DSP/Modules/Module.h"
 #include "DSP/Spectral/BandMap.h"
+#include "DSP/Spectral/FramePredictor.h"
 
 #include <vector>
 
@@ -37,52 +38,34 @@ public:
     void importProfile (const Profile& p) noexcept { learned = p; }
 
 private:
-    static constexpr int kMaxUnknowns = 24, kTriangle = kMaxUnknowns * (kMaxUnknowns + 1) / 2, kGroups = 4;
-    static constexpr int kMaxSpan = 4 * kMaxUnknowns + 1; // frames kept: taps up to 4 hops apart, plus the current one
-    /** Rooms ring longer at low frequencies: 128 ms of path below 3 kHz, less above. */
-    struct Group
-    {
-        int first = 0, last = 0, unknowns = 0;
-    };
     struct Channel
     {
-        std::vector<float> filterRe, filterIm;  // [bin][unknown]
-        std::vector<float> crossRe, crossIm;    // weighted correlation of the reference with this channel
-        std::vector<float> total;               // weighted power of this channel
-        std::vector<float> evidence;            // F statistic of the path: 1 when only chance explains it
-        std::vector<float> trust;               // 0..1, from the evidence of the neighbourhood
         std::vector<float> bleedPower, restPower, tail, ratioDb, gain, clean, bleed;
         std::array<float, (std::size_t) kBands> band {}, usual {}, envelope {};
-        std::array<int, (std::size_t) kBands> hold {};
         float presence = 0.0f, spoke = 0.0f, fresh = 1.0f; // fresh: little of the wanted source has been heard yet
         int stay = 0;                           // frames the gate stays open after the voice
         int atom = 0;
         std::array<float, (std::size_t) kAtoms> fit {};
     };
     void reference (SpectralFrame& frame) noexcept;
-    void solve (int bin, int unknowns, int channels) noexcept;
-    void judge (Channel& c) noexcept;
     void learn (const float* band) noexcept;
     void profileBleed (Channel& c, const ParamSet& p) noexcept;
     void gate (Channel& c, const SpectralFrame& frame) noexcept;
     void suppress (Channel& c, const SpectralFrame& frame) noexcept;
 
     SpectralLayout layout;
-    int maxBins = 0, bins = 0, spacing = 1, sources = 1;
-    int historyAt = 0, slow = 0, solveAt = 0;
-    std::array<Group, (std::size_t) kGroups> groups {};
-    double norm = 1.0, weightCount = 0.0;
+    int maxBins = 0, bins = 0;
+    double norm = 1.0;
+    FramePredictor path;
     float refDifference = 0.0f, refSum = 0.0f;
     bool learning = false;
     BandMap map;
     Profile learned;
     std::array<int, (std::size_t) kAtoms> members {};
-    std::array<std::vector<float>, 2> pastRe, pastIm; // reference history: kMaxSpan frames
-    std::vector<float> covarianceRe, covarianceIm;    // [bin][lower triangle]
-    std::array<float, (std::size_t) kMaxUnknowns> loading {}; // grows with the delay
     std::vector<float> outputWeight;                  // smoothed power of the unexplained part, mean of the channels
     std::array<Channel, kMaxChannels> state;
-    std::vector<float> power, harmonic, work, prefix;
+    std::vector<float> power, harmonic, work, prefix, weight;
+    std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
 };
 
 } // namespace zygote::repair

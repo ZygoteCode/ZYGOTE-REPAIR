@@ -62,20 +62,27 @@ public:
     void setDisplayWanted (bool wanted) noexcept { displayWanted.store (wanted, std::memory_order_relaxed); }
 
     [[nodiscard]] double getEngineSampleRate() const noexcept { return engine.sampleRate(); }
-    /** True when a learned noise profile exists (it is saved with the session). */
+    /** What De-Noise and De-Bleed have learned; both are saved with the session. */
     [[nodiscard]] bool hasNoiseProfile();
     void clearNoiseProfile();
+    [[nodiscard]] bool hasBleedProfile();
+    void clearBleedProfile();
 
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
 private:
-    using Profile = repair::DeNoise::Profile;
+    struct Learned
+    {
+        repair::DeNoise::Profile noise;
+        repair::DeBleed::Profile bleed;
+    };
 
     void timerCallback() override;
     void publishDisplay (const float* in, const juce::AudioBuffer<float>& out, int channels, int n) noexcept;
-    void refreshProfile();
-    void sendProfile();
+    void refreshLearned();
+    void sendLearned();
+    void giveToEngine (const Learned& l) noexcept;
 
     juce::AudioProcessorValueTreeState state;
     EditHistory history;
@@ -95,12 +102,12 @@ private:
     std::vector<repair::DefectEvent> eventBuffer;
     std::uint64_t eventsSent = 0;
 
-    // Learned noise profile: audio thread -> state, state -> audio thread.
-    TripleBuffer<Profile> profileOut, profileIn;
-    Profile audioProfile;
+    // Learned profiles: audio thread -> state, state -> audio thread.
+    TripleBuffer<Learned> learnedOut, learnedIn;
+    Learned audioLearned;
     bool wasLearning = false;
-    std::mutex profileLock;
-    Profile storedProfile;
+    std::mutex learnedLock;
+    Learned stored;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteRepairProcessor)
 };

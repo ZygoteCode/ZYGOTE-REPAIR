@@ -30,6 +30,14 @@ namespace
 
     NormalisableRange<float> rangeOf (const repair::ParamInfo& info)
     {
+        if (info.unit == Unit::Hz && info.minimum > 0.0f)
+        {
+            // Frequencies: equal steps of the control are equal intervals.
+            return { info.minimum, info.maximum,
+                     [] (float low, float high, float x) { return low * std::pow (high / low, x); },
+                     [] (float low, float high, float v) { return std::log (v / low) / std::log (high / low); },
+                     [] (float low, float high, float v) { return jlimit (low, high, v); } };
+        }
         NormalisableRange<float> r (info.minimum, info.maximum);
         if (info.mid > info.minimum && info.mid < info.maximum)
             r.setSkewForCentre (info.mid);
@@ -52,8 +60,8 @@ String valueText (Param p, float v)
     {
         case Unit::Percent: return String (roundToInt (v)) + " %";
         case Unit::Db: return (v > 0.05f && info.minimum < 0.0f ? "+" : "") + String (std::abs (v) < 0.05f ? 0.0f : v, 1) + " dB";
-        case Unit::Hz: return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (v, v < 100.0f ? 1 : 0) + " Hz";
-        case Unit::Ms: return String (v, v < 10.0f ? 1 : 0) + " ms";
+        case Unit::Hz: return v >= 999.5f ? String (v / 1000.0f, 2) + " kHz" : (v < 99.95f ? String (v, 1) : String (roundToInt (v))) + " Hz";
+        case Unit::Ms: return (v < 9.95f ? String (v, 1) : String (roundToInt (v))) + " ms";
         case Unit::Seconds: return String (v, 2) + " s";
         case Unit::Ratio: return String (v, 1) + " : 1";
         case Unit::Count: return String (roundToInt (v));

@@ -5,6 +5,7 @@
 #include "DSP/Core/Buffers.h"
 #include "DSP/Core/Stft.h"
 #include "DSP/Engine/Parameters.h"
+#include "DSP/Modules/DeBleed.h"
 #include "DSP/Modules/DeNoise.h"
 #include "DSP/Modules/Module.h"
 
@@ -90,6 +91,7 @@ public:
     [[nodiscard]] const EventLog& events() const noexcept { return log; }
     [[nodiscard]] const VoiceAnalyzer& voice() const noexcept { return analyzer; }
     [[nodiscard]] DeNoise& denoise() noexcept;
+    [[nodiscard]] DeBleed& debleed() noexcept;
 
     static double curveFrequency (int i) noexcept { return 20.0 * std::pow (1000.0, (double) i / (kCurvePoints - 1)); }
     [[nodiscard]] static bool isStructural (Param p) noexcept;

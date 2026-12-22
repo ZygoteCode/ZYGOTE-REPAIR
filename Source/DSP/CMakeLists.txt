@@ -14,8 +14,10 @@ add_library(zygote_repair_dsp STATIC
     Modules/DeHum.cpp
     Modules/DeNoise.cpp
     Modules/DePlosive.cpp
+    Modules/DeReverb.cpp
     Modules/DeWind.cpp
     Modules/MouthDeClick.cpp
+    Spectral/FramePredictor.cpp
 )
 target_include_directories(zygote_repair_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 zygote_apply_compiler_options(zygote_repair_dsp)

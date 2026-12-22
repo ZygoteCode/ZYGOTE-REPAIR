@@ -8,6 +8,7 @@
 #include "DSP/Modules/DeHum.h"
 #include "DSP/Modules/DeNoise.h"
 #include "DSP/Modules/DePlosive.h"
+#include "DSP/Modules/DeReverb.h"
 #include "DSP/Modules/DeWind.h"
 #include "DSP/Modules/MouthDeClick.h"
 
@@ -36,6 +37,7 @@ std::unique_ptr<SpectralModule> createSpectralModule (ModuleId m)
         case ModuleId::DeNoise: return std::make_unique<DeNoise>();
         case ModuleId::DeWind: return std::make_unique<DeWind>();
         case ModuleId::DeBleed: return std::make_unique<DeBleed>();
+        case ModuleId::DeReverb: return std::make_unique<DeReverb>();
         case ModuleId::DeEss: return std::make_unique<SpectralDeEss>();
         default: return nullptr;
     }

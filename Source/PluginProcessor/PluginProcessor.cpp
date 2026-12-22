@@ -6,7 +6,24 @@ namespace zygote
 {
 namespace
 {
-    const juce::Identifier kProfileType { "NOISE_PROFILE" };
+    const juce::Identifier kNoiseType { "NOISE_PROFILE" }, kBleedType { "BLEED_PROFILE" };
+
+    /** Copies base64 data into a float array when size and values are sound. */
+    bool readFloats (const juce::ValueTree& tree, float* out, std::size_t count)
+    {
+        juce::MemoryBlock block;
+        if (! tree.isValid() || ! block.fromBase64Encoding (tree.getProperty ("data").toString()) || block.getSize() != count * sizeof (float))
+            return false;
+        std::memcpy (out, block.getData(), block.getSize());
+        return std::all_of (out, out + count, [] (float v) { return std::isfinite (v) && v >= 0.0f; });
+    }
+
+    juce::ValueTree writeFloats (const juce::Identifier& type, const float* data, std::size_t count)
+    {
+        juce::ValueTree tree (type);
+        tree.setProperty ("data", juce::MemoryBlock (data, count * sizeof (float)).toBase64Encoding(), nullptr);
+        return tree;
+    }
 }
 
 ZygoteRepairProcessor::ZygoteRepairProcessor()
@@ -55,9 +72,9 @@ void ZygoteRepairProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     engine.setParameters (current);
     engine.prepare (sampleRate, block);
     {
-        const std::scoped_lock guard (profileLock);
-        refreshProfile();
-        engine.denoise().importProfile (storedProfile);
+        const std::scoped_lock guard (learnedLock);
+        refreshLearned();
+        giveToEngine (stored);
     }
     wasLearning = false;
     eventsSent = 0;
@@ -114,8 +131,8 @@ void ZygoteRepairProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     }
 
-    if (profileIn.read (audioProfile))
-        engine.denoise().importProfile (audioProfile);
+    if (learnedIn.read (audioLearned))
+        giveToEngine (audioLearned);
     reader.read (current);
     engine.setParameters (current);
 
@@ -125,11 +142,13 @@ void ZygoteRepairProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         buffer.copyFrom (1, 0, buffer, 0, 0, n);
     engineLatency.store (engine.latency(), std::memory_order_relaxed);
 
-    const bool learning = current.on (repair::Param::NoiseLearn) && current.on (repair::Param::NoiseOn);
-    if (wasLearning && ! learning && engine.denoise().hasProfile())
+    const bool learning = (current.on (repair::Param::NoiseLearn) && current.on (repair::Param::NoiseOn))
+                          || (current.on (repair::Param::BleedLearn) && current.on (repair::Param::BleedOn));
+    if (wasLearning && ! learning)
     {
-        engine.denoise().exportProfile (profileOut.back());
-        profileOut.publish();
+        engine.denoise().exportProfile (learnedOut.back().noise);
+        learnedOut.back().bleed = engine.debleed().profile();
+        learnedOut.publish();
     }
     wasLearning = learning;
 
@@ -207,28 +226,49 @@ presets::PresetManager& ZygoteRepairProcessor::getPresetManager()
 }
 
 //==================================================================================================
-/** Takes a profile the audio thread finished learning (profileLock held). */
-void ZygoteRepairProcessor::refreshProfile() { (void) profileOut.read (storedProfile); }
-
-void ZygoteRepairProcessor::sendProfile()
+void ZygoteRepairProcessor::giveToEngine (const Learned& l) noexcept
 {
-    profileIn.back() = storedProfile;
-    profileIn.publish();
+    engine.denoise().importProfile (l.noise);
+    engine.debleed().importProfile (l.bleed);
+}
+
+/** Takes what the audio thread finished learning (learnedLock held). */
+void ZygoteRepairProcessor::refreshLearned() { (void) learnedOut.read (stored); }
+
+void ZygoteRepairProcessor::sendLearned()
+{
+    learnedIn.back() = stored;
+    learnedIn.publish();
 }
 
 bool ZygoteRepairProcessor::hasNoiseProfile()
 {
-    const std::scoped_lock guard (profileLock);
-    refreshProfile();
-    return storedProfile.valid;
+    const std::scoped_lock guard (learnedLock);
+    refreshLearned();
+    return stored.noise.valid;
 }
 
 void ZygoteRepairProcessor::clearNoiseProfile()
 {
-    const std::scoped_lock guard (profileLock);
-    refreshProfile();
-    storedProfile.valid = false;
-    sendProfile();
+    const std::scoped_lock guard (learnedLock);
+    refreshLearned();
+    stored.noise.valid = false;
+    sendLearned();
+}
+
+bool ZygoteRepairProcessor::hasBleedProfile()
+{
+    const std::scoped_lock guard (learnedLock);
+    refreshLearned();
+    return stored.bleed.count > 0;
+}
+
+void ZygoteRepairProcessor::clearBleedProfile()
+{
+    const std::scoped_lock guard (learnedLock);
+    refreshLearned();
+    stored.bleed = {};
+    sendLearned();
 }
 
 void ZygoteRepairProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -237,17 +277,15 @@ void ZygoteRepairProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("stateVersion", params::kStateVersion, nullptr);
     tree.removeChild (tree.getChildWithName (EditHistory::kCompareType), nullptr);
     tree.appendChild (history.saveCompareState(), nullptr);
-    tree.removeChild (tree.getChildWithName (kProfileType), nullptr);
+    for (const auto& type : { kNoiseType, kBleedType })
+        tree.removeChild (tree.getChildWithName (type), nullptr);
     {
-        const std::scoped_lock guard (profileLock);
-        refreshProfile();
-        if (storedProfile.valid)
-        {
-            juce::ValueTree profile (kProfileType);
-            profile.setProperty ("points", repair::DeNoise::kProfilePoints, nullptr);
-            profile.setProperty ("data", juce::MemoryBlock (storedProfile.power.data(), sizeof (storedProfile.power)).toBase64Encoding(), nullptr);
-            tree.appendChild (profile, nullptr);
-        }
+        const std::scoped_lock guard (learnedLock);
+        refreshLearned();
+        if (stored.noise.valid)
+            tree.appendChild (writeFloats (kNoiseType, stored.noise.power[0].data(), sizeof (stored.noise.power) / sizeof (float)), nullptr);
+        if (stored.bleed.count > 0)
+            tree.appendChild (writeFloats (kBleedType, stored.bleed.atom[0].data(), (std::size_t) (stored.bleed.count * repair::DeBleed::kBands)), nullptr);
     }
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
@@ -261,8 +299,9 @@ void ZygoteRepairProcessor::setStateInformation (const void* data, int sizeInByt
     auto tree = juce::ValueTree::fromXml (*xml);
     const auto compare = tree.getChildWithName (EditHistory::kCompareType);
     tree.removeChild (compare, nullptr);
-    const auto profile = tree.getChildWithName (kProfileType);
-    tree.removeChild (profile, nullptr);
+    const auto noise = tree.getChildWithName (kNoiseType), bleed = tree.getChildWithName (kBleedType);
+    tree.removeChild (noise, nullptr);
+    tree.removeChild (bleed, nullptr);
 
     juce::StringArray present;
     for (const auto& child : tree)
@@ -275,20 +314,16 @@ void ZygoteRepairProcessor::setStateInformation (const void* data, int sizeInByt
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
     history.restoreCompareState (compare);
 
-    const std::scoped_lock guard (profileLock);
-    refreshProfile();
-    storedProfile.valid = false;
-    juce::MemoryBlock block;
-    if (profile.isValid() && block.fromBase64Encoding (profile.getProperty ("data").toString()) && block.getSize() == sizeof (storedProfile.power))
-    {
-        std::memcpy (storedProfile.power.data(), block.getData(), block.getSize());
-        storedProfile.valid = true;
-        for (auto& channel : storedProfile.power)
-            for (auto& v : channel)
-                if (! std::isfinite (v) || v < 0.0f)
-                    storedProfile.valid = false;
-    }
-    sendProfile();
+    const std::scoped_lock guard (learnedLock);
+    refreshLearned();
+    stored.noise.valid = readFloats (noise, stored.noise.power[0].data(), sizeof (stored.noise.power) / sizeof (float));
+    stored.bleed = {};
+    for (int n = 1; n <= repair::DeBleed::kAtoms; ++n)
+        if (readFloats (bleed, stored.bleed.atom[0].data(), (std::size_t) (n * repair::DeBleed::kBands)))
+            stored.bleed.count = n;
+    if (stored.bleed.count == 0)
+        stored.bleed = {};
+    sendLearned();
 }
 
 juce::AudioProcessorEditor* ZygoteRepairProcessor::createEditor() { return new ZygoteRepairEditor (*this); }

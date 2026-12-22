@@ -9,6 +9,7 @@ add_executable(zyrepair_tests
     Unit/HumTests.cpp
     Unit/ImpulseTests.cpp
     Unit/NoiseTests.cpp
+    Unit/ReverbTests.cpp
     Unit/SpectralRepairTests.cpp
     Unit/VoiceEventTests.cpp
 )

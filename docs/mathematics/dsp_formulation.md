@@ -1,0 +1,260 @@
+# Formulazione matematica dei moduli DSP
+
+Questo documento descrive ciò che il codice fa, modulo per modulo, con le formule usate. Dove un metodo viene dalla
+letteratura la fonte è citata (dati completi in `docs/research/scientific_literature.md`); dove la formulazione è di
+ZYGOTE REPAIR è segnata con **[originale]**. "Originale" significa che è stata ricavata qui e non trovata in questa
+forma nelle fonti lette: non è una ricerca di anteriorità brevettuale.
+
+I valori numerici sono quelli attuali. Le misure che li hanno decisi sono in `docs/validation/`.
+
+Convenzioni: $f_s$ frequenza di campionamento; $x[n]$ ingresso; $X(k,t)$ trasformata del frame $t$ nel bin $k$;
+$P=|X|^2$ normalizzata con $1/N^2$; "dB" è sempre $10\log_{10}$ di una potenza.
+
+## 0. Principi comuni
+
+**Nessun difetto, nessuna modifica.** Ogni modulo nel tempo restituisce l'ingresso ritardato, bit per bit, quando non
+trova il suo difetto. I moduli spettrali tendono a guadagno 1. È la prima cosa che i test controllano.
+
+**Una sola trasformata.** De-Wind, De-Bleed, De-Noise, De-Reverb e De-Ess spettrale lavorano uno dopo l'altro sullo
+stesso spettro: la latenza si paga una volta.
+
+| Qualità | Finestra (48 kHz) | Passo | Latenza |
+|---|---|---|---|
+| Live | 1024, asimmetrica | 64 | 256 campioni |
+| Balanced | 1024, radice di Hann | 256 | 1024 |
+| Studio | 2048, radice di Hann | 256 | 2048 |
+
+A frequenze di campionamento doppie finestre e passi raddoppiano, quindi i tempi in millisecondi restano uguali.
+
+**Anticipo gratuito [originale].** L'analisi della voce gira una volta sola sull'ingresso del motore. Un modulo che sta
+dopo una latenza $U$ legge frame che per lui sono nel futuro: gli serve un anticipo proprio di
+$\max(0,\,L-(U-U_a))$, con $L$ anticipo richiesto e $U_a$ ritardo dell'analisi.
+
+**Analisi condivisa.** Ogni 5,3 ms: livello in 14 bande, pavimento di rumore per banda (minimo su 1,6 s di medie a
+memoria finita di 8 frame, per un fattore di correzione misurato banda per banda), altezza e sonorità
+dall'autocorrelazione dello spettro compresso, sibilanza, respiro, attacchi. Una media a memoria finita e non ricorsiva:
+quella ricorsiva ricorda una voce per un terzo di secondo dopo la sua fine.
+
+*Numero di armoniche* **[originale]**: con $a_h$ altezza dell'armonica $h$ sopra gli avvallamenti vicini nello spettro
+compresso,
+
+$$ N_{arm}=\frac{\left(\sum_h a_h\right)^2}{\sum_h a_h^2}, $$
+
+numero di partecipazione: vale 1 per un tamburo o un tono, tipicamente 2-7 per una voce. Evita che una cassa o un
+rullante passino per voce.
+
+## 1. De-Clip
+
+**Livello di taglio.** Per ogni polarità si cercano corse di almeno 3 campioni uguali entro lo 0,15 %, entrate e uscite
+con uno spigolo (salto ai bordi maggiore di 6 volte le differenze interne) e raggiunte *in salita*: in un segnale
+quantizzato grossolanamente ogni gradino è piatto ma arriva da un altro piatto. Il livello vale quando due corse
+concordano entro lo 0,4 %, e decade appena un campione lo supera dell'1 %. Corse oltre 5 ms non sono clipping.
+
+**Informazione disponibile.** Di un campione tagliato si sa solo che $|y|\ge\theta$. Solo quei campioni cambiano, e
+possono solo crescere.
+
+**Autoregressivo.** Modello $x[n]=-\sum_{j=1}^{p}a_jx[n-j]+e[n]$ stimato su una finestra attorno al punto (Janssen et al.
+1986). I campioni ignoti $u$ minimizzano $\sum_n e[n]^2$ sotto il vincolo:
+
+$$ \min_u \|A\,(x_0+Eu)\|^2 \quad\text{con}\quad s_iu_i\ge\theta_i , $$
+
+risolto con un insieme attivo: si risolve senza vincoli, chi scende sotto la soglia vi viene fissato e diventa noto, si
+ripete (al più 4 volte). La matrice normale è a banda (larghezza $p$) e simmetrica definita positiva: fattorizzazione di
+Cholesky per righe di larghezza variabile.
+
+*Soluzione ricorsiva con orizzonte mobile* **[originale]**: a sinistra ci sono campioni già riparati, a destra (contesto di
+128-512 campioni) quelli ancora ignoti si risolvono insieme ai correnti e vengono risolti di nuovo quando arriva altro
+segnale. Le somme dell'errore si troncano dove finisce il segnale noto. Così bastano pochi millisecondi di anticipo
+(latenza totale 384 campioni in modalità normale).
+
+**Sparso.** A-SPADE (Kitić et al. 2015; Záviška et al. 2021): si tengono i $q$ coefficienti maggiori della trasformata
+con ridondanza 2, si proietta sul vincolo, $q$ cresce. Il lavoro di un frame è diviso in piccoli passi lungo il passo
+successivo.
+
+**Ibrido [originale].** L'iterazione sparsa parte dalla soluzione autoregressiva, con $q$ iniziale già alto (una buona
+partenza non ha bisogno dei primi tentativi molto sparsi); il risultato è la media dei due, i cui errori sono in buona
+parte indipendenti. Misurato: migliore di entrambi a ogni livello di clipping provato. Dal segnale tagliato invece la
+partenza "fredda" con $q$ piccolo è quella giusta: anche questo è misurato.
+
+**Regolare.** Cubica di Hermite sui due bordi.
+
+## 2. De-Click e De-Crackle
+
+**Rilevazione.** Residuo del modello autoregressivo in avanti e all'indietro, filtro adattato, scala robusta.
+
+**Impulso come disturbo sommato [originale nella forma].** Invece di buttare i campioni colpiti, si stima quanto
+disturbo contengono. Nella zona $[a,a+L)$: $y=x+b$, $b\sim\mathcal N(0,\sigma_b^2I)$, $x$ segue il modello con varianza
+dell'eccitazione $\sigma^2$. Allora
+
+$$ \hat x=(B+\lambda I)^{-1}(r+\lambda y),\qquad \lambda=\sigma^2/\sigma_b^2 , $$
+
+con $B$ matrice di Toeplitz dell'interpolazione e $r$ il contributo del contesto; $\sigma_b^2$ si trova iterando
+(attesa-massimizzazione): $\sigma_b^2=\frac1L\sum(y-\hat x)^2+\frac{\sigma^2}{L}\operatorname{tr}(B+\lambda I)^{-1}$.
+Con $\lambda\to0$ si torna all'interpolazione classica (Godsill e Rayner), con $\lambda\to\infty$ non si tocca nulla.
+
+**Estensione dell'evento dalla verosimiglianza esatta.** Il confronto "disturbo in $[a,a+L)$" contro "nessun disturbo" ha
+
+$$ \Lambda=\tfrac12\left[\frac{\Delta E}{\sigma^2}-\frac{\lambda\|y-\hat x\|^2}{\sigma^2}+L\ln\lambda-\ln\det(B+\lambda I)\right], $$
+
+con $\Delta E$ energia di residuo risparmiata. Gli estremi si spostano finché $\Lambda$ cresce; sotto soglia l'evento è
+rifiutato. L'ultimo termine paga da solo la lunghezza: non serve una penalità arbitraria.
+
+**Eccitazione della voce.** Se la zona dista un periodo da una chiusura glottidale, il residuo atteso viene dal periodo
+precedente e si sottrae prima del confronto: un impulso glottidale non è un click.
+
+**Thump.** Stesse formule sul segnale decimato di 16, dove un colpo a bassa frequenza è corto.
+
+## 3. De-Ess
+
+Due domande diverse, due rapporti diversi **[originale]**:
+
+- *È una sibilante?* banda alta (passa-alto a $0{,}72f$, 4° ordine) contro corpo (120-3000 Hz) nello stesso istante;
+- *È troppo forte?* banda alta contro il livello **tenuto delle vocali vicine** (sale in 15 ms, scende di 6 dB/s).
+
+Entrambi sono rapporti: il livello della registrazione non conta. La riduzione ha ginocchio di 6 dB, rapporto e limite;
+i primi 20 ms sono protetti, perché lo scoppio di una *t* porta significato. Finché non si è sentita una voce non si
+riduce nulla. Modalità: guadagno a banda intera, filtri dinamici (scaffale, campana e scaffale d'aria, identità esatta a
+0 dB), spettrale (solo i picchi sopra lo spettro lisciato su 1/6 d'ottava), ibrida.
+
+## 4. De-Noise
+
+**Due stimatori che si controllano [originale].** Il primo è una ricorsione pesata con la probabilità di presenza della voce
+(Gerkmann e Hendriks 2012); il secondo il minimo, su 0,9-3,4 s, di medie a memoria finita di circa 70 ms, corretto con una
+tabella misurata per durata e qualità (l'idea del minimo è di Martin 2001). La ricorsione può allontanarsi dal minimo
+solo di un fattore che dipende dal fatto che qualcuno stia parlando.
+
+**Guadagno.** Ampiezza log-spettrale (Ephraim e Malah 1985) con SNR a priori *decision-directed* in due passi (Plapous et
+al. 2006) e peso di presenza; mascheramento simultaneo (12 dB per banda critica verso l'alto, 27 verso il basso): il
+rumore già nascosto dal segnale tenuto non si toglie; media in frequenza dove il segnale è poco, contro il rumore
+musicale; attacchi protetti.
+
+**Profilo.** Automatico, appreso, o forma appresa con livello inseguito.
+
+## 5. De-Hum
+
+Il ronzio è **sottratto, non filtrato**: latenza zero e nessun buco nella voce **[originale]**.
+
+$$ h[n]=\sum_{m=1}^{M}\operatorname{Re}\{A_m\,e^{jm\varphi[n]}\},\qquad \varphi[n+1]=\varphi[n]+2\pi f_0/f_s . $$
+
+Ogni 20 ms circa si legge ciascuna armonica in una finestra di 8 periodi, insieme a ciò che sta *a metà strada* verso le
+armoniche vicine: questo secondo valore $v$ dice quanta voce c'è in quel momento. L'ampiezza è il valore su cui
+concordano le letture degli ultimi secondi, stima di posizione con errori a coda pesante:
+
+$$ \hat A=\frac{\sum_i w_iz_i}{\sum_iw_i},\qquad w_i=\frac{e^{-t_i/\tau}}{\epsilon+v_i+|z_i-\hat A|^2}, $$
+
+iterata da più partenze. Una parziale della voce che passa sopra l'armonica non "vota". Un'ampiezza che non esce dalla
+propria incertezza non è ronzio e non si sottrae. La rotazione comune di tutte le armoniche guida la frequenza (anello del
+secondo ordine, veloce quanto le letture sono chiare). La modalità automatica cerca il pettine di righe più netto nello
+spettro medio.
+
+## 6. De-Plosive
+
+Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il
+suo livello medio attuale più la differenza abituale **[originale]**. Un evento comincia quando il livello basso supera
+questo valore di un margine e sale di oltre 7 dB in 25 ms; finisce quando torna vicino, o quando dura troppo (vento,
+musica: da lì in poi non si tocca). Riduzione verso il livello di prima, con passa-alto a fase lineare se c'è anticipo,
+con filtri dinamici altrimenti.
+
+## 7. De-Wind
+
+La turbolenza si distingue per tre proprietà misurabili **[originale nella combinazione]**:
+
+1. lo spettro cade lungo una **retta** in scala log-log: $\log_2W(f)=c-B\log_2(f/100)$;
+2. non ha **memoria di fase**: la trasformata di una finestra non dice nulla su quella successiva;
+3. due capsule la sentono in modo indipendente.
+
+**Memoria di fase.** Con $L$ passi pari a una finestra intera (nessun campione in comune):
+
+$$ \rho^2(k)=\frac{|\langle X(k,t)X^*(k,t-L)\rangle|^2}{\langle|X(k,t)|^2\rangle\langle|X(k,t-L)|^2\rangle} , $$
+
+vicino a 1 per qualunque suono che mantiene la fase (note, armoniche), vicino a 0 per la turbolenza. Il modulo agisce
+solo se, mediata su 0,2 s, la quota di bassa frequenza *senza* memoria è alta: una linea di basso passa intatta (cambio
+misurato −138 dB), anche se i suoi attacchi per un attimo non hanno memoria.
+
+**Retta.** Minimi quadrati pesati sul logaritmo della parte turbolenta: pesano poco i bin con memoria di fase e quelli
+sulle armoniche, di più quelli dove la voce non può stare (sotto la fondamentale), e i punti *sopra* la retta perdono
+peso a ogni passata. La pendenza si impara mentre nessuno parla e, mentre si parla, resta quasi ferma: si adatta solo il
+livello.
+
+**Guadagno.** Come nel De-Noise contro la potenza della retta, aumentata perché la media del logaritmo sta sotto il
+logaritmo della media. Con ingresso stereo si aggiunge la parte non condivisa dai canali.
+
+## 8. De-Bleed e predittore multi-frame
+
+**Percorso da una sorgente nota.** Il microfono riceve $Y(k,t)=S(k,t)+\sum_{m=0}^{M-1}h_m(k)R(k,t-m)$ con $R$ side-chain. Il
+filtro minimizza l'errore **pesato con l'inverso di ciò che non spiega**:
+
+$$ h(k)=\arg\min\sum_t\gamma^{T-t}\,\frac{|Y-h^HR|^2}{\sigma_S^2(k,t)}+\sum_m\lambda_m|h_m|^2 . $$
+
+È la massima verosimiglianza per $S$ gaussiano di potenza variabile (stesso principio di WPE, Nakatani et al. 2010): i
+momenti in cui la sorgente voluta tace decidono da soli, senza un rilevatore di doppio parlato. $\lambda_m$ cresce con il
+ritardo, perché le parti tarde di un percorso sono più deboli. Equazioni normali $24\times24$ complesse per bin, a memoria
+esponenziale, risolte con Cholesky a turno (ogni bin circa 10 volte al secondo). Il limite teorico misurato con 8 prese
+(43 ms) era −5…−9 dB di residuo, con 24 prese (128 ms) −20…−23 dB: da qui la lunghezza.
+
+**Fiducia nel percorso [originale].** Anche segnali indipendenti "spiegano" una quota di circa $M/T$. Si usa la statistica $F$
+della regressione, mediata geometricamente con quella dei bin vicini (un percorso vero si vede in molti bin):
+
+$$ F=\frac{R^2}{1-R^2}\cdot\frac{T-M}{M},\qquad \text{fiducia}=\max(0,\,1-0{,}6/F). $$
+
+Con side-chain attiva ma nessuna rientranza il segnale cambia di meno di −38 dB.
+
+**Residuo.** Rapporto fra resto e stima come *quantile basso nel tempo* (la sorgente voluta può solo aumentarlo), più una coda
+che decade; guadagno log-spettrale.
+
+**Profilo appreso.** Fino a 12 spettri raccolti mentre si sente solo il rientro (somiglianza di Bhattacharyya). In uso, il
+livello è un quantile del rapporto fra bande e spettro: alto se il frame *somiglia* a uno spettro appreso, basso se sopra
+c'è altro.
+
+**Gate cieco.** Senza riferimento: ogni banda ricorda quanto è forte di solito la sorgente voluta. I colpi che somigliano a
+consonanti passano di proposito.
+
+## 9. De-Reverb
+
+Tre stadi.
+
+**9.1 Predizione dal proprio passato.** Stesso predittore del punto 8, con $R=Y$ e prima presa dopo oltre 20 ms: ciò che segue
+linearmente dal passato è riverbero e si sottrae **con la sua fase** (WPE ricorsivo, Nakatani et al. 2010; Yoshioka e
+Nakatani 2012). Peso: potenza del suono diretto stimato all'uscita. Una sottrazione che *aumenta* la potenza di un bin è
+un errore e si annulla.
+
+**9.2 Banco di stanze [originale].** 42 modelli $(T_{60},\kappa)$, sette tempi di decadimento per sei rapporti fra energia
+riverberata e diretta, girano in parallelo in 40 bande. Ognuno segue la ricorsione
+
+$$ r(t)=\alpha\left[(1-\kappa)\,r(t-1)+\kappa\,P(t-1)\right],\qquad \alpha=10^{-6\Delta/T_{60}}, $$
+
+(modello statistico di Lebart et al. 2001 con la correzione del suono diretto di Habets et al. 2009) e predice la potenza
+tarda $\lambda(t)=\alpha^{D-1}r(t-D+1)$. Con $e=10\log_{10}P/(\lambda+N)$, la verosimiglianza di un frame è una miscela:
+
+$$ p(e)=\pi\,\mathcal N(e;0,\sigma_b)+(1-\pi)\,\frac{1}{\mu}e^{-e/\mu}\,[e>0] , $$
+
+prima parte: si sente solo riverbero e il modello deve centrarlo; seconda: sopra c'è suono diretto. Superare il segnale
+costa molto, starne sotto poco. I punteggi si sommano con memoria di alcuni secondi, si condividono fra bande vicine, e i
+modelli si pesano come probabilità a posteriori: **nessuna stima unica del $T_{60}$**, ma una media di stanze plausibili.
+
+**9.3 Guadagno.** Log-spettrale contro la potenza tarda; per stereo si può aggiungere la parte diffusa (ciò che i canali non
+condividono). Armoniche della voce e attacchi protetti. *Early Reflections* accorcia $D$ da circa 66 a 22 ms.
+
+## 10. Mouth De-Click
+
+Un click di bocca è un'esplosione di pochi millisecondi sopra 1 kHz che **si riprende tutta la sua salita [originale]**: dopo,
+il suono è quello di prima. In frame di 2,7 ms il livello di 11 bande si confronta con il quartile superiore dei due lati
+a due distanze (3,3 e 7,5 ms) e, vicino a una voce, con i frame a un periodo di distanza. Una consonante sale e resta su;
+un impulso glottidale ritorna a ogni periodo: entrambi falliscono la prova. Si toglie solo l'eccesso, banda per banda.
+Nessuna statistica di curtosi, di proposito.
+
+## 11. De-Breath
+
+Un respiro è un evento, non un frame: rumoroso, non sonoro, sotto la voce e sopra la stanza, più lungo di una consonante e
+più corto di un passaggio di rumore. La durata richiesta cresce se una voce è finita da meno di 200 ms o se il suono è
+forte. Prima della conferma la riduzione cresce con il quadrato del tempo trascorso. *Natural* porta i respiri forti a un
+livello sotto la voce, *Controlled* li abbassa tutti della stessa quantità, *Remove* li sostituisce con il tono della stanza
+registrato nella stessa ripresa (ultimi 0,35 s di quiete, in un ciclo con dissolvenza).
+
+## 12. Limiti dichiarati
+
+- Un campione tagliato, una banda coperta dal vento, una parola sotto il rumore sono **informazione persa**: ciò che si
+  ricostruisce è plausibile, non originale.
+- Il gate cieco non distingue un colpo di piatto da una sibilante: senza riferimento non c'è l'informazione per farlo.
+- La predizione lineare a un canale toglie solo parte del riverbero; con due microfoni reali rende di più.
+- Le prove usano difetti sintetici con riferimento noto e stanze e rumori registrati; non sostituiscono l'ascolto.

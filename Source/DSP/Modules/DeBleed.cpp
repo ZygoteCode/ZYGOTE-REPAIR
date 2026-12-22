@@ -1,7 +1,6 @@
 #include "DSP/Modules/DeBleed.h"
 
 #include "DSP/Core/FastMath.h"
-#include "DSP/Core/Simd.h"
 #include "DSP/Core/Tune.h"
 #include "DSP/Spectral/Harmonics.h"
 #include "DSP/Spectral/LsaGain.h"
@@ -10,7 +9,6 @@ namespace zygote::repair
 {
 namespace
 {
-    [[nodiscard]] constexpr int at (int row, int column) noexcept { return row * (row + 1) / 2 + column; }
     enum Target
     {
         Voice = 0,
@@ -25,17 +23,14 @@ void DeBleed::prepare (double, int maxBinsIn)
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
     {
-        for (auto* v : { &c.filterRe, &c.filterIm, &c.crossRe, &c.crossIm })
-            v->assign (n * kMaxUnknowns, 0.0f);
-        for (auto* v : { &c.total, &c.evidence, &c.trust, &c.bleedPower, &c.restPower, &c.tail, &c.ratioDb, &c.gain, &c.clean, &c.bleed })
+        for (auto* v : { &c.bleedPower, &c.restPower, &c.tail, &c.ratioDb, &c.gain, &c.clean, &c.bleed })
             v->assign (n, 0.0f);
     }
-    for (auto* set : { &pastRe, &pastIm })
+    path.prepare (maxBins, 4 * FramePredictor::kMaxUnknowns + 1); // taps up to four frames apart
+    for (auto* set : { &estimateRe, &estimateIm })
         for (auto& v : *set)
-            v.assign (n * kMaxSpan, 0.0f);
-    covarianceRe.assign (n * kTriangle, 0.0f);
-    covarianceIm.assign (n * kTriangle, 0.0f);
-    for (auto* v : { &outputWeight, &power, &harmonic, &work })
+            v.assign (n, 0.0f);
+    for (auto* v : { &outputWeight, &power, &harmonic, &work, &weight })
         v->assign (n, 0.0f);
     prefix.assign (n + 1, 0.0f);
     map.prepare (maxBins);
@@ -50,18 +45,10 @@ void DeBleed::configure (const ParamSet&, const SpectralLayout& l) noexcept
     layout = l;
     bins = l.bins;
     norm = 1.0 / ((double) l.size * l.size);
-    spacing = std::max (1, (int) std::lround (0.0053333 / l.hopSeconds())); // taps 5.3 ms apart in every layout
     map.configure (l.binHz(), bins);
-    const double edges[kGroups] = { 3000.0, 8000.0, 20000.0, 1.0e9 };
-    const int count[kGroups] = { kMaxUnknowns, 14, 8, 2 };
-    for (int g = 0, from = 0; g < kGroups; ++g)
-    {
-        auto& group = groups[(std::size_t) g];
-        group.first = from;
-        group.last = g + 1 == kGroups ? bins : std::min (bins, l.bin (edges[g]) + 1);
-        group.unknowns = count[g];
-        from = group.last;
-    }
+    FramePredictor::Settings path_;
+    path_.spacing = (int) std::lround (0.0053333 / l.hopSeconds()); // taps 5.3 ms apart in every layout: 128 ms of path
+    path.configure (l, path_);
     if (changed)
         reset();
 }
@@ -70,147 +57,33 @@ void DeBleed::reset() noexcept
 {
     for (auto& c : state)
     {
-        for (auto* v : { &c.filterRe, &c.filterIm, &c.crossRe, &c.crossIm, &c.total, &c.evidence, &c.trust, &c.bleedPower, &c.restPower, &c.tail, &c.clean, &c.bleed })
+        for (auto* v : { &c.bleedPower, &c.restPower, &c.tail, &c.clean, &c.bleed })
             std::fill (v->begin(), v->end(), 0.0f);
         std::fill (c.ratioDb.begin(), c.ratioDb.end(), -12.0f);
         std::fill (c.gain.begin(), c.gain.end(), 1.0f);
         c.usual.fill (-90.0f);
         c.envelope.fill (-120.0f);
-        c.hold.fill (0);
         c.fit.fill (0.0f);
         c.presence = c.spoke = 0.0f;
         c.fresh = 1.0f;
         c.stay = 0;
         c.atom = 0;
     }
-    for (auto* set : { &pastRe, &pastIm })
-        for (auto& v : *set)
-            std::fill (v.begin(), v.end(), 0.0f);
-    std::fill (covarianceRe.begin(), covarianceRe.end(), 0.0f);
-    std::fill (covarianceIm.begin(), covarianceIm.end(), 0.0f);
+    path.reset();
     std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
-    historyAt = slow = solveAt = 0;
-    weightCount = 0.0;
     refDifference = refSum = 0.0f;
-    sources = 1;
-}
-
-/** Solves the weighted normal equations of one bin for every channel (complex Cholesky factorisation by rows). */
-void DeBleed::solve (int bin, int n, int channels) noexcept
-{
-    const float* mr = covarianceRe.data() + (std::ptrdiff_t) bin * kTriangle;
-    const float* mi = covarianceIm.data() + (std::ptrdiff_t) bin * kTriangle;
-    float lr[kTriangle], li[kTriangle], inverse[kMaxUnknowns];
-    double trace = 0.0;
-    for (int i = 0; i < n; ++i)
-        trace += mr[at (i, i)];
-    bool good = trace > 1.0e-18;
-    const float mean = (float) (trace / n);
-    const int taps = n / sources;
-    for (int i = 0; i < n && good; ++i)
-    {
-        float* ri = lr + at (i, 0);
-        float* ii = li + at (i, 0);
-        for (int j = 0; j <= i; ++j)
-        {
-            const float* rj = lr + at (j, 0);
-            const float* ij = li + at (j, 0);
-            // entry (i, j) of the matrix minus the product of row i and the conjugate of row j
-            const float sr = mr[at (i, j)] - dot (ri, rj, j) - dot (ii, ij, j);
-            const float si = mi[at (i, j)] - dot (ii, rj, j) + dot (ri, ij, j);
-            if (i == j)
-            {
-                const float d2 = sr + mean * loading[(std::size_t) (i % taps)];
-                if (! (d2 > 0.0f))
-                {
-                    good = false;
-                    break;
-                }
-                ri[i] = std::sqrt (d2);
-                ii[i] = 0.0f;
-                inverse[i] = 1.0f / ri[i];
-            }
-            else
-            {
-                ri[j] = sr * inverse[j];
-                ii[j] = si * inverse[j];
-            }
-        }
-    }
-    const float frames = (float) (std::max (1.0, weightCount) * spacing * layout.hop / (0.6 * layout.size));
-    for (int c = 0; c < channels; ++c)
-    {
-        auto& ch = state[(std::size_t) c];
-        float* hr = ch.filterRe.data() + (std::ptrdiff_t) bin * kMaxUnknowns;
-        float* hi = ch.filterIm.data() + (std::ptrdiff_t) bin * kMaxUnknowns;
-        if (! good)
-        {
-            std::fill (hr, hr + kMaxUnknowns, 0.0f);
-            std::fill (hi, hi + kMaxUnknowns, 0.0f);
-            ch.evidence[(std::size_t) bin] = 1.0f;
-            continue;
-        }
-        const float* pr = ch.crossRe.data() + (std::ptrdiff_t) bin * kMaxUnknowns;
-        const float* pi = ch.crossIm.data() + (std::ptrdiff_t) bin * kMaxUnknowns;
-        float yr[kMaxUnknowns], yi[kMaxUnknowns];
-        float explained = 0.0f;
-        for (int i = 0; i < n; ++i)
-        {
-            const float* ri = lr + at (i, 0);
-            const float* ii = li + at (i, 0);
-            yr[i] = (pr[i] - dot (ri, yr, i) + dot (ii, yi, i)) * inverse[i];
-            yi[i] = (pi[i] - dot (ri, yi, i) - dot (ii, yr, i)) * inverse[i];
-            explained += yr[i] * yr[i] + yi[i] * yi[i];
-        }
-        for (int i = n - 1; i >= 0; --i)
-        {
-            // conjugate transpose of the factor, by columns
-            yr[i] *= inverse[i];
-            yi[i] *= inverse[i];
-            const float* ri = lr + at (i, 0);
-            const float* ii = li + at (i, 0);
-            for (int k = 0; k < i; ++k)
-            {
-                yr[k] -= ri[k] * yr[i] + ii[k] * yi[i];
-                yi[k] -= ri[k] * yi[i] - ii[k] * yr[i];
-            }
-        }
-        // Even unrelated signals explain a share of about unknowns / frames. F statistic of the regression: about 1 then.
-        const float share = std::clamp (explained / (ch.total[(std::size_t) bin] + 1.0e-20f), 0.0f, 0.9999f);
-        ch.evidence[(std::size_t) bin] = std::min (share / (1.0f - share) * std::max (frames - (float) n, 1.0f) / (float) n, 100.0f);
-        std::copy (yr, yr + n, hr);
-        std::copy (yi, yi + n, hi);
-    }
-}
-
-/** Trust in the estimated path. One bin cannot tell a weak path from chance; its neighbourhood can, because a real path
-    shows in many bins. */
-void DeBleed::judge (Channel& c) noexcept
-{
-    prefix[0] = 0.0f;
-    for (int k = 0; k < bins; ++k)
-        prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + c.evidence[(std::size_t) k];
-    const int half = std::max (4, layout.bin (600.0));
-    const float chance = (float) ZR_TUNED (bleedChance, 0.6);
-    for (int k = 0; k < bins; ++k)
-    {
-        const int lo = std::max (0, k - half), hi = std::min (bins, k + half + 1);
-        const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) / (float) (hi - lo);
-        const float f = std::sqrt (std::max (mean, 1.0e-6f) * std::max (c.evidence[(std::size_t) k], 1.0e-6f));
-        c.trust[(std::size_t) k] = std::clamp (1.0f - chance / f, 0.0f, 1.0f);
-    }
 }
 
 /** Identifies the path, subtracts the estimated bleed, and leaves the power of the remaining bleed in c.bleed. */
 void DeBleed::reference (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
-    const int channels = frame.channels, span = spacing * kMaxUnknowns + 1;
-    // History of the reference: mid and side, so that a mono side-chain needs one set of unknowns only.
-    float* mr = pastRe[0].data() + (std::ptrdiff_t) historyAt * maxBins;
-    float* mi = pastIm[0].data() + (std::ptrdiff_t) historyAt * maxBins;
-    float* sr = pastRe[1].data() + (std::ptrdiff_t) historyAt * maxBins;
-    float* si = pastIm[1].data() + (std::ptrdiff_t) historyAt * maxBins;
+    const int channels = frame.channels;
+    // The reference as mid and side, so that a mono side-chain needs one set of unknowns only.
+    float* mr = path.inputRe (0);
+    float* mi = path.inputIm (0);
+    float* sr = path.inputRe (1);
+    float* si = path.inputIm (1);
     float mid = 0.0f, side = 0.0f;
     for (int k = 0; k < bins; ++k)
     {
@@ -224,135 +97,68 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
     }
     refSum += mid;
     refDifference += side;
-    if (sources == 1 && refDifference > 1.0e-4f * refSum && refSum > 0.0f)
-    {
-        sources = 2; // a real stereo side-chain: half of the taps for each
-        std::fill (covarianceRe.begin(), covarianceRe.end(), 0.0f);
-        std::fill (covarianceIm.begin(), covarianceIm.end(), 0.0f);
-        for (auto& c : state)
-            for (auto* v : { &c.crossRe, &c.crossIm, &c.total, &c.evidence, &c.trust, &c.filterRe, &c.filterIm })
-                std::fill (v->begin(), v->end(), 0.0f);
-        weightCount = 0.0;
-    }
+    if (path.inputs() == 1 && refDifference > 1.0e-4f * refSum && refSum > 0.0f)
+        path.setInputs (2); // a real stereo side-chain: half of the taps for each
 
-    const auto past = [&] (int source, int tap, bool imaginary) {
-        const int row = (historyAt - tap * spacing + span) % span;
-        return (imaginary ? pastIm : pastRe)[(std::size_t) source].data() + (std::ptrdiff_t) row * maxBins;
-    };
-    const bool update = slow == 0;
-    slow = (slow + 1) % spacing;
     const float phase = (float) p.unit (Param::BleedCoherence), amount = fastDbToGain ((float) p.get (Param::BleedAmount));
     const float subtract = phase * std::min (amount, 1.0f), hidden = (1.0f - subtract) * (1.0f - subtract);
     const float smooth = layout.coefficient (ZR_TUNED (bleedSmooth, 0.020)), decay = layout.coefficient (0.35 / 6.9), rise = (float) (layout.hopSeconds() * 24.0);
     const float quantile = (float) ZR_TUNED (bleedRestQuantile, 0.3);
-    const float forget = (float) std::exp (-0.0053333 / ZR_TUNED (bleedMemory, 10.0));
-    // Later parts of the path are weaker (a room of about 0.4 s is assumed): the constraint grows with the delay.
-    for (int i = 0; i < kMaxUnknowns; ++i)
-        loading[(std::size_t) i] = (float) (ZR_TUNED (bleedLoad, 3.0e-5) * std::pow (10.0, 0.08 * ZR_TUNED (bleedLoadGrowth, 1.0) * i)) + 1.0e-9f;
-    float a = 0.0f;
-    if (update)
-    {
-        weightCount = std::min (weightCount + 1.0, 1.0 / (1.0 - forget));
-        a = (float) (1.0 - 1.0 / weightCount);
-    }
     const float n2 = (float) norm, settle = layout.coefficient (0.030);
-    for (const auto& group : groups)
-    for (int k = group.first; k < group.last; ++k)
+    for (int c = 0; c < channels; ++c)
+        path.predict (c, estimateRe[(std::size_t) c].data(), estimateIm[(std::size_t) c].data());
+    if (path.updates())
     {
-        const auto ki = (std::size_t) k;
-        const int unknowns = group.unknowns, taps = unknowns / sources;
-        float xr[kMaxUnknowns], xi[kMaxUnknowns];
-        for (int i = 0; i < unknowns; ++i)
+        // Every frame counts with the inverse power of what the path does not explain: silence of the wanted source decides.
+        for (int k = 0; k < bins; ++k)
         {
-            xr[i] = past (i / taps, i % taps, false)[k];
-            xi[i] = past (i / taps, i % taps, true)[k];
+            const auto i = (std::size_t) k;
+            float rest = 0.0f, whole = 0.0f;
+            for (int c = 0; c < channels; ++c)
+            {
+                const auto ci = (std::size_t) c;
+                const float yr = frame.re[ci][k], yi = frame.im[ci][k], er = yr - estimateRe[ci][i], ei = yi - estimateIm[ci][i];
+                rest += (er * er + ei * ei) * n2;
+                whole += (yr * yr + yi * yi) * n2;
+            }
+            outputWeight[i] = rest + settle * (outputWeight[i] - rest);
+            weight[i] = 1.0f / (outputWeight[i] + 1.0e-3f * whole + 1.0e-15f);
         }
-        float rest = 0.0f, whole = 0.0f;
-        float yr[kMaxChannels] {}, yi[kMaxChannels] {};
-        for (int c = 0; c < channels; ++c)
+        const float* re[kMaxChannels] = { frame.re[0], frame.re[1] };
+        const float* im[kMaxChannels] = { frame.im[0], frame.im[1] };
+        path.update (re, im, channels, weight.data(), n2);
+    }
+    path.advance();
+
+    for (int c = 0; c < channels; ++c)
+    {
+        auto& ch = state[(std::size_t) c];
+        float* re = frame.re[(std::size_t) c];
+        float* im = frame.im[(std::size_t) c];
+        const float* eRe = estimateRe[(std::size_t) c].data();
+        const float* eIm = estimateIm[(std::size_t) c].data();
+        for (int k = 0; k < bins; ++k)
         {
-            auto& ch = state[(std::size_t) c];
-            const float* hr = ch.filterRe.data() + (std::ptrdiff_t) k * kMaxUnknowns;
-            const float* hi = ch.filterIm.data() + (std::ptrdiff_t) k * kMaxUnknowns;
-            const float sure = ch.trust[ki];
-            const float br = sure * (dot (hr, xr, unknowns) - dot (hi, xi, unknowns)), bi = sure * (dot (hr, xi, unknowns) + dot (hi, xr, unknowns));
-            float& zr = frame.re[(std::size_t) c][k];
-            float& zi = frame.im[(std::size_t) c][k];
-            yr[c] = zr;
-            yi[c] = zi;
-            const float er = zr - br, ei = zi - bi;
-            rest += (er * er + ei * ei) * n2;
-            whole += (zr * zr + zi * zi) * n2;
+            const auto i = (std::size_t) k;
+            const float br = eRe[k], bi = eIm[k], er = re[k] - br, ei = im[k] - bi;
             const float bp = (br * br + bi * bi) * n2, ep = (er * er + ei * ei) * n2;
-            ch.bleedPower[ki] = bp + smooth * (ch.bleedPower[ki] - bp);
-            ch.restPower[ki] = ep + smooth * (ch.restPower[ki] - ep);
+            ch.bleedPower[i] = bp + smooth * (ch.bleedPower[i] - bp);
+            ch.restPower[i] = ep + smooth * (ch.restPower[i] - ep);
             // What the subtraction leaves, relative to the estimate: a low quantile over time, because the wanted
             // source can only add to it.
-            if (ch.bleedPower[ki] > 1.0e-10f && ch.bleedPower[ki] > 0.003f * ch.restPower[ki])
+            if (ch.bleedPower[i] > 1.0e-10f && ch.bleedPower[i] > 0.003f * ch.restPower[i])
             {
-                const float z = fastPowerToDb (ch.restPower[ki] / ch.bleedPower[ki]);
-                float& q = ch.ratioDb[ki];
+                const float z = fastPowerToDb (ch.restPower[i] / ch.bleedPower[i]);
+                float& q = ch.ratioDb[i];
                 q = std::clamp (q + (z < q ? -1.0f + quantile : quantile) * rise, -30.0f, 0.0f);
             }
-            const float left = fastDbToPower (ch.ratioDb[ki]) * ch.bleedPower[ki];
-            ch.tail[ki] = std::max (ch.tail[ki] * decay, left);
-            ch.bleed[ki] = amount * amount * (hidden * ch.bleedPower[ki] + ch.tail[ki]);
-            if (frame.wantDetector)
-            {
-                ch.clean[ki] = br; // the detector plays the estimated bleed
-                work[ki] = bi;
-            }
-            zr -= subtract * br;
-            zi -= subtract * bi;
-            if (frame.wantDetector)
-            {
-                zr = br;
-                zi = bi;
-            }
-        }
-        if (! update)
-            continue;
-        outputWeight[ki] = rest + settle * (outputWeight[ki] - rest);
-        const float w = 1.0f / (outputWeight[ki] + 1.0e-3f * whole + 1.0e-15f);
-        const float g = (1.0f - a) * w * n2;
-        for (int i = 0; i < unknowns; ++i)
-        {
-            // conj (x_i) x_j
-            float* er = covarianceRe.data() + (std::ptrdiff_t) k * kTriangle + at (i, 0);
-            float* ei = covarianceIm.data() + (std::ptrdiff_t) k * kTriangle + at (i, 0);
-            const float gr = g * xr[i], gi = g * xi[i];
-            for (int j = 0; j <= i; ++j)
-            {
-                er[j] = a * er[j] + gr * xr[j] + gi * xi[j];
-                ei[j] = a * ei[j] + gr * xi[j] - gi * xr[j];
-            }
-        }
-        for (int c = 0; c < channels; ++c)
-        {
-            auto& ch = state[(std::size_t) c];
-            float* pr = ch.crossRe.data() + (std::ptrdiff_t) k * kMaxUnknowns;
-            float* pi = ch.crossIm.data() + (std::ptrdiff_t) k * kMaxUnknowns;
-            ch.total[ki] = a * ch.total[ki] + g * (yr[c] * yr[c] + yi[c] * yi[c]);
-            for (int i = 0; i < unknowns; ++i)
-            {
-                pr[i] = a * pr[i] + g * (xr[i] * yr[c] + xi[i] * yi[c]);
-                pi[i] = a * pi[i] + g * (xr[i] * yi[c] - xi[i] * yr[c]);
-            }
+            const float left = fastDbToPower (ch.ratioDb[i]) * ch.bleedPower[i];
+            ch.tail[i] = std::max (ch.tail[i] * decay, left);
+            ch.bleed[i] = amount * amount * (hidden * ch.bleedPower[i] + ch.tail[i]);
+            re[k] = frame.wantDetector ? br : re[k] - subtract * br;
+            im[k] = frame.wantDetector ? bi : im[k] - subtract * bi;
         }
     }
-    if (update && weightCount > 6.0)
-    {
-        // The filters are solved in turn: every one ten times a second.
-        constexpr int kTurns = 19;
-        for (const auto& group : groups)
-            for (int k = group.first; k < group.last; ++k)
-                if (k % kTurns == solveAt)
-                    solve (k, group.unknowns, channels);
-        solveAt = (solveAt + 1) % kTurns;
-        for (int c = 0; c < channels; ++c)
-            judge (state[(std::size_t) c]);
-    }
-    historyAt = (historyAt + 1) % span;
 }
 
 /** Collects the spectra of the bleed: a frame joins the nearest one or starts a new one. */
