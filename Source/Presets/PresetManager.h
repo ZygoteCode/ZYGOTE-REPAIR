@@ -9,7 +9,7 @@ namespace zygote::presets
 /** Versioned, human-readable preset files (docs/ARCHITECTURE.md section 7).
 
     {
-      "schema": "zygote-stereo-preset", "schemaVersion": 1,
+      "schema": "zygote-repair-preset", "schemaVersion": 1,
       "name": "...", "category": "...", "description": "...", "intendedSource": "...",
       "expectedBehavior": "...", "limitations": "...", "author": "...", "version": "1.0.0",
       "parameters": { "<parameter id>": <value in the parameter's natural unit>, "mode": "<Mode name>" }
@@ -26,11 +26,11 @@ struct PresetInfo
     juce::String json;         // factory presets (embedded text)
 };
 
-inline constexpr const char* kSchemaName = "zygote-stereo-preset";
+inline constexpr const char* kSchemaName = "zygote-repair-preset";
 inline constexpr int kSchemaVersion = 1;
-/** Bundle: { "schema": "zygote-stereo-bundle", "schemaVersion": 1, "presets": [ <preset>, ... ] },
+/** Bundle: { "schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": [ <preset>, ... ] },
     file extension .zgbundle. */
-inline constexpr const char* kBundleSchemaName = "zygote-stereo-bundle";
+inline constexpr const char* kBundleSchemaName = "zygote-repair-bundle";
 inline constexpr const char* kBundleExtension = ".zgbundle";
 
 class PresetManager

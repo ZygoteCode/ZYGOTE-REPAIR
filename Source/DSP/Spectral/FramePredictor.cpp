@@ -38,7 +38,7 @@ void FramePredictor::configure (const SpectralLayout& l, const Settings& s) noex
     settings = s;
     bins = l.bins;
     settings.spacing = std::max (1, s.spacing);
-    span = std::min (maxFrames, settings.spacing * (settings.delay + kMaxUnknowns) + 1);
+    span = std::min (maxFrames, settings.spacing * (position (kMaxUnknowns - 1) + 1) + 1);
     for (int g = 0, from = 0; g < kGroups; ++g)
     {
         auto& group = groups[(std::size_t) g];
@@ -49,7 +49,7 @@ void FramePredictor::configure (const SpectralLayout& l, const Settings& s) noex
     }
     // Later parts of a path are weaker: the constraint grows with the delay.
     for (int i = 0; i < kMaxUnknowns; ++i)
-        loading[(std::size_t) i] = (float) (settings.loading * std::pow (10.0, settings.growth * i)) + 1.0e-9f;
+        loading[(std::size_t) i] = (float) (settings.loading * std::pow (10.0, settings.growth * (position (i) - settings.delay))) + 1.0e-9f;
 }
 
 void FramePredictor::clearStatistics() noexcept
@@ -87,7 +87,7 @@ void FramePredictor::gatherRows (const float** re, const float** im, int unknown
     const int taps = unknowns / sources;
     for (int i = 0; i < taps * sources; ++i)
     {
-        const int frame = (historyAt - (settings.delay + i % taps) * settings.spacing + 2 * span) % span;
+        const int frame = (historyAt - position (i % taps) * settings.spacing + 2 * span) % span;
         re[i] = historyRe[(std::size_t) (i / taps)].data() + (std::ptrdiff_t) frame * maxBins;
         im[i] = historyIm[(std::size_t) (i / taps)].data() + (std::ptrdiff_t) frame * maxBins;
     }

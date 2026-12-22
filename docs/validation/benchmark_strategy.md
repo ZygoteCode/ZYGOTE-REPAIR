@@ -1,0 +1,67 @@
+# Strategia di misura
+
+## Principi
+
+1. **Riferimento noto.** Ogni prova parte da un segnale pulito a cui si aggiunge un difetto registrato nei parametri
+   (`zr/defects.py`, `zr/scenes.py`). Così l'errore si misura, non si stima.
+2. **Due domande per modulo.** Quanto scende il difetto? Quanto cambia un segnale che il difetto non ce l'ha? La seconda conta
+   quanto la prima.
+3. **Materiale separato.** Voci, stanze e rumori usati per tarare non compaiono nelle cifre finali.
+
+| Uso | Voci | Stanze | Rumori e respiri |
+|---|---|---|---|
+| taratura | VCTK | MOTUS, sintetiche | 90 % delle raccolte (divisione per nome del file) |
+| cifre finali | PTDB-TUG, VocalSet | ACE | 10 % mai usato |
+
+4. **Nessuna metrica è giudice da sola.** PESQ e ESTOI sono nati per la telefonia e la voce, non per il canto né per
+   l'ascolto in cuffia. Le decisioni finali passano dall'ascolto ([listening_tests.md](listening_tests.md)).
+5. **Si annota anche ciò che non è servito.**
+
+## Misure per modulo
+
+| Modulo | Il difetto scende | Il segnale resta |
+|---|---|---|
+| De-Noise | SI-SDR, PESQ, ESTOI a 5/15/25 dB; livello nelle pause | danno ai bin forti della voce |
+| De-Reverb | SI-SDR, PESQ, ESTOI contro diretto + primi 50 ms; livello dove domina la coda | voce asciutta |
+| De-Click, De-Crackle | energia d'errore negli eventi, richiamo | falsi allarmi e fedeltà su voce e canto puliti |
+| Mouth De-Click | energia d'errore negli eventi, dentro e fuori dalla voce | cambio su voce pulita, consonanti |
+| De-Hum | riga e armoniche contro il vero ronzio | falsi allarmi su parlato e canto |
+| De-Plosive | errore sotto 300 Hz negli eventi | identità bit per bit altrove |
+| De-Ess | eccesso di banda alta nelle sibilanti forti | corpo della voce nelle stesse sibilanti, voce normale |
+| De-Breath | livello dei respiri | consonanti dentro le parole abbassate |
+| De-Clip | SDR sui soli campioni tagliati | identità bit per bit senza clipping |
+| De-Wind | SI-SDR a −5/5/15 dB, livello nelle pause | voce pulita, linea di basso |
+| De-Bleed | SDR, livello nelle pause | side-chain attiva senza rientro |
+
+**Combinazioni.** Rumore + riverbero, rumore + sibilanti, rumore + respiro, click + bocca, clip + click, vento + plosive,
+rientro + riverbero, rientro + rumore, catena completa. Una combinazione non deve essere peggiore del modulo singolo.
+
+**Tetti teorici.** Prima di tarare un modulo si calcola quanto farebbe un metodo che conosce la verità: potenza del vento
+nota, coda nota, percorso noto. Dice se il limite è nella stima o nel metodo. Esempio: De-Bleed con 8 prese poteva al massimo
+−5…−9 dB, da cui la scelta di 24.
+
+## Taratura automatica
+
+`zr/optimise.py` tara insieme tutte le costanti di un modulo con CMA-ES su scene di taratura. L'obiettivo è scritto prima di
+partire e punisce il danno alla voce e il caso peggiore, non solo la media. Il risultato è una proposta: vale solo se conferma
+il guadagno sul materiale mai visto.
+
+## Confronto con altri prodotti
+
+- Stessi file, frequenza, canali e livello; ogni prodotto in un unico host offline (`Tools/BenchHost`).
+- Ritardo riportato verificato con la correlazione: non sempre è esatto, e la differenza si dichiara.
+- Ogni prodotto provato a più intensità e giudicato **alla sua migliore**, scelta con la stessa metrica.
+- Due passate per i prodotti che si adattano; conta la seconda.
+- Si misura anche il danno su voce pulita con le stesse impostazioni.
+- I risultati con nomi restano locali finché l'autore del progetto non decide di pubblicarli.
+
+## Costo e latenza
+
+Tempo di processore del thread (non orologio), singolo core, a 48 kHz stereo, per ogni qualità. Latenza misurata su un impulso
+e confrontata con quella riportata all'host.
+
+## Stabilità
+
+Blocchi da 1 a 8192 campioni e variabili, 44,1-192 kHz, mono, stereo, mono verso stereo, side-chain presente e assente,
+cambi di parametro a caso, reset, bypass, ingressi non finiti, silenzio, sessioni danneggiate. Atteso: uscita finita, nessuna
+allocazione, latenza esatta.

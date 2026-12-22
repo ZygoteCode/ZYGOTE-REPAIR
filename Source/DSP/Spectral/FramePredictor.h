@@ -24,6 +24,7 @@ public:
     {
         int spacing = 1;                    // frames between two taps
         int delay = 0;                      // first tap, in taps
+        int dense = 24;                     // taps at that distance; later ones lie twice as far apart
         double memory = 10.0;               // seconds
         double loading = 3.0e-5;            // constraint relative to the mean input power ...
         double growth = 0.08;               // ... and its growth per tap, decades
@@ -67,6 +68,8 @@ private:
         std::vector<float> evidence;           // F statistic: 1 when only chance explains it
         std::vector<float> trust;              // 0..1, from the evidence of the neighbourhood
     };
+    /** Delay of a tap in units of the spacing. */
+    [[nodiscard]] int position (int tap) const noexcept { return settings.delay + tap + std::max (0, tap - settings.dense); }
     [[nodiscard]] float* row (std::array<std::vector<float>, kMaxInputs>& h, int input, int frame) noexcept
     {
         return h[(std::size_t) input].data() + (std::ptrdiff_t) frame * maxBins;

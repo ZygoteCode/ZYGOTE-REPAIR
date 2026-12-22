@@ -39,7 +39,7 @@ void DeReverb::prepare (double, int maxBinsIn)
         for (auto& v : *set)
             v.assign (n, 0.0f);
     map.prepare (maxBins);
-    self.prepare (maxBins, 4 * (FramePredictor::kMaxUnknowns + 8) + 1);
+    self.prepare (maxBins, 4 * (2 * FramePredictor::kMaxUnknowns + 16) + 1);
     (void) LsaTable::instance();
 }
 
@@ -61,9 +61,10 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
     s.delay = (int) ZR_TUNED (revLinearDelay, 5.0);
     s.memory = ZR_TUNED (revMemory, 10.0);
     s.loading = ZR_TUNED (revLoad, 1.0e-3);
-    s.growth = 0.08;
+    s.growth = ZR_TUNED (revGrowth, 0.08);
+    s.dense = (int) ZR_TUNED (revDense, 24.0);
     s.chance = ZR_TUNED (revChance, 0.6);
-    s.unknowns = { (int) ZR_TUNED (revTaps, 16.0), 12, 6, 2 };
+    s.unknowns = { (int) ZR_TUNED (revTaps, 16.0), (int) (ZR_TUNED (revTapsMid, 0.75) * ZR_TUNED (revTaps, 16.0)), 6, 2 };
     if (mode == Extreme)
         s.unknowns = { 24, 16, 8, 2 };
     self.configure (l, s);

@@ -15,4 +15,10 @@ if (ZYGOTE_BUILD_PLUGIN)
     target_link_libraries(zyrepair_bench_host PRIVATE
         juce::juce_audio_processors juce::juce_recommended_config_flags)
     set_target_properties(zyrepair_bench_host PROPERTIES FOLDER "ZYGOTE")
+
+    # zyrepair_ui_snapshot: draws the editor off-screen after some seconds of audio (documentation, review).
+    add_executable(zyrepair_ui_snapshot UISnapshot/Main.cpp RenderTool/WavFile.cpp)
+    target_include_directories(zyrepair_ui_snapshot PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(zyrepair_ui_snapshot PRIVATE zyrepair_plugin_shared)
+    set_target_properties(zyrepair_ui_snapshot PROPERTIES FOLDER "ZYGOTE")
 endif()

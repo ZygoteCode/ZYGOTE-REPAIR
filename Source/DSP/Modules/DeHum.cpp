@@ -211,7 +211,8 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
     removedPower = a * removedPower + (1.0 - a) * removed / n;
     inputPower = a * inputPower + (1.0 - a) * input / n;
     meter.value.store (found ? (float) hz : 0.0f, std::memory_order_relaxed);
-    meter.reductionDb.store ((float) std::clamp (powerToDb (removedPower + 1.0e-20) + 90.0, 0.0, 90.0) * (found ? 1.0f : 0.0f), std::memory_order_relaxed);
+    // How much quieter the whole signal has become.
+    meter.reductionDb.store (found ? (float) std::clamp (-powerToDb (std::max (1.0e-6, 1.0 - removedPower / std::max (inputPower, 1.0e-20))), 0.0, 60.0) : 0.0f, std::memory_order_relaxed);
     meter.activity.store (found ? (float) clamp01 (std::sqrt (removedPower / std::max (inputPower, 1.0e-20))) : 0.0f, std::memory_order_relaxed);
 }
 
