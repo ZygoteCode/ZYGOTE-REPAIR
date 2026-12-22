@@ -13,13 +13,16 @@ void Matrix::size (int r, int c)
 {
     rows = r;
     cols = c;
-    stride = (c + 7) & ~7;
-    w.assign ((std::size_t) rows * (std::size_t) stride, 0.0f);
+    stride = (c + 15) & ~15;
+    w.assign ((std::size_t) rows * (std::size_t) stride, 0);
+    scale.assign ((std::size_t) rows, 0.0f);
 }
+
+void Matrix::run (const float* x, float* y) const noexcept { kernels().multiplyBytes (w.data(), scale.data(), rows, cols, stride, x, y); }
 
 void Dense::run (const float* x, float* y) const noexcept
 {
-    kernels().multiply (w.w.data(), w.rows, w.cols, w.stride, x, y);
+    w.run (x, y);
     for (int i = 0; i < w.rows; ++i)
         y[i] += bias[(std::size_t) i];
 }
@@ -31,8 +34,8 @@ void Gru::run (const float* x, float* h, float* scratch) const noexcept
     const int n = units;
     float* a = scratch;           // input part: reset, update, new
     float* b = scratch + 3 * n;   // recurrent part
-    k.multiply (input.w.data(), 3 * n, input.cols, input.stride, x, a);
-    k.multiply (hidden.w.data(), 3 * n, hidden.cols, hidden.stride, h, b);
+    input.run (x, a);
+    hidden.run (h, b);
     for (int i = 0; i < 3 * n; ++i)
     {
         a[i] += biasInput[(std::size_t) i];
@@ -126,6 +129,7 @@ struct Reader
     const unsigned char* p;
     const unsigned char* end;
     bool good = true;
+    int count = 0; // weights
 
     bool take (void* out, std::size_t n)
     {
@@ -140,6 +144,7 @@ struct Reader
         std::uint16_t v = 0;
         take (&v, 2);
         const float f = half (v);
+        ++count;
         good = good && std::isfinite (f);
         return f;
     }
@@ -152,9 +157,12 @@ struct Reader
     void read (Matrix& m, int rows, int cols)
     {
         m.size (rows, cols);
+        take (m.scale.data(), (std::size_t) rows * sizeof (float));
+        for (const float v : m.scale)
+            good = good && std::isfinite (v) && v >= 0.0f;
         for (int r = 0; r < rows; ++r)
-            for (int c = 0; c < cols; ++c)
-                m.w[(std::size_t) r * (std::size_t) m.stride + (std::size_t) c] = weight();
+            take (m.w.data() + (std::ptrdiff_t) r * m.stride, (std::size_t) cols);
+        count += rows * cols;
     }
     void read (Dense& d, int in, int out)
     {
@@ -252,7 +260,8 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     }
     if (! r.good)
         return fail ("weights are missing or not finite");
-    m->parameters = (before - (int) (r.end - r.p)) / 2;
+    m->bytes = before - (int) (r.end - r.p);
+    m->parameters = r.count;
 
     // The network has to give the results it gave where it was trained.
     std::int32_t frames = 0;

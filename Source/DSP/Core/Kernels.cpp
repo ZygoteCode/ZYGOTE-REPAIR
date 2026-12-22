@@ -24,6 +24,55 @@ void multiply (const float* w, int rows, int cols, int stride, const float* x, f
         y[r] = dot (w + (std::ptrdiff_t) r * stride, x, cols);
 }
 
+/** Largest magnitude of x, and x as 16-bit integers relative to it, filled up to a multiple of 16. */
+float roundInputs (const float* x, int n, std::int16_t* q)
+{
+    const __m128 sign = _mm_castsi128_ps (_mm_set1_epi32 (0x7fffffff));
+    __m128 m = _mm_setzero_ps();
+    int i = 0;
+    for (; i + 4 <= n; i += 4)
+        m = _mm_max_ps (m, _mm_and_ps (sign, _mm_loadu_ps (x + i)));
+    alignas (16) float lanes[4];
+    _mm_store_ps (lanes, m);
+    float top = lanes[0] > lanes[1] ? lanes[0] : lanes[1];
+    top = lanes[2] > top ? lanes[2] : top;
+    top = lanes[3] > top ? lanes[3] : top;
+    for (; i < n; ++i)
+        top = std::abs (x[i]) > top ? std::abs (x[i]) : top;
+    if (! (top > 0.0f))
+        return 0.0f;
+    const __m128 k = _mm_set1_ps (32767.0f / top);
+    for (i = 0; i + 8 <= n; i += 8)
+        _mm_store_si128 (reinterpret_cast<__m128i*> (q + i), _mm_packs_epi32 (_mm_cvtps_epi32 (_mm_mul_ps (k, _mm_loadu_ps (x + i))), _mm_cvtps_epi32 (_mm_mul_ps (k, _mm_loadu_ps (x + i + 4)))));
+    for (; i < n; ++i)
+        q[i] = (std::int16_t) _mm_cvtss_si32 (_mm_mul_ss (k, _mm_set_ss (x[i])));
+    for (; (i & 15) != 0; ++i)
+        q[i] = 0;
+    return top / 32767.0f;
+}
+
+void multiplyBytes (const std::int8_t* w, const float* scale, int rows, int cols, int stride, const float* x, float* y)
+{
+    alignas (32) std::int16_t q[512];
+    const float unit = roundInputs (x, cols, q);
+    const int n = (cols + 15) & ~15;
+    for (int r = 0; r < rows; ++r)
+    {
+        const std::int8_t* a = w + (std::ptrdiff_t) r * stride;
+        __m128i s = _mm_setzero_si128();
+        for (int i = 0; i < n; i += 16)
+        {
+            const __m128i v = _mm_loadu_si128 (reinterpret_cast<const __m128i*> (a + i));
+            const __m128i low = _mm_srai_epi16 (_mm_unpacklo_epi8 (v, v), 8), high = _mm_srai_epi16 (_mm_unpackhi_epi8 (v, v), 8);
+            s = _mm_add_epi32 (s, _mm_madd_epi16 (low, _mm_load_si128 (reinterpret_cast<const __m128i*> (q + i))));
+            s = _mm_add_epi32 (s, _mm_madd_epi16 (high, _mm_load_si128 (reinterpret_cast<const __m128i*> (q + i + 8))));
+        }
+        s = _mm_add_epi32 (s, _mm_shuffle_epi32 (s, 0x4e));
+        s = _mm_add_epi32 (s, _mm_shuffle_epi32 (s, 0xb1));
+        y[r] = (float) _mm_cvtsi128_si32 (s) * (scale[r] * unit);
+    }
+}
+
 float dotPlain (const float* a, const float* b, int n) { return dot (a, b, n); }
 
 void accumulate (float* re, float* im, const float* xr, const float* xi, float k, float g, int n)
@@ -105,7 +154,7 @@ void sigmoidPlain (float* x, int n)
 
 const Kernels& plainKernels() noexcept
 {
-    static const Kernels k { "SSE2", multiply, dotPlain, accumulate, tanhPlain, sigmoidPlain };
+    static const Kernels k { "SSE2", multiply, multiplyBytes, dotPlain, accumulate, tanhPlain, sigmoidPlain };
     return k;
 }
 

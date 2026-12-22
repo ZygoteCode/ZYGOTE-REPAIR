@@ -71,6 +71,77 @@ void multiplyWide (const float* w, int rows, int cols, int stride, const float* 
         y[r] = dotWide (w + (std::ptrdiff_t) r * stride, x, cols);
 }
 
+/** As roundInputs() in Kernels.cpp: the same operations, so the same bits. */
+float roundInputsWide (const float* x, int n, std::int16_t* q)
+{
+    const __m256 sign = _mm256_castsi256_ps (_mm256_set1_epi32 (0x7fffffff));
+    __m256 m = _mm256_setzero_ps();
+    int i = 0;
+    for (; i + 8 <= n; i += 8)
+        m = _mm256_max_ps (m, _mm256_and_ps (sign, _mm256_loadu_ps (x + i)));
+    alignas (32) float lanes[8];
+    _mm256_store_ps (lanes, m);
+    float top = 0.0f;
+    for (const float v : lanes)
+        top = v > top ? v : top;
+    for (; i < n; ++i)
+    {
+        const float v = x[i] < 0.0f ? -x[i] : x[i];
+        top = v > top ? v : top;
+    }
+    if (! (top > 0.0f))
+        return 0.0f;
+    const __m256 k = _mm256_set1_ps (32767.0f / top);
+    for (i = 0; i + 16 <= n; i += 16)
+    {
+        const __m256i p = _mm256_packs_epi32 (_mm256_cvtps_epi32 (_mm256_mul_ps (k, _mm256_loadu_ps (x + i))), _mm256_cvtps_epi32 (_mm256_mul_ps (k, _mm256_loadu_ps (x + i + 8))));
+        _mm256_store_si256 (reinterpret_cast<__m256i*> (q + i), _mm256_permute4x64_epi64 (p, 0xd8));
+    }
+    for (; i < n; ++i)
+        q[i] = (std::int16_t) _mm_cvtss_si32 (_mm_mul_ss (_mm256_castps256_ps128 (k), _mm_set_ss (x[i])));
+    for (; (i & 15) != 0; ++i)
+        q[i] = 0;
+    return top / 32767.0f;
+}
+
+void multiplyBytesWide (const std::int8_t* w, const float* scale, int rows, int cols, int stride, const float* x, float* y)
+{
+    alignas (32) std::int16_t q[512];
+    const float unit = roundInputsWide (x, cols, q);
+    const int n = (cols + 15) & ~15;
+    const auto product = [&q] (const std::int8_t* a, int i) {
+        return _mm256_madd_epi16 (_mm256_cvtepi8_epi16 (_mm_loadu_si128 (reinterpret_cast<const __m128i*> (a + i))), _mm256_load_si256 (reinterpret_cast<const __m256i*> (q + i)));
+    };
+    int r = 0;
+    for (; r + 4 <= rows; r += 4)
+    {
+        const std::int8_t* a = w + (std::ptrdiff_t) r * stride;
+        const std::int8_t *b = a + stride, *c = b + stride, *d = c + stride;
+        __m256i s0 = _mm256_setzero_si256(), s1 = s0, s2 = s0, s3 = s0;
+        for (int i = 0; i < n; i += 16)
+        {
+            s0 = _mm256_add_epi32 (s0, product (a, i));
+            s1 = _mm256_add_epi32 (s1, product (b, i));
+            s2 = _mm256_add_epi32 (s2, product (c, i));
+            s3 = _mm256_add_epi32 (s3, product (d, i));
+        }
+        const __m256i t = _mm256_hadd_epi32 (_mm256_hadd_epi32 (s0, s1), _mm256_hadd_epi32 (s2, s3));
+        const __m128i sums = _mm_add_epi32 (_mm256_castsi256_si128 (t), _mm256_extracti128_si256 (t, 1));
+        _mm_storeu_ps (y + r, _mm_mul_ps (_mm_cvtepi32_ps (sums), _mm_mul_ps (_mm_loadu_ps (scale + r), _mm_set1_ps (unit))));
+    }
+    for (; r < rows; ++r)
+    {
+        const std::int8_t* a = w + (std::ptrdiff_t) r * stride;
+        __m256i s = _mm256_setzero_si256();
+        for (int i = 0; i < n; i += 16)
+            s = _mm256_add_epi32 (s, product (a, i));
+        __m128i t = _mm_add_epi32 (_mm256_castsi256_si128 (s), _mm256_extracti128_si256 (s, 1));
+        t = _mm_add_epi32 (t, _mm_shuffle_epi32 (t, 0x4e));
+        t = _mm_add_epi32 (t, _mm_shuffle_epi32 (t, 0xb1));
+        y[r] = (float) _mm_cvtsi128_si32 (t) * (scale[r] * unit);
+    }
+}
+
 void accumulateWide (float* re, float* im, const float* xr, const float* xi, float k, float g, int n)
 {
     alignas (32) static const int kMask[16] = { -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0 };
@@ -149,7 +220,7 @@ void sigmoidWide (float* x, int n)
 
 const Kernels& avx2Kernels() noexcept
 {
-    static const Kernels k { "AVX2", multiplyWide, dotWide, accumulateWide, tanhWide, sigmoidWide };
+    static const Kernels k { "AVX2", multiplyWide, multiplyBytesWide, dotWide, accumulateWide, tanhWide, sigmoidWide };
     return k;
 }
 } // namespace zygote::repair

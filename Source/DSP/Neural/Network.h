@@ -8,12 +8,15 @@
 
 namespace zygote::repair
 {
-/** Dense matrix with rows padded to eight floats. */
+/** Weights of one byte with a scale per row; rows padded to 16 bytes. */
 struct Matrix
 {
     int rows = 0, cols = 0, stride = 0;
-    std::vector<float> w;
+    std::vector<std::int8_t> w;
+    std::vector<float> scale;
     void size (int r, int c);
+    /** y = W x */
+    void run (const float* x, float* y) const noexcept;
 };
 
 struct Dense
@@ -44,7 +47,8 @@ struct Convolution
 /** Weights and structure of one trained network, read once and shared by all instances (never changed afterwards).
 
     File format: "ZRN1", length of the description, description (JSON: task, architecture, parameters, data and their
-    licences, training, version), then the weights as 16-bit floats in the order of the architecture, then a check: input
+    licences, training, version), then the weights in the order of the architecture (matrices: a 32-bit scale for every row, then
+    one byte per weight; everything else as 16-bit floats), then a check: input
     frames with the outputs the training environment computed for them, and an FNV-1a hash of everything before it. */
 struct NetworkModel
 {
@@ -59,7 +63,7 @@ struct NetworkModel
 
     Kind kind = Kind::Band;
     std::string task, description;
-    int groups = 0, layers = 0, channels = 0, parameters = 0;
+    int groups = 0, layers = 0, channels = 0, parameters = 0, bytes = 0; // bytes: of the weights
 
     Dense enter, gains, presence;
     std::vector<Gru> core; // layers x groups

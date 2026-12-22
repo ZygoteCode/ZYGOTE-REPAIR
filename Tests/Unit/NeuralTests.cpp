@@ -29,6 +29,28 @@ TEST_CASE ("Wide and plain vector kernels agree", "[kernels]")
         for (int r = 0; r < rows; ++r)
             CHECK (std::abs (p[(size_t) r] - q[(size_t) r]) < 1.0e-4f);
 
+        // Weights of one byte: both sets give the same bits, and the product they stand for.
+        const int wide = (n + 15) & ~15;
+        std::vector<std::int8_t> bytes ((size_t) (rows * wide), 0);
+        std::vector<float> scale ((size_t) rows);
+        const auto z = gaussian (rows * n, 9, 40.0f);
+        for (int r = 0; r < rows; ++r)
+        {
+            scale[(size_t) r] = 0.001f * (float) (r + 1);
+            for (int c = 0; c < n; ++c)
+                bytes[(size_t) (r * wide + c)] = (std::int8_t) std::clamp (z[(size_t) (r * n + c)], -127.0f, 127.0f);
+        }
+        a.multiplyBytes (bytes.data(), scale.data(), rows, n, wide, x.data(), p.data());
+        b.multiplyBytes (bytes.data(), scale.data(), rows, n, wide, x.data(), q.data());
+        for (int r = 0; r < rows; ++r)
+        {
+            double want = 0.0;
+            for (int c = 0; c < n; ++c)
+                want += (double) bytes[(size_t) (r * wide + c)] * scale[(size_t) r] * x[(size_t) c];
+            CHECK (p[(size_t) r] == q[(size_t) r]);
+            CHECK (std::abs (p[(size_t) r] - want) < 1.0e-3);
+        }
+
         auto t = gaussian (n, 4, 3.0f), u = t, s = t, v = t;
         a.tanh (t.data(), n);
         b.tanh (u.data(), n);

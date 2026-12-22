@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace zygote::repair
 {
 /** Inner loops that profit from wide vectors, chosen once at start-up for the processor the plug-in runs on: SSE2 (every
@@ -9,6 +11,10 @@ struct Kernels
     const char* name;
     /** y = W x; rows are `stride` floats apart. */
     void (*multiply) (const float* w, int rows, int cols, int stride, const float* x, float* y);
+    /** The same for weights of one byte: w[r][c] = bytes * scale[r]. Rows are `stride` bytes apart, a multiple of 16, filled up
+        with zeros; at most 512 columns. x is rounded to 16 bits and everything is summed in integers, so both sets of
+        kernels give the same bits. A quarter of the memory traffic of the version above. */
+    void (*multiplyBytes) (const std::int8_t* w, const float* scale, int rows, int cols, int stride, const float* x, float* y);
     float (*dot) (const float* a, const float* b, int n);
     /** M = k M + g conj (x) x^T for the packed lower triangle of a Hermitian matrix (rows of 1, 2, .. n entries). */
     void (*accumulate) (float* re, float* im, const float* xr, const float* xi, float k, float g, int n);

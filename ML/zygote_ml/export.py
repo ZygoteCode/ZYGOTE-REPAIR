@@ -2,7 +2,7 @@
 
     python -m zygote_ml.export noise-band            ML/runs/noise-band/best.pt -> Models/noise-band.zrn, ML/runs/.../noise-band.onnx
 
-Checks: the packed 16-bit weights give the results of the original ones; ONNX Runtime agrees with PyTorch. The .zrn file
+Checks: the packed 8-bit weights give the results of the original ones; ONNX Runtime agrees with PyTorch. The .zrn file
 carries test frames with the expected results, so the plug-in repeats the first check itself before it uses a model."""
 from __future__ import annotations
 
@@ -31,10 +31,24 @@ def fnv(data: bytes) -> int:
     return h
 
 
-def load(name, half=True):
-    s = torch.load(RUNS / name / "best.pt", map_location="cpu", weights_only=True)
+def rows(w):
+    """One byte per weight, and a scale for every row."""
+    scale = (w.abs().amax(1) / 127).clamp(min=1e-12)
+    return scale, torch.round(w / scale[:, None]).clamp(-127, 127).to(torch.int8)
+
+
+def packed(v):
+    """The value a weight has in the plug-in."""
+    if v.dim() == 2:
+        s, q = rows(v)
+        return s[:, None] * q.float()
+    return v.half().float()
+
+
+def load(name, half=True, file="best.pt"):
+    s = torch.load(RUNS / name / file, map_location="cpu", weights_only=True)
     net = nets.build(s["config"])
-    w = {k: (v.half().float() if half else v) for k, v in s["mean"].items()}
+    w = {k: (packed(v) if half else v) for k, v in s["mean"].items()}
     net.load_state_dict(w)
     return net.eval(), s
 
@@ -62,13 +76,18 @@ def pack(name, count=40):
     with torch.no_grad():
         f, low, g, p, q, a = frames(net, x)
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-{'L' if voice else 'S'}", "task": task, "version": 1, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
-                    "precision": "float16", "data": run["data"], "rooms": run["rooms"], "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
+                    "precision": "matrices int8 per row, the rest float16", "data": run["data"], "rooms": run["rooms"], "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
                     "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project"}, separators=(",", ":")).encode()
     out = bytearray(b"ZRN1" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode())
     c = net.config
     out += struct.pack("<4i", int(voice), c["groups"], c["layers"], c.get("channels", 0))
-    for k, v in net.state_dict().items():
-        out += v.half().numpy().tobytes()
+    exact, _ = load(name, False)
+    for k, v in exact.state_dict().items():
+        if v.dim() == 2:
+            scale, whole = rows(v)
+            out += scale.numpy().astype("<f4").tobytes() + whole.numpy().tobytes()
+        else:
+            out += v.half().numpy().astype("<f2").tobytes()
     out += struct.pack("<i", count)
     for t in range(count):
         out += f[0, t].numpy().astype("<f4").tobytes()
@@ -85,7 +104,8 @@ def pack(name, count=40):
     full, _ = load(name, False)
     with torch.no_grad():
         g2 = frames(full, x)[2]
-    print(f"16-bit weights against 32-bit: largest difference of a gain {float((g - g2).abs().max()):.5f}")
+    d = (g - g2).abs()
+    print(f"packed weights against 32-bit: difference of a gain {float(d.mean()):.5f} in the mean, {float(d.max()):.4f} at most")
     return net, f, low, g
 
 
