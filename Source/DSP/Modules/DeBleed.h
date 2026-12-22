@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Modules/Module.h"
+#include "DSP/Neural/NeuralStage.h"
 #include "DSP/Spectral/BandMap.h"
 #include "DSP/Spectral/FramePredictor.h"
 
@@ -18,7 +19,7 @@ namespace zygote::repair
       fits below the current spectrum tells how much of it is bleed.
     - Blind Gate: every band remembers how loud the wanted source usually is there and goes down when it is far below
       that while the source is not heard. */
-class DeBleed final : public SpectralModule
+class DeBleed final : public NetworkModule
 {
 public:
     static constexpr int kAtoms = 12, kBands = BandMap::kBands;

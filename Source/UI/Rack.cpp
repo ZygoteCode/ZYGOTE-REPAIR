@@ -150,7 +150,8 @@ void ModuleCard::paint (juce::Graphics& g)
 // ---- controls of one module -------------------------------------------------------------------------------
 
 ModulePanel::ModulePanel (State& s, ModuleId m)
-    : module (m),
+    : state (s),
+      module (m),
       power (s, commonParam (m, Common::On), juce::String (repair::moduleName (m)).toUpperCase()),
       inGain (s, commonParam (m, Common::In), colours::metalLight, "In"),
       outGain (s, commonParam (m, Common::Out), colours::metalLight, "Out"),
@@ -173,12 +174,27 @@ ModulePanel::ModulePanel (State& s, ModuleId m)
         if (shared)
             continue;
         controls.push_back (makeControl (s, p, colourOf (m)));
+        parameters.push_back (p);
         addAndMakeVisible (*controls.back());
     }
     columns = juce::jmax (6, ((int) controls.size() + 1) / 2);
     solo.compact = bypass.compact = true;
     for (juce::Component* c : std::initializer_list<juce::Component*> { &power, &inGain, &outGain, &mix, &solo, &bypass, &listen, &channels, &lane })
         addAndMakeVisible (c);
+}
+
+void ModulePanel::refresh()
+{
+    repair::ParamSet now;
+    for (int i = 0; i < repair::kNumParams; ++i)
+        if (repair::paramInfo ((Param) i).module == module)
+            now[(Param) i] = state.getRawParameterValue (repair::paramInfo ((Param) i).id)->load();
+    for (std::size_t i = 0; i < controls.size(); ++i)
+    {
+        const float alpha = repair::inUse (parameters[i], now) ? 1.0f : 0.32f;
+        if (! juce::approximatelyEqual (controls[i]->getAlpha(), alpha))
+            controls[i]->setAlpha (alpha);
+    }
 }
 
 void ModulePanel::setStatus (const juce::String& text)

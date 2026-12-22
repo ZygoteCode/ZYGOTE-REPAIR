@@ -84,6 +84,7 @@ ZR_FLOAT  (HumDynamic,        "humDynamic",       "Dynamic Detection",      DeHu
 ZR_FLOAT  (HumTilt,           "humTilt",          "Upper Harmonics",        DeHum, 0, 100, 100, 0, Percent)
 
 // ---- Z-DEPLOSIVE ------------------------------------------------------------------------------------
+ZR_CHOICE (PlosiveEngine,     "plosiveEngine",    "Engine",                 DePlosive, 0, "DSP|Neural")
 ZR_FLOAT  (PlosiveDetection,  "plosiveDetection", "Detection",              DePlosive, -12, 12, 0, 0, Db)
 ZR_FLOAT  (PlosiveSensitivity,"plosiveSensitivity","Sensitivity",           DePlosive, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (PlosiveFocus,      "plosiveFocus",     "Low Frequency Focus",    DePlosive, 60, 500, 140, 180, Hz)
@@ -107,7 +108,7 @@ ZR_FLOAT  (WindVoice,         "windVoice",        "Voice Preservation",     DeWi
 ZR_FLOAT  (WindStereo,        "windStereo",       "Stereo Wind Processing", DeWind, 0, 100, 50, 0, Percent)
 
 // ---- Z-DEBLEED --------------------------------------------------------------------------------------
-ZR_CHOICE (BleedModel,        "bleedModel",       "Model",                  DeBleed, 0, "Reference|Learned Profile|Blind Gate")
+ZR_CHOICE (BleedModel,        "bleedModel",       "Model",                  DeBleed, 0, "Reference|Learned Profile|Blind Gate|Neural")
 ZR_CHOICE (BleedTarget,       "bleedTarget",      "Target Source",          DeBleed, 0, "Voice|Drums|Instrument")
 ZR_FLOAT  (BleedAmount,       "bleedAmount",      "Bleed Amount",           DeBleed, -12, 12, 0, 0, Db)
 ZR_FLOAT  (BleedStrength,     "bleedStrength",    "Separation Strength",    DeBleed, 0, 100, 60, 0, Percent)

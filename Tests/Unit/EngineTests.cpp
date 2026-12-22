@@ -206,3 +206,54 @@ TEST_CASE ("Ceiling holds the peaks and nothing else", "[engine][ceiling]")
     CHECK (peak <= 0.5012f);
     CHECK (snrDb (l, out.left, 0, 19000) > 90.0);
 }
+
+TEST_CASE ("Controls that are dimmed have no effect", "[engine][controls]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (2.4 * fs);
+    // A voice with something for every module: hiss, clicks, hum, strong sibilants, a breath, a clipped top.
+    auto x = voice (n, fs);
+    const auto hiss = gaussian (n, 3, 0.002f), sharp = gaussian (n, 4, 1.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / fs, u = std::fmod (t, 0.32);
+        x[(size_t) i] += hiss[(size_t) i] + (float) (0.01 * std::sin (2.0 * 3.14159265358979 * 100.0 * t));
+        if (u > 0.23 && u < 0.31)
+            x[(size_t) i] += (sharp[(size_t) i] - (i > 0 ? sharp[(size_t) i - 1] : 0.0f)) * 0.06f;
+        if (i % 9000 == 4500)
+            x[(size_t) i] += 0.4f;
+        x[(size_t) i] = std::clamp (x[(size_t) i], -0.22f, 0.22f);
+    }
+    auto y = x;
+    std::rotate (y.begin(), y.begin() + 11, y.end());
+    struct Case
+    {
+        Param on, list;
+        int choices;
+    };
+    int dimmed = 0;
+    for (const auto& c : { Case { Param::ClipOn, Param::ClipMethod, 4 }, Case { Param::HumOn, Param::HumMode, 4 }, Case { Param::NoiseOn, Param::NoiseMode, 4 },
+                           Case { Param::ReverbOn, Param::ReverbMode, 3 }, Case { Param::BreathOn, Param::BreathMode, 3 }, Case { Param::EssOn, Param::EssMode, 6 },
+                           Case { Param::BleedOn, Param::BleedModel, 3 } })
+        for (int choice = 0; choice < c.choices; ++choice)
+        {
+            auto p = with ({ { c.on, 1 }, { c.list, choice } });
+            const auto base = render (p, x, y, fs);
+            for (int i = 0; i < kNumParams; ++i)
+            {
+                const auto q = (Param) i;
+                if (paramInfo (q).module != paramInfo (c.on).module || inUse (q, p))
+                    continue;
+                for (const float v : { paramInfo (q).minimum, paramInfo (q).maximum })
+                {
+                    auto r = p;
+                    r.set (q, v);
+                    const auto other = render (r, x, y, fs);
+                    ++dimmed;
+                    INFO (paramInfo (q).id << " = " << v << " with " << paramInfo (c.list).id << " = " << choice << ": " << snrDb (base.left, other.left, 0, n) << " dB");
+                    CHECK (snrDb (base.left, other.left, 0, n) > 110.0);
+                }
+            }
+        }
+    CHECK (dimmed > 60);
+}

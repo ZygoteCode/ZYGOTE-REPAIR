@@ -107,4 +107,36 @@ void ParamSet::set (Param p, double value) noexcept
     values[(std::size_t) p] = std::clamp ((float) value, info.minimum, info.maximum);
 }
 
+bool inUse (Param p, const ParamSet& s) noexcept
+{
+    const int ess = s.choice (Param::EssMode); // Leveler, Adaptive, Wide, Split, Spectral, Hybrid
+    switch (p)
+    {
+        case Param::ClipThreshold: return ! s.on (Param::ClipAuto);
+        case Param::ClipTransient:
+        case Param::ClipHarmonic: return s.choice (Param::ClipMethod) == 1 || s.choice (Param::ClipMethod) == 3;
+        case Param::ClipLookahead: return s.choice (Param::ClipMethod) != 0;
+        case Param::HumFrequency: return s.choice (Param::HumMode) == 3;
+        case Param::BleedCoherence: return s.choice (Param::BleedModel) != 2;
+        case Param::BleedStereo: return s.choice (Param::BleedChannels) != 0;
+        case Param::NoiseMusic: return s.choice (Param::NoiseMode) != 2;
+        case Param::ReverbDecay: return ! s.on (Param::ReverbAuto);
+        case Param::ReverbWidth: return s.choice (Param::ReverbMode) != 1;
+        case Param::BreathLevel: return s.choice (Param::BreathMode) == 0;
+        case Param::BreathReduction: return s.choice (Param::BreathMode) != 2;
+        case Param::EssTarget:
+        case Param::EssEvenness:
+        case Param::EssLift:
+        case Param::EssAhead: return ess == 0;
+        case Param::EssWhistle: return ess <= 1;
+        case Param::EssFrequency: return ess >= 2;
+        case Param::EssFocus: return ess >= 3;
+        case Param::EssThreshold:
+        case Param::EssRatio: return ess != 0;
+        case Param::EssBrightness: return ess != 0 && ess != 2;
+        case Param::EssLookahead: return ess <= 3;
+        default: return true;
+    }
+}
+
 } // namespace zygote::repair

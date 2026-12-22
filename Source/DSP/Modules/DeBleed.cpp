@@ -19,6 +19,7 @@ namespace
 
 void DeBleed::prepare (double, int maxBinsIn)
 {
+    stage.prepare (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
@@ -41,6 +42,7 @@ void DeBleed::prepare (double, int maxBinsIn)
 
 void DeBleed::configure (const ParamSet&, const SpectralLayout& l) noexcept
 {
+    stage.configure (l);
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
     layout = l;
     bins = l.bins;
@@ -55,6 +57,7 @@ void DeBleed::configure (const ParamSet&, const SpectralLayout& l) noexcept
 
 void DeBleed::reset() noexcept
 {
+    stage.reset();
     for (auto& c : state)
     {
         for (auto* v : { &c.bleedPower, &c.restPower, &c.tail, &c.clean, &c.bleed })
@@ -388,6 +391,8 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const int model = p.choice (Param::BleedModel), channels = frame.channels;
+    if (model == 3 && stage.ready())
+        return answer (frame, bins, p.get (Param::BleedLeakage));
     const auto& voice = frame.context->voice->at (frame.time);
     const float n2 = (float) norm;
     if (model == 0 && ! frame.hasReference)

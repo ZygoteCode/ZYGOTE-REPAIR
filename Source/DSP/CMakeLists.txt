@@ -19,7 +19,9 @@ add_library(zygote_repair_dsp STATIC
     Modules/DeReverb.cpp
     Modules/DeWind.cpp
     Modules/MouthDeClick.cpp
+    Modules/SpectralDePlosive.cpp
     Neural/Network.cpp
+    Neural/NeuralStage.cpp
     Spectral/FramePredictor.cpp
     # Sibilance engine of ZYGOTE DEESS 0.5.0 (same author and licence), see Zyda/README.md
     Zyda/Engine/ZSCI/ParameterSpecs.cpp

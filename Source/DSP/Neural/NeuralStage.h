@@ -1,0 +1,73 @@
+#pragma once
+
+#include "DSP/Modules/Module.h"
+#include "DSP/Neural/Features.h"
+#include "DSP/Neural/Network.h"
+
+#include <memory>
+#include <vector>
+
+namespace zygote::repair
+{
+/** A network at work inside a spectral module (docs/architecture/neural_inference.md).
+
+    It listens to the mean of the channels and answers once per 256 samples (at 48 kHz): a gain for each of 40 bands, and for
+    every bin below 6 kHz a complex filter over the last five frames. Both are applied to each channel, so the stereo image
+    stays. In Balanced and Studio the answer belongs to the frame two steps before the newest one, 10.7 ms of look-ahead; in
+    Live to the newest frame. Everything runs on the audio thread; nothing is allocated after prepare(). */
+class NeuralStage
+{
+public:
+    void prepare (int maxBinsIn);
+    /** Replaces the weights (null: none). Allocates; never while process() may run. */
+    void setModel (std::shared_ptr<const NetworkModel> m);
+    [[nodiscard]] bool ready() const noexcept { return net.ready(); }
+    [[nodiscard]] const NetworkModel* model() const noexcept { return net.get(); }
+    void configure (const SpectralLayout& l) noexcept;
+    void reset() noexcept;
+
+    /** Frames of the layout between the newest frame and the one process() gives back. */
+    [[nodiscard]] static constexpr int delayFrames (Quality q) noexcept { return q == Quality::Live ? 0 : NetworkModel::kAhead; }
+
+    /** Takes a frame and replaces it by the network's version of the frame delayFrames() before it. `limit`: how much of the
+        original always remains (amplitude, 0 = none), as a reduction in dB would leave it. */
+    void process (SpectralFrame& frame, float limit) noexcept;
+
+    /** The frame that process() answered as it had come in. */
+    [[nodiscard]] const float* originalRe (int channel) const noexcept { return frameRe (channel, delay); }
+    [[nodiscard]] const float* originalIm (int channel) const noexcept { return frameIm (channel, delay); }
+    /** Band gains of the answer, per bin. */
+    [[nodiscard]] const float* gains() const noexcept { return gain.data(); }
+    /** Probability that a voice sounds in the answered frame. */
+    [[nodiscard]] float presence() const noexcept { return net.presence(); }
+    [[nodiscard]] int lag() const noexcept { return delay; }
+
+private:
+    static constexpr int kHistory = 20; // frames: four steps of four frames, and the newest
+
+    [[nodiscard]] const float* frameRe (int channel, int back) const noexcept { return pastRe[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
+    [[nodiscard]] const float* frameIm (int channel, int back) const noexcept { return pastIm[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
+
+    SpectralLayout layout;
+    NetworkFeatures features;
+    NetworkState net;
+    int maxBins = 0, at = 0, delay = 0, spacing = 1;
+    bool answered = false;
+    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm;
+    std::vector<float> midRe, midIm, gain;
+};
+
+/** Base of the spectral modules that have a network. */
+class NetworkModule : public SpectralModule
+{
+public:
+    void setNetwork (std::shared_ptr<const NetworkModel> m) override { stage.setModel (std::move (m)); }
+    [[nodiscard]] bool hasNetwork() const noexcept override { return stage.ready(); }
+
+protected:
+    /** The answer of the network replaces the frame, limited to `reductionDb`; meters, and the detector output if wanted. */
+    void answer (SpectralFrame& frame, int bins, double reductionDb) noexcept;
+
+    NeuralStage stage;
+};
+} // namespace zygote::repair

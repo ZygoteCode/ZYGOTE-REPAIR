@@ -32,6 +32,7 @@ class Job:
     report: bool = False
     frames: bool = False                    # with report: adds the shared analysis as report["frames"]
     repeat: int = 1
+    nets: dict = field(default_factory=dict) # module name -> file with the weights of its network
     dump: int = 0                           # with report: columns of the detector rows returned as report["dump"]
 
 
@@ -66,6 +67,8 @@ def render(jobs: list[Job], threads: int = 5) -> list:
                 a += ["--frames", str(d / f"f{k}.bin")]
             if j.dump:
                 a += ["--dump", str(d / f"d{k}.bin")]
+            for n, v in j.nets.items():
+                a += ["--net", f"{n}={v}"]
             for n, v in j.sets.items():
                 a += ["--set", f"{n}={v}"]
             for n, v in j.tune.items():

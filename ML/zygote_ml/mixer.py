@@ -161,7 +161,8 @@ class Mixer:
         s = self.voice(b, n)
         h, _ = self.responses(b)
         s = torch.where(self.chance(0.35, b) > 0, convolve(s, h), s)  # a room is not noise: it stays
-        snr = self.u(-5, 32, b, 1)
+        # One in twelve is almost clean: the network has to learn to leave a good recording alone.
+        snr = torch.where(self.chance(0.08, b) > 0, self.u(40, 70, b, 1), self.u(-5, 32, b, 1))
         v = self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-snr / 20)
         return self.level(s + v, s)
 

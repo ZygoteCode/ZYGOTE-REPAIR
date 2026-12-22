@@ -24,6 +24,7 @@ namespace
 
 void DeReverb::prepare (double, int maxBinsIn)
 {
+    stage.prepare (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
@@ -45,6 +46,7 @@ void DeReverb::prepare (double, int maxBinsIn)
 
 void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 {
+    stage.configure (l);
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
     layout = l;
     bins = l.bins;
@@ -93,6 +95,7 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 
 void DeReverb::reset() noexcept
 {
+    stage.reset();
     for (auto& c : state)
     {
         for (auto& b : c.energy)
@@ -251,7 +254,7 @@ void DeReverb::predictLate (Channel& c) noexcept
     }
 }
 
-void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float* neural) noexcept
+void DeReverb::computeGain (Channel& c, const SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
@@ -280,8 +283,6 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float*
         const float gamma = std::min (c.average[i] / l, 1.0e6f), instant = gamma > 1.0f ? gamma - 1.0f : 0.0f;
         const float xi = std::max (memory * c.clean[i] / l + (1.0f - memory) * instant, 0.003f), q = xi / (1.0f + xi);
         float g = std::max (std::min (q * lsa.factor (std::max (q * gamma, 1.0e-4f)), 1.0f), floor);
-        if (neural != nullptr && p.choice (Param::ReverbEngine) > 0)
-            g = p.choice (Param::ReverbEngine) == 1 ? std::max (neural[k], floor) : std::sqrt (g * std::max (neural[k], floor));
         work[i] = g;
     }
     // Smoothed over frequency; more where little direct sound is left.
@@ -308,6 +309,8 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float*
 void DeReverb::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
+    if (p.choice (Param::ReverbEngine) > 0 && stage.ready())
+        return answer (frame, bins, p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3));
     const auto& voice = frame.context->voice->at (frame.time);
     const int channels = frame.channels, mode = p.choice (Param::ReverbMode);
     const int detections = channels == 2 && ! frame.context->linked ? 2 : 1;
@@ -436,7 +439,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
             listen (c);
             predictLate (c);
         }
-        computeGain (c, frame, frame.neuralGain[(std::size_t) d]);
+        computeGain (c, frame);
     }
     if (stepNow)
     {

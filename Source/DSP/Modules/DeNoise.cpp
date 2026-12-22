@@ -22,6 +22,7 @@ namespace
 
 void DeNoise::prepare (double sampleRate, int maxBinsIn)
 {
+    stage.prepare (maxBinsIn);
     fs = sampleRate;
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
@@ -46,6 +47,7 @@ void DeNoise::prepare (double sampleRate, int maxBinsIn)
 
 void DeNoise::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 {
+    stage.configure (l);
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
     if (changed && learnedValid && bins != l.bins)
     {
@@ -83,6 +85,7 @@ void DeNoise::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 
 void DeNoise::reset() noexcept
 {
+    stage.reset();
     for (auto& c : state)
     {
         std::fill (c.lambda.begin(), c.lambda.end(), 0.0f);
@@ -266,10 +269,9 @@ void DeNoise::findStandingTones (Channel& c, const float* re, const float* im) n
     }
 }
 
-void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& frame, const float* neural) noexcept
+void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& frame) noexcept
 {
     const ParamSet& p = *frame.context->params;
-    const int mode = p.choice (Param::NoiseMode);
     const int profile = p.choice (Param::NoiseProfile);
     const auto& voice = frame.context->voice->at (frame.time);
     const float sensitivity = (float) p.unit (Param::NoiseSensitivity);
@@ -340,20 +342,7 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
         risingTotal += pw[i];
     }
 
-    // 3. Neural presence: replaces or refines the statistical gain.
-    if (neural != nullptr && (mode == Neural || mode == Hybrid))
-    {
-        const float strength = 0.6f + 0.8f * sensitivity;
-        for (int k = 0; k < bins; ++k)
-        {
-            const auto i = (std::size_t) k;
-            const float gn = fastPow (std::clamp (neural[i], 1.0e-3f, 1.0f), strength);
-            // Hybrid: the network decides where speech is, the statistics carve between the harmonics.
-            work[i] = mode == Neural ? gn : std::sqrt (gn * std::min (gn, std::max (work[i], 0.35f * gn)));
-        }
-    }
-
-    // 4. Musical-noise control: the gain is averaged over frequency where the frame holds little signal
+    // 3. Musical-noise control: the gain is averaged over frequency where the frame holds little signal
     //    (Esch & Vary 2009), the averaging length grows as the signal-to-noise ratio falls.
     if (artifact > 0.0f)
     {
@@ -377,7 +366,7 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
         std::copy (work2.begin(), work2.begin() + bins, work.begin());
     }
 
-    // 5. Simultaneous masking: noise hidden by the kept signal need not be removed.
+    // 4. Simultaneous masking: noise hidden by the kept signal need not be removed.
     if (voiceKeep > 0.0f)
     {
         float run = 0.0f;
@@ -404,10 +393,10 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
         }
     }
 
-    // 6. Transients: a broadband rise opens the gain for this frame.
+    // 5. Transients: a broadband rise opens the gain for this frame.
     const float transient = (float) smoothstep (rising / risingTotal, 0.25, 0.75) * transientKeep * std::clamp (voice.onset / 9.0f, 0.0f, 1.0f);
 
-    // 7. Floor, range, ballistics.
+    // 6. Floor, range, ballistics.
     const float attack = layout.coefficient (p.get (Param::NoiseAttack) * 0.001);
     const float release = layout.coefficient (p.get (Param::NoiseRelease) * 0.001);
     double removed = 0.0, before = 1.0e-20;
@@ -431,6 +420,8 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
 void DeNoise::processFrame (SpectralFrame& frame) noexcept
 {
     const ParamSet& p = *frame.context->params;
+    if (p.choice (Param::NoiseMode) >= Neural && stage.ready())
+        return answer (frame, bins, p.get (Param::NoiseReduction));
     const int detections = frame.channels == 2 && ! frame.context->linked ? 2 : 1;
 
     // Range weights (half an octave of transition).
@@ -523,7 +514,7 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
                 state[1].learned = c.learned;
             learnedValid = learnFrames * layout.hopSeconds() > 0.1;
         }
-        computeGain (c, power.data(), frame, frame.neuralGain[(std::size_t) d]);
+        computeGain (c, power.data(), frame);
         for (int ch = (detections == 2 ? d : 0); ch < (detections == 2 ? d + 1 : frame.channels); ++ch)
         {
             float* re = frame.re[(std::size_t) ch];

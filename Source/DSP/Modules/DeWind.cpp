@@ -9,6 +9,7 @@ namespace zygote::repair
 {
 void DeWind::prepare (double, int maxBinsIn)
 {
+    stage.prepare (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
@@ -25,6 +26,7 @@ void DeWind::prepare (double, int maxBinsIn)
 
 void DeWind::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 {
+    stage.configure (l);
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
     layout = l;
     bins = l.bins;
@@ -44,6 +46,7 @@ void DeWind::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 
 void DeWind::reset() noexcept
 {
+    stage.reset();
     for (auto& c : state)
     {
         for (auto* v : { &c.average, &c.memoryRe, &c.memoryIm, &c.pastPower, &c.nowPower, &c.historyRe, &c.historyIm, &c.tonal, &c.wind, &c.clean })
@@ -87,7 +90,7 @@ void DeWind::locateVoice (const VoiceFrame& voice) noexcept
 }
 
 /** Wind power of one channel. */
-void DeWind::analyse (Channel& c, const float* re, const float* im, const SpectralFrame& frame, const float* neural) noexcept
+void DeWind::analyse (Channel& c, const float* re, const float* im, const SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
@@ -173,8 +176,6 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
     const double sensitivity = p.unit (Param::WindDetection);
     const double threshold = voice.speechLevelDb + ZR_TUNED (windThreshold, -26.0) - 28.0 * (sensitivity - 0.5);
     double evidence = smoothstep (c.level - threshold, -5.0, 5.0) * smoothstep (slope, 1.0, 1.8) * smoothstep (c.turbulent, ZR_TUNED (windTurbulentLow, 0.36), ZR_TUNED (windTurbulentHigh, 0.56));
-    if (neural != nullptr && p.choice (Param::WindEngine) > 0)
-        evidence = std::max (evidence, 0.5);
     // Wind belongs to the scene: it is believed after a moment and stays for more than a second.
     const float up = layout.coefficient (ZR_TUNED (windUp, 0.08)), down = layout.coefficient (ZR_TUNED (windDown, 1.0)), pace = evidence > c.scene ? up : down;
     const float s = 1.0f - (1.0f - pace) * (1.0f - 0.9f * talking); // a voice says little about the wind
@@ -220,6 +221,8 @@ void DeWind::computeGain (Channel& c, const SpectralFrame& frame) noexcept
 void DeWind::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
+    if (p.choice (Param::WindEngine) > 0 && stage.ready())
+        return answer (frame, bins, p.get (Param::WindReduction));
     const auto& voice = frame.context->voice->at (frame.time);
     if (p.get (Param::WindFocus) != focus)
     {
@@ -232,7 +235,7 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
 
     const int channels = frame.channels;
     for (int d = 0; d < channels; ++d)
-        analyse (state[(std::size_t) d], frame.re[(std::size_t) d], frame.im[(std::size_t) d], frame, frame.neuralGain[(std::size_t) d]);
+        analyse (state[(std::size_t) d], frame.re[(std::size_t) d], frame.im[(std::size_t) d], frame);
     historyAt = (historyAt + 1) % lag;
     ++seen;
 

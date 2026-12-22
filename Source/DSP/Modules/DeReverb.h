@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Modules/Module.h"
+#include "DSP/Neural/NeuralStage.h"
 #include "DSP/Spectral/BandMap.h"
 #include "DSP/Spectral/FramePredictor.h"
 
@@ -16,7 +17,7 @@ namespace zygote::repair
        by side in 40 bands. Each predicts the power of the late reverberation; how well the prediction meets the moments
        in which only reverberation is heard gives the model its weight. The power used is the weighted mean of all.
     3. A spectral gain against that power, and against what the two channels do not share. */
-class DeReverb final : public SpectralModule
+class DeReverb final : public NetworkModule
 {
 public:
     static constexpr int kBands = BandMap::kBands, kTimes = 7, kRatios = 6, kRooms = kTimes * kRatios;
@@ -47,7 +48,7 @@ private:
     void listen (Channel& c) noexcept;
     [[nodiscard]] float decayTime (const Channel& c) const noexcept;
     void predictLate (Channel& c) noexcept;
-    void computeGain (Channel& c, const SpectralFrame& frame, const float* neural) noexcept;
+    void computeGain (Channel& c, const SpectralFrame& frame) noexcept;
 
     SpectralLayout layout;
     int maxBins = 0, bins = 0, spacing = 1, delay = 10;

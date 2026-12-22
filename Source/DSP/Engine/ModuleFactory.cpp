@@ -11,6 +11,7 @@
 #include "DSP/Modules/DeReverb.h"
 #include "DSP/Modules/DeWind.h"
 #include "DSP/Modules/MouthDeClick.h"
+#include "DSP/Modules/SpectralDePlosive.h"
 
 namespace zygote::repair
 {
@@ -35,6 +36,7 @@ std::unique_ptr<SpectralModule> createSpectralModule (ModuleId m)
     switch (m)
     {
         case ModuleId::DeNoise: return std::make_unique<DeNoise>();
+        case ModuleId::DePlosive: return std::make_unique<SpectralDePlosive>();
         case ModuleId::DeWind: return std::make_unique<DeWind>();
         case ModuleId::DeBleed: return std::make_unique<DeBleed>();
         case ModuleId::DeReverb: return std::make_unique<DeReverb>();
@@ -52,6 +54,20 @@ bool usesSpectrum (ModuleId m, const ParamSet& p) noexcept
         case ModuleId::DeNoise:
         case ModuleId::DeReverb: return true;
         case ModuleId::DeEss: return p.choice (Param::EssMode) >= 4;
+        case ModuleId::DePlosive: return usesNetwork (m, p);
+        default: return false;
+    }
+}
+
+bool usesNetwork (ModuleId m, const ParamSet& p) noexcept
+{
+    switch (m)
+    {
+        case ModuleId::DePlosive: return p.choice (Param::PlosiveEngine) == 1;
+        case ModuleId::DeWind: return p.choice (Param::WindEngine) > 0;
+        case ModuleId::DeBleed: return p.choice (Param::BleedModel) == 3;
+        case ModuleId::DeNoise: return p.choice (Param::NoiseMode) >= 4;
+        case ModuleId::DeReverb: return p.choice (Param::ReverbEngine) > 0;
         default: return false;
     }
 }

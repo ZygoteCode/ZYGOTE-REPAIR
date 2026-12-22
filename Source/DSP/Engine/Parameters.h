@@ -136,4 +136,8 @@ struct ParamSet
     void set (Param p, double value) noexcept;
 };
 
+/** False when the other settings leave this control without any effect (a frequency that is found automatically, a threshold
+    of a function that has none). The interface dims it. A test renders both ends of every such control. */
+[[nodiscard]] bool inUse (Param p, const ParamSet& s) noexcept;
+
 } // namespace zygote::repair

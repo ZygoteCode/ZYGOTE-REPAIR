@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Modules/Module.h"
+#include "DSP/Neural/NeuralStage.h"
 
 #include <vector>
 
@@ -12,7 +13,7 @@ namespace zygote::repair
     straight line over log-frequency, it has no phase memory (the transform of one window says nothing about the next),
     and two capsules hear it independently. The module fits that line, frame by frame, to the part of the spectrum
     without phase memory and between the harmonics of the voice, and removes what the line explains. */
-class DeWind final : public SpectralModule
+class DeWind final : public NetworkModule
 {
 public:
     void prepare (double sampleRate, int maxBins) override;
@@ -38,7 +39,7 @@ private:
         float strongest = 0.0f;
     };
     void locateVoice (const VoiceFrame& voice) noexcept;
-    void analyse (Channel& c, const float* re, const float* im, const SpectralFrame& frame, const float* neural) noexcept;
+    void analyse (Channel& c, const float* re, const float* im, const SpectralFrame& frame) noexcept;
     void computeGain (Channel& c, const SpectralFrame& frame) noexcept;
 
     SpectralLayout layout;

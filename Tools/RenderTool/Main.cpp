@@ -2,6 +2,7 @@
 //
 //   zyrepair_render --in in.wav --out out.wav [--side ref.wav] [--set key=value]... [--learn a,b]
 //                   [--block N] [--align] [--json report.json] [--frames frames.bin] [--repeat N] [--list]
+//                   [--net "De-Noise=file.zrn"]...
 //   zyrepair_render --batch jobs.txt [--threads N]
 //
 // A batch file holds one job per line, the arguments separated by tabs: hundreds of short renders run in one
@@ -13,6 +14,7 @@
 
 #include "DSP/Core/Tune.h"
 #include "DSP/Engine/RepairEngine.h"
+#include "DSP/Neural/Network.h"
 #include "RenderTool/WavFile.h"
 
 #include <atomic>
@@ -20,6 +22,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -56,10 +62,28 @@ static double threadSeconds()
 #endif
 }
 
+/** Weights are read once per process. */
+static std::shared_ptr<const NetworkModel> loadNetwork (const std::string& file)
+{
+    static std::mutex guard;
+    static std::map<std::string, std::shared_ptr<const NetworkModel>> known;
+    const std::lock_guard<std::mutex> lock (guard);
+    if (const auto k = known.find (file); k != known.end())
+        return k->second;
+    std::ifstream is (file, std::ios::binary);
+    const std::vector<char> data ((std::istreambuf_iterator<char> (is)), std::istreambuf_iterator<char>());
+    std::string error;
+    auto m = NetworkModel::load (data.data(), data.size(), error);
+    if (m == nullptr)
+        std::fprintf (stderr, "network %s: %s\n", file.c_str(), error.c_str());
+    return known[file] = m;
+}
+
 static int runJob (const std::vector<std::string>& args)
 {
     const int argc = (int) args.size();
     std::string in, out, json, side, frames, dump;
+    std::vector<std::pair<std::string, std::string>> networks; // module name, file
     int block = 512, repeat = 1;
     bool align = false;
     double learnFrom = -1.0, learnTo = -1.0;
@@ -78,6 +102,13 @@ static int runJob (const std::vector<std::string>& args)
         else if (a == "--side") side = next();
         else if (a == "--json") json = next();
         else if (a == "--frames") frames = next();
+        else if (a == "--net")
+        {
+            const auto kv = next();
+            const auto eq = kv.find ('=');
+            if (eq != std::string::npos)
+                networks.emplace_back (kv.substr (0, eq), kv.substr (eq + 1));
+        }
         else if (a == "--dump") dump = next();
         else if (a == "--align") align = true;
         else if (a == "--block") block = std::max (1, std::atoi (next().c_str()));
@@ -142,6 +173,15 @@ static int runJob (const std::vector<std::string>& args)
     RepairEngine engine;
     engine.setParameters (p);
     engine.prepare (audio.sampleRate, block);
+    for (const auto& [name, file] : networks)
+    {
+        const auto weights = loadNetwork (file);
+        if (weights == nullptr)
+            return 1;
+        for (int m = 0; m < kNumModules; ++m)
+            if (name == moduleName ((ModuleId) m))
+                engine.setNetwork ((ModuleId) m, weights);
+    }
     std::vector<float> silence ((std::size_t) block, 0.0f);
 
     const auto run = [&] (std::vector<std::vector<float>>& data, int total, bool learn) {

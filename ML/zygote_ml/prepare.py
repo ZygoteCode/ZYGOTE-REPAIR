@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -35,18 +36,24 @@ def read(path, channel=0):
     return x
 
 
+def envelope(x, n=960):
+    """Mean square over 20 ms around every sample."""
+    c = np.cumsum(np.r_[np.zeros(n // 2 + 1), x.astype(np.float64) ** 2, np.zeros(n // 2)])
+    return (c[n:] - c[:-n])[: len(x)] / n
+
+
 def voice(path):
     """One recording, silence at the ends cut to 0.15 s, loud parts at -26 dBFS."""
     try:
         x = read(path)
     except Exception:
         return None
-    e = np.convolve(x ** 2, np.ones(960) / 960, "same")
+    e = envelope(x)
     on = np.flatnonzero(e > e.max() * 1e-4)
     if len(on) < FS // 2:
         return None
     x = x[max(0, on[0] - 7200): on[-1] + 7200]
-    e = np.convolve(x ** 2, np.ones(960) / 960, "same")
+    e = envelope(x)
     loud = np.sqrt(np.mean(e[e > e.max() * 1e-3]))
     return np.clip(x * (0.05 / (loud + 1e-9)) * 32768, -32767, 32767).astype(np.int16)
 
@@ -66,19 +73,21 @@ def held_out(path):
     return share(Path(path).name, 10) == 0
 
 
+def singer(path):
+    return next((q for q in path.parts if q.rstrip("0123456789") in ("female", "male") and q[-1].isdigit()), "")
+
+
 def pools():
     vctk = sorted((DATA / "vctk").glob("*/*.flac"))
     speakers = sorted({p.parent.name for p in vctk})
     valid = {s for s in speakers if share(s, 14) == 3}
     yield "speech.train", voice, [p for p in vctk if p.parent.name not in valid] + sorted((DATA / "tsp").rglob("*.wav")), "VCTK (CC BY 4.0), TSP (BSD-style)"
     yield "speech.valid", voice, [p for p in vctk if p.parent.name in valid], "VCTK (CC BY 4.0)"
-    sing = sorted(SING.rglob("*.wav"))
-    singer = lambda p: p.stem.split("_")[0]
-    names = sorted({singer(p) for p in sing})
-    kept = set(names[:2] + names[-2:])  # two female and two male singers for the final figures only
-    rest = [n for n in names if n not in kept]
-    yield "singing.train", voice, [p for p in sing if singer(p) in rest[2:]], "VocalSet (CC BY 4.0)"
-    yield "singing.valid", voice, [p for p in sing if singer(p) in rest[:2]][:120], "VocalSet (CC BY 4.0)"
+    # The folder tells the singer (female1 .. male11). Two women and two men are kept for the final figures only.
+    sing = sorted(p for p in SING.rglob("*.wav") if singer(p))
+    kept, valid = {"female1", "female2", "male1", "male2"}, {"female3", "male3"}
+    yield "singing.train", voice, [p for p in sing if singer(p) not in kept | valid], "VocalSet (CC BY 4.0)"
+    yield "singing.valid", voice, [p for p in sing if singer(p) in valid][::4], "VocalSet (CC BY 4.0)"
     noise = [p for part in ("dns5_freesound", "dns5_freesound_1") for p in sorted((DATA / part).rglob("*.wav")) if not held_out(p)]
     plain = [p for p in noise if not p.name.startswith(("breath_spit", "munching", "mislabeled"))]
     # The large classes (doors, typing) must not drown the steady ones.
@@ -106,9 +115,13 @@ def responses():
 
 
 def main():
+    """Names of pools as arguments: only those."""
+    only = sys.argv[1:]
     CACHE.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(3) as ex:
+    with ProcessPoolExecutor(5) as ex:
         for name, convert, files, source in pools():
+            if only and name not in only:
+                continue
             parts = [a for a in ex.map(convert, files, chunksize=16) if a is not None]
             starts = np.cumsum([0] + [len(a) for a in parts])
             x = np.lib.format.open_memmap(CACHE / f"{name}.npy", "w+", np.int16, (int(starts[-1]),))
@@ -117,6 +130,8 @@ def main():
             x.flush()
             (CACHE / f"{name}.json").write_text(json.dumps({"source": source, "files": len(parts), "hours": starts[-1] / FS / 3600, "starts": starts.tolist()}))
             print(f"{name}: {len(parts)} files, {starts[-1] / FS / 3600:.2f} h, {source}", flush=True)
+    if only:
+        return
     r = responses()
     np.save(CACHE / "rooms.train.npy", r[: int(len(r) * 0.92)])
     np.save(CACHE / "rooms.valid.npy", r[int(len(r) * 0.92):])

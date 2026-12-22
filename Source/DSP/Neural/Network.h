@@ -46,9 +46,8 @@ struct Convolution
     File format: "ZRN1", length of the description, description (JSON: task, architecture, parameters, data and their
     licences, training, version), then the weights as 16-bit floats in the order of the architecture, then a check: input
     frames with the outputs the training environment computed for them, and an FNV-1a hash of everything before it. */
-class NetworkModel
+struct NetworkModel
 {
-public:
     enum class Kind
     {
         Band, // 40 band gains and a presence value
@@ -69,7 +68,8 @@ public:
     Dense low, narrow, coefficients, alpha;
     std::vector<Gru> fine;
 
-    static constexpr int kFeatures = 120, kBands = 40, kUnits = 128, kLow = 128, kOrder = 5;
+    static constexpr int kFeatures = 121, kBands = 40, kUnits = 128, kLow = 128, kOrder = 5;
+    static constexpr int kAhead = 2; // frames by which the output may lie behind the newest frame
     [[nodiscard]] int width() const noexcept { return groups * kUnits; }
 };
 
@@ -82,7 +82,8 @@ public:
     [[nodiscard]] bool ready() const noexcept { return model != nullptr; }
     [[nodiscard]] const NetworkModel* get() const noexcept { return model.get(); }
 
-    /** One frame. features: 120 values; low: 2 x 128 values (real, imaginary) for the Voice kind. */
+    /** One frame. features: 121 values, the last one 0 or 1: the output belongs to this frame, or to the one kAhead frames
+        before it; low: 2 x 128 values (real, imaginary) for the Voice kind. */
     void run (const float* features, const float* low) noexcept;
 
     /** Results of the last frame. */

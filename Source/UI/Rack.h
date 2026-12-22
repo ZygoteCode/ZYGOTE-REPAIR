@@ -50,11 +50,15 @@ public:
     void resized() override;
     /** Module specific status line (hum frequency, decay time, learned spectra ...). */
     void setStatus (const juce::String& text);
+    /** Dims the controls that the other settings leave without effect. */
+    void refresh();
 
 private:
+    State& state;
     const repair::ModuleId module;
     Toggle power;
     std::vector<std::unique_ptr<juce::Component>> controls;
+    std::vector<repair::Param> parameters; // of the controls
     Knob inGain, outGain, mix;
     LatchButton solo, bypass;
     ChoiceBox listen, channels, lane;

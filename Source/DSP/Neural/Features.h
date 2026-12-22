@@ -13,7 +13,7 @@ namespace zygote::repair
 class NetworkFeatures
 {
 public:
-    static constexpr int kBands = BandMap::kBands, kCount = 3 * kBands, kMaxLag = 8, kLow = 128;
+    static constexpr int kBands = BandMap::kBands, kCount = 3 * kBands + 1, kMaxLag = 8, kLow = 128;
 
     void prepare (int maxBinsIn)
     {
@@ -43,7 +43,7 @@ public:
     {
         for (auto* v : { &crossRe, &crossIm, &now, &before, &pastRe, &pastIm })
             std::fill (v->begin(), v->end(), 0.0f);
-        values.fill (0.0f);
+        std::fill (values.begin(), values.end() - 1, 0.0f);
         lowest.fill (0.0f);
         lowPower.fill (0.0f);
         steps = phase = at = 0;
@@ -116,6 +116,8 @@ public:
         return true;
     }
 
+    /** The last value tells the network whether its output belongs to the newest frame (0) or to the one two steps before (1). */
+    void setAhead (bool yes) noexcept { values[(std::size_t) kCount - 1] = yes ? 1.0f : 0.0f; }
     [[nodiscard]] const float* get() const noexcept { return values.data(); }
     [[nodiscard]] const float* low() const noexcept { return lowest.data(); }
     [[nodiscard]] const BandMap& bands() const noexcept { return map; }

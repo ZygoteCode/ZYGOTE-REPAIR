@@ -2,6 +2,7 @@
 
 #include "DSP/Core/FastMath.h"
 #include "DSP/Engine/ModuleFactory.h"
+#include "DSP/Neural/NeuralStage.h"
 
 #include <chrono>
 
@@ -16,7 +17,8 @@ namespace
     constexpr Param kStructural[] = {
         Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipMethod,   Param::ClipLookahead,
         Param::ClickMode,      Param::ClickSize,   Param::CrackleMode,      Param::PlosiveLookahead, Param::MouthSize,   Param::BreathMode,
-        Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,
+        Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,        Param::PlosiveEngine, Param::WindEngine,
+        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,
     };
 }
 
@@ -137,6 +139,7 @@ void Ceiling::process (float* const* x, int channels, int n, double ceilingDb) n
 struct RepairEngine::Slot
 {
     std::array<SampleDelay, kMaxChannels> dry;
+    SpectrumRing spectra; // input of a module that answers some frames late
     Smoothed mix, in, out, listen, active;
     int latency = 0;
 };
@@ -155,6 +158,29 @@ RepairEngine::~RepairEngine() = default;
 
 DeBleed& RepairEngine::debleed() noexcept { return static_cast<DeBleed&> (*spectralModules[(std::size_t) ModuleId::DeBleed]); }
 DeNoise& RepairEngine::denoise() noexcept { return static_cast<DeNoise&> (*spectralModules[(std::size_t) ModuleId::DeNoise]); }
+
+void RepairEngine::setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights)
+{
+    if (auto& s = spectralModules[(std::size_t) m])
+    {
+        s->setNetwork (std::move (weights));
+        built = false;
+    }
+}
+
+bool RepairEngine::hasNetwork (ModuleId m) const noexcept
+{
+    const auto& s = spectralModules[(std::size_t) m];
+    return s != nullptr && s->hasNetwork();
+}
+
+bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m); }
+
+/** De-Plosive has a version for each domain; the one on spectra needs its network. */
+bool RepairEngine::worksOnSpectra (ModuleId m) const noexcept
+{
+    return usesSpectrum (m, params) && (m != ModuleId::DePlosive || worksWithNetwork (m));
+}
 
 bool RepairEngine::isStructural (Param p) noexcept
 {
@@ -221,6 +247,8 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
         for (auto* v : { &rawBuffer, &dryBuffer, &wetBuffer, &sideBuffer, &detectorBuffer, &splitDryBuffer, &moduleDry })
             (*v)[(std::size_t) c].assign ((std::size_t) kChunk, 0.0f);
     }
+    for (auto& ring : referenceRing)
+        ring.prepare (bins, 5 * NetworkModel::kAhead + 1);
     curveIn.assign ((std::size_t) bins, 0.0f);
     curveOut.assign ((std::size_t) bins, 0.0f);
     for (auto& v : laneBuffer)
@@ -235,6 +263,7 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
         auto& slot = *slots[(std::size_t) m];
         for (auto& d : slot.dry)
             d.prepare ((int) (0.25 * fs) + 4096);
+        slot.spectra.prepare (bins, NetworkModel::kAhead + 1);
         for (auto* s : { &slot.mix, &slot.in, &slot.out, &slot.listen, &slot.active })
             s->prepare (0.008, fs);
     }
@@ -318,30 +347,38 @@ void RepairEngine::buildChain (Chain& chain, const ModuleId* list, int count, in
 {
     chain.count = 0;
     chain.latency = 0;
-    const auto layout = layoutFor ((Quality) params.choice (Param::Quality));
-    for (int i = 0; i < count; ++i)
+    const auto quality = (Quality) params.choice (Param::Quality);
+    for (int i = 0; i < count;)
     {
-        const auto id = list[i];
-        const bool spectral = usesSpectrum (id, params);
-        if (spectral && chain.count > 0 && chain.stages[(std::size_t) (chain.count - 1)].spectral)
-        {
-            auto& s = chain.stages[(std::size_t) (chain.count - 1)];
-            s.modules[(std::size_t) s.count++] = id;
-            continue;
-        }
         auto& s = chain.stages[(std::size_t) chain.count++];
         s = Stage {};
-        s.spectral = spectral;
-        s.count = 1;
-        s.modules[0] = id;
+        s.spectral = worksOnSpectra (list[i]);
         s.upstream = upstream + chain.latency;
-        if (spectral)
+        if (s.spectral)
         {
+            bool network = false;
+            for (; i < count && worksOnSpectra (list[i]); ++i)
+            {
+                const bool mine = worksWithNetwork (list[i]);
+                s.lag[(std::size_t) s.count] = mine ? NeuralStage::delayFrames (quality) : 0;
+                s.modules[(std::size_t) s.count++] = list[i];
+                network = network || mine;
+            }
+            // The networks know one resolution: Studio uses the window of Balanced when one of them is in the group.
+            s.window = network && quality == Quality::Studio ? (int) Quality::Balanced : (int) quality;
+            s.layout = layoutFor ((Quality) s.window);
             s.bank = std::min (bank++, kMaxBanks - 1);
-            s.latency = layout.latency;
+            s.latency = s.layout.latency;
+            for (int j = 0; j < s.count; ++j)
+                s.latency += s.lag[(std::size_t) j] * s.layout.hop;
         }
         else
-            s.latency = timeModules[(std::size_t) id]->configure (params, (Quality) params.choice (Param::Quality), s.upstream - analyzer.delay());
+        {
+            const auto id = list[i++];
+            s.count = 1;
+            s.modules[0] = id;
+            s.latency = timeModules[(std::size_t) id]->configure (params, quality, s.upstream - analyzer.delay());
+        }
         chain.latency += s.latency;
     }
 }
@@ -354,7 +391,7 @@ void RepairEngine::buildPlan() noexcept
     for (int m = 0; m < kNumModules; ++m)
     {
         const auto id = (ModuleId) m;
-        const bool available = usesSpectrum (id, params) ? spectralModules[(std::size_t) m] != nullptr : timeModules[(std::size_t) m] != nullptr;
+        const bool available = worksOnSpectra (id) ? spectralModules[(std::size_t) m] != nullptr : timeModules[(std::size_t) m] != nullptr;
         if (available && params.on (commonParam (id, Common::On)))
             order[(std::size_t) count++] = id;
     }
@@ -418,8 +455,6 @@ void RepairEngine::buildPlan() noexcept
 
 void RepairEngine::configureModules() noexcept
 {
-    const auto quality = (Quality) params.choice (Param::Quality);
-    const auto layout = layoutFor (quality);
     tele.active.fill (false);
     for (auto* chain : { &plan.before, &plan.laneA, &plan.laneB, &plan.after })
         for (int i = 0; i < chain->count; ++i)
@@ -436,15 +471,19 @@ void RepairEngine::configureModules() noexcept
                     d.setDelay (s.spectral ? 0 : s.latency);
                 }
                 if (s.spectral)
-                    spectralModules[m]->configure (params, layout);
+                {
+                    spectralModules[m]->configure (params, s.layout);
+                    slot.spectra.reset();
+                }
                 tele.active[m] = true;
                 tele.spectral[m] = s.spectral;
-                tele.moduleLatency[m] = j == 0 ? s.latency : 0;
+                tele.moduleLatency[m] = s.spectral ? (j == 0 ? s.layout.latency : 0) + s.lag[(std::size_t) j] * s.layout.hop : s.latency;
                 tele.upstream[m] = s.upstream;
             }
             if (s.spectral)
             {
-                banks[(std::size_t) s.bank].configure (windows[(std::size_t) quality], ffts[(std::size_t) quality]);
+                banks[(std::size_t) s.bank].configure (windows[(std::size_t) s.window], ffts[(std::size_t) s.window]);
+                referenceRing[(std::size_t) s.bank].reset();
                 for (auto& d : sideDelay[(std::size_t) s.bank])
                     d.setDelay (s.upstream);
             }
@@ -838,7 +877,7 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
 {
     auto started = Clock::now();
     auto& bank = banks[(std::size_t) s.bank];
-    const auto layout = layoutFor ((Quality) params.choice (Param::Quality));
+    const auto& layout = s.layout;
     bool needsSide = false;
     for (int j = 0; j < s.count; ++j)
         needsSide = needsSide || s.modules[(std::size_t) j] == ModuleId::DeBleed;
@@ -876,15 +915,18 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
             std::copy (bank.inRe[i].begin(), bank.inRe[i].begin() + bins, bank.outRe[i].begin());
             std::copy (bank.inIm[i].begin(), bank.inIm[i].begin() + bins, bank.outIm[i].begin());
         }
+        auto& reference = referenceRing[(std::size_t) s.bank];
         if (needsSide)
         {
             frame.hasReference = true;
+            reference.advance();
             for (int c = 0; c < kMaxChannels; ++c)
             {
-                frame.refRe[(std::size_t) c] = bank.inRe[(std::size_t) (2 + c)].data();
-                frame.refIm[(std::size_t) c] = bank.inIm[(std::size_t) (2 + c)].data();
+                std::copy (bank.inRe[(std::size_t) (2 + c)].begin(), bank.inRe[(std::size_t) (2 + c)].begin() + bins, reference.re (c));
+                std::copy (bank.inIm[(std::size_t) (2 + c)].begin(), bank.inIm[(std::size_t) (2 + c)].begin() + bins, reference.im (c));
             }
         }
+        int late = 0; // frames by which the signal lies behind the newest one
         bool stop = listeningBefore;
         for (int j = 0; j < s.count; ++j)
         {
@@ -933,14 +975,40 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
                 frame.im[0] = im[only];
             }
             frame.wantDetector = listen == Listen::Detector;
+            if (needsSide)
+                for (int c = 0; c < kMaxChannels; ++c)
+                {
+                    frame.refRe[(std::size_t) c] = reference.re (c, late);
+                    frame.refIm[(std::size_t) c] = reference.im (c, late);
+                }
+            // A module that answers late: what it is mixed and compared with has to wait as well.
+            const int lag = s.lag[(std::size_t) j];
+            auto& waiting = slots[m]->spectra;
+            if (lag > 0)
+            {
+                waiting.advance();
+                for (int c = 0; c < channels; ++c)
+                {
+                    std::copy (copyRe[(std::size_t) c].begin(), copyRe[(std::size_t) c].begin() + bins, waiting.re (c));
+                    std::copy (copyIm[(std::size_t) c].begin(), copyIm[(std::size_t) c].begin() + bins, waiting.im (c));
+                }
+            }
             // The module always runs, so its estimates stay current while it is bypassed.
             spectralModules[m]->processFrame (frame);
+            late += lag;
+            frame.time -= lag * layout.hop;
             for (int c = 0; c < channels; ++c)
             {
                 float* yr = re[(std::size_t) c];
                 float* yi = im[(std::size_t) c];
-                const float* dr = copyRe[(std::size_t) c].data();
-                const float* di = copyIm[(std::size_t) c].data();
+                const float* dr = lag > 0 ? waiting.re (c, lag) : copyRe[(std::size_t) c].data();
+                const float* di = lag > 0 ? waiting.im (c, lag) : copyIm[(std::size_t) c].data();
+                // A channel the module did not work on (Mid Only, Side Only) waits too.
+                if (lag > 0 && frame.channels < channels && frame.re[0] != yr)
+                {
+                    std::copy (dr, dr + bins, yr);
+                    std::copy (di, di + bins, yi);
+                }
                 if (listen == Listen::Removed && ! stop)
                     for (int k = 0; k < bins; ++k)
                     {

@@ -16,6 +16,28 @@
 
 namespace zygote::repair
 {
+/** The last spectra of up to two channels. */
+class SpectrumRing
+{
+public:
+    void prepare (int maxBinsIn, int framesIn)
+    {
+        maxBins = maxBinsIn;
+        frames = framesIn;
+        data.assign ((std::size_t) (4 * maxBins * frames), 0.0f);
+        at = 0;
+    }
+    void reset() noexcept { std::fill (data.begin(), data.end(), 0.0f); }
+    /** Starts a new frame. */
+    void advance() noexcept { at = (at + 1) % frames; }
+    [[nodiscard]] float* re (int channel, int back = 0) noexcept { return data.data() + (std::ptrdiff_t) (4 * ((at + frames - back) % frames) + 2 * channel) * maxBins; }
+    [[nodiscard]] float* im (int channel, int back = 0) noexcept { return re (channel, back) + maxBins; }
+
+private:
+    std::vector<float> data;
+    int maxBins = 0, frames = 1, at = 0;
+};
+
 /** Linear-phase complementary split: low = FIR low-pass, high = delayed input minus low. */
 class BandSplit
 {
@@ -90,6 +112,10 @@ public:
     [[nodiscard]] const Telemetry& telemetry() const noexcept { return tele; }
     [[nodiscard]] const EventLog& events() const noexcept { return log; }
     [[nodiscard]] const VoiceAnalyzer& voice() const noexcept { return analyzer; }
+    /** Gives a module the weights of its network (null: none). Allocates and starts the plan again: only while process()
+        cannot run. */
+    void setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights);
+    [[nodiscard]] bool hasNetwork (ModuleId m) const noexcept;
     [[nodiscard]] DeNoise& denoise() noexcept;
     [[nodiscard]] DeBleed& debleed() noexcept;
 
@@ -114,6 +140,10 @@ private:
         int count = 0;
         std::array<ModuleId, kNumModules> modules {};
         int latency = 0, upstream = 0, bank = 0;
+        // Spectral groups
+        SpectralLayout layout;
+        int window = 0;                           // which of the three window pairs
+        std::array<int, kNumModules> lag {};      // frames each module gives back late (its network listens ahead)
     };
     struct Chain
     {
@@ -140,6 +170,8 @@ private:
     void updateCurves (const Stage& s) noexcept;
     [[nodiscard]] static bool isSpectral (ModuleId m, const ParamSet& p) noexcept;
     [[nodiscard]] SpectralLayout layoutFor (Quality q) const noexcept;
+    [[nodiscard]] bool worksOnSpectra (ModuleId m) const noexcept;
+    [[nodiscard]] bool worksWithNetwork (ModuleId m) const noexcept;
 
     double fs = 48000.0;
     int maxBlock = 512;
@@ -161,6 +193,7 @@ private:
     std::array<StftBank, kMaxBanks> banks;
     std::array<std::array<SampleDelay, kMaxChannels>, kMaxBanks> sideDelay;
     std::array<std::vector<float>, kMaxChannels> copyRe, copyIm;
+    std::array<SpectrumRing, kMaxBanks> referenceRing;
     std::vector<float> curveIn, curveOut;
 
     std::array<BandSplit, kMaxChannels> split;

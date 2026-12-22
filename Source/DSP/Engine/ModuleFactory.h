@@ -12,4 +12,6 @@ namespace zygote::repair
 [[nodiscard]] std::unique_ptr<SpectralModule> createSpectralModule (ModuleId m);
 /** True when the module works on spectra with these parameters. */
 [[nodiscard]] bool usesSpectrum (ModuleId m, const ParamSet& p) noexcept;
+/** True when the settings ask for the network of the module (it may be missing: then the module works without). */
+[[nodiscard]] bool usesNetwork (ModuleId m, const ParamSet& p) noexcept;
 } // namespace zygote::repair

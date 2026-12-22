@@ -169,7 +169,10 @@ void ZygoteRepairEditor::refreshFromProcessor()
     for (auto& card : cards)
         card->update (t);
     if (auto& panel = panels[(std::size_t) selected]; panel != nullptr)
+    {
         panel->setStatus (ui::statusText (selected, t));
+        panel->refresh();
+    }
     if (added)
     {
         if (view == View::Overview)

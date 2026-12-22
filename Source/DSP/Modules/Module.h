@@ -6,10 +6,13 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 namespace zygote::repair
 {
 inline constexpr int kMaxChannels = 2;
+
+struct NetworkModel;
 
 /** Shared state handed to every module. Pointers stay valid for the duration of the call. */
 struct ModuleContext
@@ -76,7 +79,6 @@ struct SpectralFrame
     std::int64_t time = 0;      // input-clock time of the centre of the synthesised segment
     const ModuleContext* context = nullptr;
     bool wantDetector = false;  // the module shall output its detector signal instead of the repair
-    std::array<const float*, 2> neuralGain { nullptr, nullptr }; // per bin, from the module's network (or null)
 };
 
 /** A repair that works on short-time spectra. */
@@ -87,7 +89,12 @@ public:
     virtual void prepare (double sampleRate, int maxBins) = 0;
     virtual void configure (const ParamSet& p, const SpectralLayout& layout) noexcept = 0;
     virtual void reset() noexcept = 0;
+    /** Replaces the frame by its repaired version. A module that works with its network (usesNetwork) gives back the frame
+        NeuralStage::delayFrames() before it. */
     virtual void processFrame (SpectralFrame& frame) noexcept = 0;
+    /** Weights for the modules that have a network; allocates, never while the engine may process. */
+    virtual void setNetwork (std::shared_ptr<const NetworkModel>) {}
+    [[nodiscard]] virtual bool hasNetwork() const noexcept { return false; }
 
     ModuleMeter meter;
 };

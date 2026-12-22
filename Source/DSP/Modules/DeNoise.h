@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Modules/Module.h"
+#include "DSP/Neural/NeuralStage.h"
 
 #include <vector>
 
@@ -11,7 +12,7 @@ namespace zygote::repair
     minimum of a finite-memory average, a learned profile, or the learned shape with a tracked level. Gain: log-spectral
     amplitude with decision-directed prior and presence weighting, limited by simultaneous masking and by
     the chosen reduction, then smoothed over frequency only where the signal-to-noise ratio is low. */
-class DeNoise final : public SpectralModule
+class DeNoise final : public NetworkModule
 {
 public:
     static constexpr int kProfilePoints = 1025; // stored profile: power density on a fixed 0 .. 24 kHz grid
@@ -50,7 +51,7 @@ private:
     void track (Channel& c, const float* power, const ParamSet& p, float speech) noexcept;
     void findStandingTones (Channel& c, const float* re, const float* im) noexcept;
     static constexpr int kToneSteps = 24;
-    void computeGain (Channel& c, const float* power, const SpectralFrame& frame, const float* neural) noexcept;
+    void computeGain (Channel& c, const float* power, const SpectralFrame& frame) noexcept;
 
     SpectralLayout layout;
     double fs = 48000.0, normalise = 1.0;

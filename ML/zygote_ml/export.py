@@ -39,11 +39,12 @@ def load(name, half=True):
     return net.eval(), s
 
 
-def frames(net, x):
+def frames(net, x, ahead=1.0):
     """Features and outputs for some audio, on the CPU in 32-bit arithmetic."""
     front = Front("cpu")
     X = front.stft(x)
     f, _ = front.features(X)
+    f = torch.cat([f, torch.full_like(f[:, :, :1], ahead)], 2)
     if net.config["kind"] == "band":
         g, p, _ = net(f)
         return f, None, g, p, None, None
