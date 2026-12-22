@@ -1,0 +1,155 @@
+// Compiled with AVX2 and FMA enabled; called only after a check of the processor (Kernels.cpp). Nothing with external
+// linkage except avx2Kernels() may live here: the linker could otherwise pick these versions for other files.
+#include "DSP/Core/Kernels.h"
+
+#include <cstddef>
+#include <immintrin.h>
+
+namespace zygote::repair
+{
+namespace
+{
+inline float sum (__m256 v) noexcept
+{
+    const __m128 s = _mm_add_ps (_mm256_castps256_ps128 (v), _mm256_extractf128_ps (v, 1));
+    const __m128 t = _mm_add_ps (s, _mm_movehl_ps (s, s));
+    return _mm_cvtss_f32 (_mm_add_ss (t, _mm_shuffle_ps (t, t, 1)));
+}
+
+float dotWide (const float* a, const float* b, int n)
+{
+    __m256 s0 = _mm256_setzero_ps(), s1 = s0;
+    int i = 0;
+    for (; i + 16 <= n; i += 16)
+    {
+        s0 = _mm256_fmadd_ps (_mm256_loadu_ps (a + i), _mm256_loadu_ps (b + i), s0);
+        s1 = _mm256_fmadd_ps (_mm256_loadu_ps (a + i + 8), _mm256_loadu_ps (b + i + 8), s1);
+    }
+    for (; i + 8 <= n; i += 8)
+        s0 = _mm256_fmadd_ps (_mm256_loadu_ps (a + i), _mm256_loadu_ps (b + i), s0);
+    float r = sum (_mm256_add_ps (s0, s1));
+    for (; i < n; ++i)
+        r += a[i] * b[i];
+    return r;
+}
+
+void multiplyWide (const float* w, int rows, int cols, int stride, const float* x, float* y)
+{
+    int r = 0;
+    for (; r + 4 <= rows; r += 4)
+    {
+        const float* a = w + (std::ptrdiff_t) r * stride;
+        const float *b = a + stride, *c = b + stride, *d = c + stride;
+        __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0, s3 = s0;
+        int i = 0;
+        for (; i + 8 <= cols; i += 8)
+        {
+            const __m256 v = _mm256_loadu_ps (x + i);
+            s0 = _mm256_fmadd_ps (_mm256_loadu_ps (a + i), v, s0);
+            s1 = _mm256_fmadd_ps (_mm256_loadu_ps (b + i), v, s1);
+            s2 = _mm256_fmadd_ps (_mm256_loadu_ps (c + i), v, s2);
+            s3 = _mm256_fmadd_ps (_mm256_loadu_ps (d + i), v, s3);
+        }
+        const __m256 t0 = _mm256_hadd_ps (s0, s1), t1 = _mm256_hadd_ps (s2, s3), t2 = _mm256_hadd_ps (t0, t1);
+        __m128 q = _mm_add_ps (_mm256_castps256_ps128 (t2), _mm256_extractf128_ps (t2, 1));
+        if (i < cols)
+        {
+            alignas (16) float e[4];
+            _mm_store_ps (e, q);
+            for (; i < cols; ++i)
+            {
+                e[0] += a[i] * x[i];
+                e[1] += b[i] * x[i];
+                e[2] += c[i] * x[i];
+                e[3] += d[i] * x[i];
+            }
+            q = _mm_load_ps (e);
+        }
+        _mm_storeu_ps (y + r, q);
+    }
+    for (; r < rows; ++r)
+        y[r] = dotWide (w + (std::ptrdiff_t) r * stride, x, cols);
+}
+
+void accumulateWide (float* re, float* im, const float* xr, const float* xi, float k, float g, int n)
+{
+    alignas (32) static const int kMask[16] = { -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0 };
+    const __m256 vk = _mm256_set1_ps (k);
+    for (int row = 0; row < n; ++row)
+    {
+        const int count = row + 1;
+        const __m256 va = _mm256_set1_ps (g * xr[row]), vb = _mm256_set1_ps (g * xi[row]);
+        int j = 0;
+        for (; j + 8 <= count; j += 8)
+        {
+            const __m256 vx = _mm256_loadu_ps (xr + j), vy = _mm256_loadu_ps (xi + j);
+            _mm256_storeu_ps (re + j, _mm256_fmadd_ps (vk, _mm256_loadu_ps (re + j), _mm256_fmadd_ps (va, vx, _mm256_mul_ps (vb, vy))));
+            _mm256_storeu_ps (im + j, _mm256_fmadd_ps (vk, _mm256_loadu_ps (im + j), _mm256_fmsub_ps (va, vy, _mm256_mul_ps (vb, vx))));
+        }
+        if (j < count)
+        {
+            const __m256i mask = _mm256_loadu_si256 (reinterpret_cast<const __m256i*> (kMask + 8 - (count - j)));
+            const __m256 vx = _mm256_maskload_ps (xr + j, mask), vy = _mm256_maskload_ps (xi + j, mask);
+            _mm256_maskstore_ps (re + j, mask, _mm256_fmadd_ps (vk, _mm256_maskload_ps (re + j, mask), _mm256_fmadd_ps (va, vx, _mm256_mul_ps (vb, vy))));
+            _mm256_maskstore_ps (im + j, mask, _mm256_fmadd_ps (vk, _mm256_maskload_ps (im + j, mask), _mm256_fmsub_ps (va, vy, _mm256_mul_ps (vb, vx))));
+        }
+        re += count;
+        im += count;
+    }
+}
+
+inline __m256 exponential (__m256 x) noexcept
+{
+    x = _mm256_min_ps (_mm256_max_ps (x, _mm256_set1_ps (-80.0f)), _mm256_set1_ps (80.0f));
+    const __m256 whole = _mm256_floor_ps (_mm256_fmadd_ps (x, _mm256_set1_ps (1.44269504f), _mm256_set1_ps (0.5f)));
+    __m256 f = _mm256_fnmadd_ps (whole, _mm256_set1_ps (0.693359375f), x);
+    f = _mm256_fmadd_ps (whole, _mm256_set1_ps (2.12194440e-4f), f);
+    __m256 p = _mm256_set1_ps (1.9875691500e-4f);
+    static constexpr float kNext[5] = { 1.3981999507e-3f, 8.3334519073e-3f, 4.1665795894e-2f, 1.6666665459e-1f, 5.0000001201e-1f };
+    for (int i = 0; i < 5; ++i)
+        p = _mm256_fmadd_ps (p, f, _mm256_set1_ps (kNext[i]));
+    p = _mm256_add_ps (_mm256_fmadd_ps (_mm256_mul_ps (p, f), f, f), _mm256_set1_ps (1.0f));
+    const __m256i e = _mm256_slli_epi32 (_mm256_add_epi32 (_mm256_cvtps_epi32 (whole), _mm256_set1_epi32 (127)), 23);
+    return _mm256_mul_ps (p, _mm256_castsi256_ps (e));
+}
+
+template <typename F>
+void each (float* x, int n, F f)
+{
+    int i = 0;
+    for (; i + 8 <= n; i += 8)
+        _mm256_storeu_ps (x + i, f (_mm256_loadu_ps (x + i)));
+    if (i < n)
+    {
+        alignas (32) float t[8] {};
+        for (int j = i; j < n; ++j)
+            t[j - i] = x[j];
+        _mm256_store_ps (t, f (_mm256_load_ps (t)));
+        for (int j = i; j < n; ++j)
+            x[j] = t[j - i];
+    }
+}
+
+void tanhWide (float* x, int n)
+{
+    const __m256 one = _mm256_set1_ps (1.0f);
+    each (x, n, [one] (__m256 v) {
+        v = _mm256_min_ps (_mm256_max_ps (v, _mm256_set1_ps (-9.0f)), _mm256_set1_ps (9.0f));
+        const __m256 e = exponential (_mm256_add_ps (v, v));
+        return _mm256_div_ps (_mm256_sub_ps (e, one), _mm256_add_ps (e, one));
+    });
+}
+
+void sigmoidWide (float* x, int n)
+{
+    const __m256 one = _mm256_set1_ps (1.0f);
+    each (x, n, [one] (__m256 v) { return _mm256_div_ps (one, _mm256_add_ps (one, exponential (_mm256_sub_ps (_mm256_setzero_ps(), v)))); });
+}
+} // namespace
+
+const Kernels& avx2Kernels() noexcept
+{
+    static const Kernels k { "AVX2", multiplyWide, dotWide, accumulateWide, tanhWide, sigmoidWide };
+    return k;
+}
+} // namespace zygote::repair

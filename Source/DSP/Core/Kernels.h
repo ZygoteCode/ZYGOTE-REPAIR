@@ -1,0 +1,22 @@
+#pragma once
+
+namespace zygote::repair
+{
+/** Inner loops that profit from wide vectors, chosen once at start-up for the processor the plug-in runs on: SSE2 (every
+    x64 processor) or AVX2 with FMA. The two differ by rounding only. */
+struct Kernels
+{
+    const char* name;
+    /** y = W x; rows are `stride` floats apart. */
+    void (*multiply) (const float* w, int rows, int cols, int stride, const float* x, float* y);
+    float (*dot) (const float* a, const float* b, int n);
+    /** M = k M + g conj (x) x^T for the packed lower triangle of a Hermitian matrix (rows of 1, 2, .. n entries). */
+    void (*accumulate) (float* re, float* im, const float* xr, const float* xi, float k, float g, int n);
+    void (*tanh) (float* x, int n);
+    void (*sigmoid) (float* x, int n);
+};
+
+[[nodiscard]] const Kernels& kernels() noexcept;
+/** The plain set, for comparisons in the tests. */
+[[nodiscard]] const Kernels& plainKernels() noexcept;
+} // namespace zygote::repair

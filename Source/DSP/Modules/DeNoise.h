@@ -39,7 +39,7 @@ public:
 private:
     struct Channel
     {
-        std::vector<float> lambda, blockSum, smoothPower, currentMin, floorMin, cleanPrev, gain, learnSum, learned, tonal;
+        std::vector<float> lambda, blockSum, smoothPower, currentMin, floorMin, cleanPrev, gain, learnSum, learned, tonal; // tonal: how long a peak of the noise estimate has been standing, 0..1
         std::vector<std::vector<float>> subMin;
         std::array<std::vector<float>, 4> block;
         float level = 1.0f; // tracked level of the learned shape

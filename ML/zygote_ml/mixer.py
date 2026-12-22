@@ -1,0 +1,256 @@
+"""Training scenes, mixed on the GPU. Every task returns (what the network hears, what it should leave).
+
+The defects follow Analysis/Python/zr/defects.py, but the code and the random ranges are separate, so that the final
+figures are not measured on the training generator."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+
+FS = 48000
+CACHE = Path(__file__).resolve().parents[2] / "ML" / "cache"
+
+
+class Pool:
+    """Part of a collection kept in GPU memory as 16-bit samples; a slice is exchanged now and then."""
+
+    def __init__(self, name, minutes, device, seed=0):
+        self.x = np.load(CACHE / f"{name}.npy", mmap_mode="r")
+        self.info = json.loads((CACHE / f"{name}.json").read_text())
+        self.rng = np.random.default_rng(seed)
+        self.device = device
+        self.size = min(int(minutes * 60 * FS), len(self.x))
+        self.part = self.size // 8
+        if self.size == len(self.x):
+            self.data = torch.from_numpy(np.array(self.x)).to(device)
+        else:
+            self.data = torch.cat([self._piece() for _ in range(8)])
+        self.at = 0
+
+    def _piece(self):
+        a = int(self.rng.integers(0, len(self.x) - self.part))
+        return torch.from_numpy(np.array(self.x[a: a + self.part])).to(self.device)
+
+    def renew(self):
+        if self.size < len(self.x):
+            self.data[self.at * self.part: (self.at + 1) * self.part] = self._piece()
+            self.at = (self.at + 1) % 8
+
+    def cut(self, batch, length, g):
+        i = torch.randint(0, len(self.data) - length, (batch, 1), device=self.device, generator=g)
+        return self.data[i + torch.arange(length, device=self.device)].float() / 32768
+
+
+def convolve(x, h):
+    n = x.shape[-1] + h.shape[-1]
+    n = 1 << math.ceil(math.log2(n))
+    return torch.fft.irfft(torch.fft.rfft(x, n) * torch.fft.rfft(h, n), n)[..., : x.shape[-1]]
+
+
+def loudness(x, frame=960):
+    """RMS of the active parts."""
+    e = x.unfold(-1, frame, frame).pow(2).mean(-1)
+    top = e.max(-1, keepdim=True).values
+    on = (e > top * 1e-3).float()
+    return ((e * on).sum(-1) / on.sum(-1).clamp(min=1)).sqrt().clamp(min=1e-5)
+
+
+class Mixer:
+    def __init__(self, task, split, device, seed=0, speech_minutes=70, noise_minutes=60):
+        self.task, self.split, self.device = task, split, device
+        self.g = torch.Generator(device).manual_seed(seed)
+        train = split == "train"
+        self.speech = Pool(f"speech.{split}", speech_minutes if train else 20, device, seed)
+        self.singing = Pool(f"singing.{split}", 20 if train else 6, device, seed + 1)
+        self.noise = Pool(f"noise.{split}", noise_minutes if train else 20, device, seed + 2)
+        self.rooms = torch.from_numpy(np.load(CACHE / f"rooms.{split}.npy")).to(device)
+        if task == "breath":
+            self.breath = Pool("breath.train", 60, device, seed + 3)
+            self.starts = torch.tensor(self.breath.info["starts"], device=device)
+
+    # ---- random numbers
+    def u(self, lo, hi, *shape):
+        return lo + (hi - lo) * torch.rand(shape, device=self.device, generator=self.g)
+
+    def n(self, *shape):
+        return torch.randn(shape, device=self.device, generator=self.g)
+
+    def chance(self, p, batch):
+        return (torch.rand(batch, 1, device=self.device, generator=self.g) < p).float()
+
+    def renew(self):
+        self.speech.renew(), self.noise.renew(), self.singing.renew()
+
+    # ---- material
+    def voice(self, b, n, singing=0.15):
+        x = self.speech.cut(b, n, self.g)
+        s = self.singing.cut(b, n, self.g)
+        x = torch.where(self.chance(singing, b) > 0, s, x)
+        return self.colour(x, 6.0)
+
+    def colour(self, x, db):
+        """Random smooth equaliser: other microphones, other distances."""
+        b, n = x.shape
+        k = 10
+        curve = self.n(b, 1, k) * db / 2
+        size = 2048
+        curve = torch.nn.functional.interpolate(curve, size // 2 + 1, mode="linear", align_corners=True)[:, 0]
+        # The knots lie on a logarithmic frequency axis.
+        f = torch.linspace(0, 1, size // 2 + 1, device=self.device)
+        p = (torch.log2(f * 1000 + 1) / math.log2(1001) * (size // 2)).long()
+        h = torch.fft.irfft(10 ** (curve[:, p] / 20), size)
+        h = torch.roll(h, size // 2, 1) * torch.hann_window(size, device=self.device)
+        return convolve(torch.nn.functional.pad(x, (0, size // 2)), h)[:, size // 2:]
+
+    def shaped(self, b, n, power):
+        """Gaussian noise with the given power spectrum (function of the frequency in Hz, batch x bins)."""
+        s = torch.fft.rfft(self.n(b, n))
+        f = torch.linspace(0, FS / 2, s.shape[1], device=self.device).clamp(min=5.0)
+        y = torch.fft.irfft(s * torch.sqrt(power(f)), n)
+        return y / y.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-9)
+
+    def sounds(self, b, n):
+        """Recorded noise, sometimes two at once, sometimes synthetic hiss or rumble."""
+        x = self.noise.cut(b, n, self.g)
+        x = x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
+        y = self.noise.cut(b, n, self.g)
+        y = y / y.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
+        slope = self.u(-2.2, 0.6, b, 1)
+        z = self.shaped(b, n, lambda f: (f[None] / 1000) ** slope)
+        w = self.u(0, 1, b, 3)
+        w = w * (torch.rand(b, 3, device=self.device, generator=self.g) < torch.tensor([0.8, 0.35, 0.45], device=self.device)) + 1e-3
+        x = self.colour(w[:, :1] * x + w[:, 1:2] * y + w[:, 2:] * z, 6.0)
+        return x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
+
+    def responses(self, b, early=0.05, measured=0.45):
+        """(response, its first 50 ms): measured rooms and synthetic ones with frequency-dependent decay."""
+        n = self.rooms.shape[1]
+        t = torch.arange(n, device=self.device) / FS
+        t60, split = self.u(0.15, 1.6, b, 1), self.u(0.35, 1.0, b, 1)
+        low = self.shaped(b, n, lambda f: 1 / (1 + (f[None] / 2500) ** 4))
+        high = self.shaped(b, n, lambda f: (f[None] / 2500) ** 4 / (1 + (f[None] / 2500) ** 4) * 0.5)
+        begin = self.u(0.002, 0.02, b, 1)
+        tail = (low * torch.exp(-6.908 * t / t60) + high * torch.exp(-6.908 * t / (t60 * split))) * torch.clamp((t - begin) / 0.01, 0, 1)
+        k = torch.zeros(b, n, device=self.device)
+        i = (self.u(0.001, 0.05, b, 12) * FS).long()
+        k.scatter_add_(1, i, self.n(b, 12) * torch.exp(-i / FS / 0.025) * 0.5)
+        ratio = self.u(-6, 12, b, 1)
+        late = tail / tail.pow(2).sum(1, keepdim=True).sqrt() + 0.6 * k / k.pow(2).sum(1, keepdim=True).sqrt().clamp(min=1e-6)
+        h = late / late.pow(2).sum(1, keepdim=True).sqrt() * 10 ** (-ratio / 20)
+        h = torch.roll(h, 48, 1)
+        h[:, 48] += 1.0
+        m = self.rooms[torch.randint(0, len(self.rooms), (b,), device=self.device, generator=self.g)].clone()
+        # The distance of measured rooms varies through the level of everything after the direct sound.
+        m[:, 48 + 120:] *= 10 ** (self.u(-12, 6, b, 1) / 20)
+        h = torch.where(self.chance(measured, b) > 0, m, h)
+        e = h.clone()
+        e[:, 48 + int(early * FS):] = 0
+        return h, e
+
+    def level(self, mix, target):
+        g = 10 ** (self.u(-40, -10, mix.shape[0], 1) / 20) / loudness(mix)[:, None]
+        g = torch.minimum(g, 0.98 / mix.abs().amax(1, keepdim=True).clamp(min=1e-6))
+        return mix * g, target * g
+
+    # ---- tasks
+    def make(self, b, n):
+        return getattr(self, "make_" + self.task)(b, n)
+
+    def make_noise(self, b, n):
+        s = self.voice(b, n)
+        h, _ = self.responses(b)
+        s = torch.where(self.chance(0.35, b) > 0, convolve(s, h), s)  # a room is not noise: it stays
+        snr = self.u(-5, 32, b, 1)
+        v = self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-snr / 20)
+        return self.level(s + v, s)
+
+    def make_reverb(self, b, n):
+        s = self.voice(b, n)
+        h, e = self.responses(b)
+        dry = self.chance(0.08, b)
+        wet, near = convolve(s, h), convolve(s, e)
+        wet = torch.where(dry > 0, s, wet)
+        near = torch.where(dry > 0, s, near)
+        v = self.sounds(b, n) * loudness(wet)[:, None] * 10 ** (-self.u(18, 45, b, 1) / 20) * self.chance(0.6, b)
+        return self.level(wet + v, near + v)
+
+    def make_wind(self, b, n):
+        s = self.voice(b, n)
+        h, _ = self.responses(b)
+        s = torch.where(self.chance(0.3, b) > 0, convolve(s, h), s)
+        corner, slope = self.u(12, 90, b, 1), self.u(1.8, 4.4, b, 1)
+        w = self.shaped(b, n, lambda f: 1 / (1 + (f[None] / corner) ** 2) ** (slope / 2))
+        k = 10
+        gust = torch.nn.functional.interpolate(self.u(-28, 6, b, 1, k), n, mode="linear", align_corners=True)[:, 0]
+        flutter = torch.nn.functional.interpolate(self.n(b, 1, 64) * 3.0, n, mode="linear", align_corners=True)[:, 0]
+        w = w * 10 ** ((gust + flutter) / 20)
+        w = w / loudness(w)[:, None]
+        none = self.chance(0.12, b)
+        back = self.sounds(b, n) * 10 ** (-self.u(20, 40, b, 1) / 20) * self.chance(0.5, b) * loudness(s)[:, None]
+        w = w * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20) * (1 - none)
+        return self.level(s + w + back, s + back)
+
+    def instruments(self, b, n):
+        """Notes with harmonics and plucked or held envelopes, and drums: enough to teach what is not a voice."""
+        t = torch.arange(n, device=self.device) / FS
+        y = torch.zeros(b, n, device=self.device)
+        for _ in range(3):
+            step = self.u(0.12, 0.7, b, 1)
+            index = (t[None] / step).long()
+            notes = 55 * 2 ** (torch.randint(0, 48, (b, 64), device=self.device, generator=self.g) / 12)
+            f = torch.gather(notes, 1, index.clamp(max=63))
+            local = t[None] - index * step
+            env = torch.exp(-local / self.u(0.06, 1.2, b, 1)) * torch.clamp(local / self.u(0.002, 0.03, b, 1), 0, 1)
+            phase = 2 * math.pi * f * local
+            bright = self.u(0.6, 2.2, b, 1)
+            tone = sum(torch.sin(h * phase) * h ** -bright * (f * h < 14000) for h in range(1, 13))
+            y = y + tone * env * self.u(0, 1, b, 1)
+        beat = self.u(0.2, 0.6, b, 1)
+        local = torch.remainder(t[None], beat)
+        kick = torch.sin(2 * math.pi * (55 * local + 3 * (1 - torch.exp(-local * 30)))) * torch.exp(-local / 0.09)
+        snare = self.shaped(b, n, lambda f: 1 / (1 + (1200 / f[None]) ** 2)) * torch.exp(-torch.remainder(t[None] + beat / 2, beat) / 0.07)
+        hat = self.shaped(b, n, lambda f: (f[None] / 8000).clamp(max=1) ** 4) * torch.exp(-torch.remainder(t[None], beat / 4) / 0.025)
+        y = y + self.chance(0.6, b) * (2 * kick + snare * self.u(0, 1, b, 1) + hat * self.u(0, 0.5, b, 1))
+        return y / loudness(y)[:, None]
+
+    def make_bleed(self, b, n):
+        s = self.voice(b, n, 0.3)
+        kind = self.u(0, 1, b, 1)
+        other = self.speech.cut(b, n, self.g)
+        other = other / loudness(other)[:, None]
+        v = torch.where(kind < 0.35, other, torch.where(kind < 0.85, self.instruments(b, n), self.sounds(b, n)))
+        # Bleed comes from further away: more room, less treble.
+        h, _ = self.responses(b)
+        h = h.clone()
+        h[:, 48: 60] *= self.u(0.05, 0.5, b, 1)
+        v = self.colour(convolve(v, h), 8.0)
+        v = v / loudness(v)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(2, 30, b, 1) / 20)
+        return self.level(s + v, s)
+
+    def make_breath(self, b, n):
+        """Target: the same voice without the added breaths; the third value marks where they are."""
+        s = self.voice(b, n, 0.25)
+        e = s.unfold(1, 960, 240).pow(2).mean(2)
+        quiet = e < e.amax(1, keepdim=True) * 1e-3
+        v = torch.zeros_like(s)
+        mark = torch.zeros_like(s)
+        for _ in range(3):
+            k = torch.randint(0, len(self.starts) - 1, (b,), device=self.device, generator=self.g)
+            # A place where the voice is silent, if there is one.
+            place = torch.multinomial(quiet.float() + 1e-4, 1, generator=self.g)[:, 0] * 240
+            for i in range(b):
+                a, z = int(self.starts[k[i]]), int(self.starts[k[i] + 1])
+                p = int(place[i])
+                m = min(z - a, n - p)
+                if m > FS // 10 and mark[i, max(0, p - 2400): p + m + 2400].max() == 0:
+                    v[i, p: p + m] = self.breath.data[a: a + m].float() / 32768
+                    mark[i, p: p + m] = 1
+        v = v / 0.05 * loudness(s)[:, None] * 10 ** (-self.u(8, 32, b, 1) / 20)
+        back = self.sounds(b, n) * 10 ** (-self.u(25, 60, b, 1) / 20) * loudness(s)[:, None]
+        mix, target = self.level(s + v + back, s + back)
+        self.mark = mark
+        return mix, target

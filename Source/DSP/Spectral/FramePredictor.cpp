@@ -1,5 +1,6 @@
 #include "DSP/Spectral/FramePredictor.h"
 
+#include "DSP/Core/Kernels.h"
 #include "DSP/Core/Simd.h"
 
 namespace zygote::repair
@@ -131,6 +132,7 @@ void FramePredictor::update (const float* const* re, const float* const* im, int
     const double forget = std::exp (-settings.spacing * layout.hopSeconds() / settings.memory);
     count = std::min (count + 1.0, 1.0 / (1.0 - forget));
     const float a = (float) (1.0 - 1.0 / count);
+    const auto& fast = kernels();
     for (const auto& group : groups)
     {
         const int n = group.unknowns / sources * sources;
@@ -146,18 +148,7 @@ void FramePredictor::update (const float* const* re, const float* const* im, int
                 xi[i] = xIm[i][k];
             }
             const float g = (1.0f - a) * weight[k] * scale;
-            for (int i = 0; i < n; ++i)
-            {
-                // conj (x_i) x_j
-                float* er = covarianceRe.data() + (std::ptrdiff_t) k * kTriangle + at (i, 0);
-                float* ei = covarianceIm.data() + (std::ptrdiff_t) k * kTriangle + at (i, 0);
-                const float gr = g * xr[i], gi = g * xi[i];
-                for (int j = 0; j <= i; ++j)
-                {
-                    er[j] = a * er[j] + gr * xr[j] + gi * xi[j];
-                    ei[j] = a * ei[j] + gr * xi[j] - gi * xr[j];
-                }
-            }
+            fast.accumulate (covarianceRe.data() + (std::ptrdiff_t) k * kTriangle, covarianceIm.data() + (std::ptrdiff_t) k * kTriangle, xr, xi, a, g, n);
             for (int c = 0; c < outputs; ++c)
             {
                 auto& o = state[(std::size_t) c];

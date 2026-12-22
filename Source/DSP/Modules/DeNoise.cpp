@@ -204,6 +204,8 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
         limit = limit > 0.0f ? limit * (1.0f - 0.5f * music) + 0.8f * music : 12.0f - 10.0f * music;
     if (limit > 0.0f)
     {
+        const float patience = content == 1 || mode == Broadband ? 14.0f : 3.5f; // seconds
+        const float stand = 1.0f - layout.coefficient (patience), fall = layout.coefficient (0.6);
         // Mean of the logarithm over +-1/6 octave (at least +-4 bins) through a prefix sum.
         prefix[0] = 0.0f;
         for (int k = 0; k < bins; ++k)
@@ -213,8 +215,13 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
             const int half = 4 + k / 8;
             const int lo = std::max (0, k - half), hi = std::min (bins, k + half + 1);
             const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) * 16.0f / (float) (hi - lo);
-            const float top = fastExp2 (mean) * limit;
+            // Nobody holds a note at the same pitch and level for many seconds: a peak that stands that long is noise.
+            const float smooth = fastExp2 (mean);
             auto& l = c.lambda[(std::size_t) k];
+            float& standing = c.tonal[(std::size_t) k];
+            const bool peak = bounded && l > limit * smooth && c.floorMin[(std::size_t) k] > 0.4f * l;
+            standing = peak ? standing + stand * (1.0f - standing) : standing * fall;
+            const float top = smooth * limit * (1.0f + 1000.0f * standing * standing * standing * standing);
             if (l > top)
                 l = top + 0.1f * (l - top);
         }
