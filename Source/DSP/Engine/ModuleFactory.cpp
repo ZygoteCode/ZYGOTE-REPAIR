@@ -1,6 +1,7 @@
 #include "DSP/Engine/ModuleFactory.h"
 
 #include "DSP/Modules/DeClick.h"
+#include "DSP/Modules/DeHum.h"
 #include "DSP/Modules/DeNoise.h"
 
 namespace zygote::repair
@@ -11,6 +12,7 @@ std::unique_ptr<TimeModule> createTimeModule (ModuleId m)
     {
         case ModuleId::DeClick: return std::make_unique<DeClick>();
         case ModuleId::DeCrackle: return std::make_unique<DeCrackle>();
+        case ModuleId::DeHum: return std::make_unique<DeHum>();
         default: return nullptr;
     }
 }

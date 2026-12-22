@@ -7,6 +7,7 @@ add_library(zygote_repair_dsp STATIC
     Engine/RepairEngine.cpp
     Impulse/ImpulseRepair.cpp
     Modules/DeClick.cpp
+    Modules/DeHum.cpp
     Modules/DeNoise.cpp
 )
 target_include_directories(zygote_repair_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

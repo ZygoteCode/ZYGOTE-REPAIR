@@ -78,9 +78,9 @@ ZR_CHOICE (HumMode,           "humMode",          "Fundamental Mode",       DeHu
 ZR_FLOAT  (HumFrequency,      "humFrequency",     "Fundamental",            DeHum, 20, 400, 50, 100, Hz)
 ZR_FLOAT  (HumHarmonics,      "humHarmonics",     "Harmonics",              DeHum, 1, 48, 16, 12, Count)
 ZR_FLOAT  (HumTracking,       "humTracking",      "Frequency Tracking",     DeHum, 0, 100, 50, 0, Percent)
-ZR_FLOAT  (HumWidth,          "humWidth",         "Notch Width",            DeHum, 0.1, 8, 0.8, 1, Hz)
+ZR_FLOAT  (HumWidth,          "humWidth",         "Notch Width",            DeHum, 0.1, 8, 0.3, 1, Hz)
 ZR_FLOAT  (HumReduction,      "humReduction",     "Reduction",              DeHum, 0, 60, 48, 0, Db)
-ZR_FLOAT  (HumDynamic,        "humDynamic",       "Dynamic Detection",      DeHum, 0, 100, 60, 0, Percent)
+ZR_FLOAT  (HumDynamic,        "humDynamic",       "Dynamic Detection",      DeHum, 0, 100, 90, 0, Percent)
 ZR_FLOAT  (HumTilt,           "humTilt",          "Upper Harmonics",        DeHum, 0, 100, 100, 0, Percent)
 
 // ---- Z-DEPLOSIVE ------------------------------------------------------------------------------------
