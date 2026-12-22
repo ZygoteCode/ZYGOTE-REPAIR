@@ -174,10 +174,15 @@ constexpr Entry kHelp[] = {
     { Param::BreathVoice, "Longer proof before a hiss next to a loud voice counts as a breath." },
 
     // ---- De-Ess
-    { Param::EssMode, "Wide: the whole signal goes down for a moment. Split: dynamic filters. Spectral: only the peaks. Hybrid: filters and peaks." },
-    { Param::EssFrequency, "Where the sibilants of this voice begin." },
+    { Param::EssMode, "Leveler: every sibilant gets one gain and lands on the same level, as with clip gain by hand. Adaptive: a threshold that protects t, f and th. Wide: the whole signal goes down for a moment. Split: dynamic filters. Spectral: only the peaks. Hybrid: filters and peaks." },
+    { Param::EssTarget, "Leveler: how loud the sibilants should be against the voice." },
+    { Param::EssEvenness, "Leveler: 100 % brings every sibilant to the same level, 0 % moves all of them by the same amount." },
+    { Param::EssLift, "Leveler: how much a sibilant that is too soft may be raised." },
+    { Param::EssAhead, "Leveler: hears each sibilant to its end before setting its gain. Adds 0.3 s of latency: for mixing, not for recording." },
+    { Param::EssWhistle, "Leveler and Adaptive: narrow cuts that follow the whistle inside a sibilant." },
+    { Param::EssFrequency, "Wide, Split, Spectral and Hybrid: where the sibilants of this voice begin. Leveler and Adaptive find it themselves." },
     { Param::EssFocus, "Low: a wide band. High: only the strongest region." },
-    { Param::EssThreshold, "Highest level of a sibilant against the vowels around it. The level of the recording does not matter." },
+    { Param::EssThreshold, "Highest level of a sibilant against the vowels around it, for every function but the Leveler. The level of the recording does not matter." },
     { Param::EssRange, "Largest reduction." },
     { Param::EssRatio, "How firmly sibilants above the threshold are lowered." },
     { Param::EssAttack, "How quickly the reduction starts." },

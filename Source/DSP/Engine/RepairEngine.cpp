@@ -16,7 +16,7 @@ namespace
     constexpr Param kStructural[] = {
         Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipMethod,   Param::ClipLookahead,
         Param::ClickMode,      Param::ClickSize,   Param::CrackleMode,      Param::PlosiveLookahead, Param::MouthSize,   Param::BreathMode,
-        Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,
+        Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,
     };
 }
 

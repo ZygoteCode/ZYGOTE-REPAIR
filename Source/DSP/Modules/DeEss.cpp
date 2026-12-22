@@ -2,6 +2,7 @@
 
 #include "DSP/Core/FastMath.h"
 #include "DSP/Core/Tune.h"
+#include "DSP/Zyda/Engine/ZSCI/ZydaProcessor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,8 +46,45 @@ double EssCurve::reduction (double highDb, double bodyDb, double noiseDb, const 
 
 // ---- time domain ------------------------------------------------------------------------------------------
 
-void DeEss::prepare (double sampleRate, int)
+namespace
 {
+/** Settings of the sibilance engine that belong to the controls of this plug-in. */
+dsp::ZydaParameters zydaSettings (const ParamSet& p, Quality q, bool linked) noexcept
+{
+    dsp::ZydaParameters z;
+    const bool leveler = p.choice (Param::EssMode) == 0;
+    z.leveler = leveler;
+    z.levelerTargetDb = p.get (Param::EssTarget);
+    z.levelerEvenness = p.get (Param::EssEvenness);
+    z.levelerLiftDb = p.get (Param::EssLift);
+    z.levelerLookahead = p.choice (Param::EssAhead) == 1 ? dsp::LevelerLookahead::Ms300 : dsp::LevelerLookahead::Off;
+    z.whistle = p.get (Param::EssWhistle) > 0.0;
+    z.whistleAmount = p.get (Param::EssWhistle);
+    z.lookahead = dsp::LookaheadChoice::Custom;
+    z.lookaheadCustomMs = p.get (Param::EssLookahead);
+    z.thresholdDb = p.get (Param::EssThreshold);
+    z.ratio = p.get (Param::EssRatio);
+    z.rangeDb = z.maxReductionDb = p.get (Param::EssRange);
+    z.attackMs = p.get (Param::EssAttack);
+    z.releaseMs = p.get (Param::EssRelease);
+    z.sensitivity = p.get (Param::EssSensitivity);
+    z.vocalBrightness = p.get (Param::EssBrightness);
+    z.intelligibilityGuard = z.consonantProtection = z.fricativeProtection = z.transientProtection = p.get (Param::EssGuard);
+    // Adaptive: the version on the short-time spectrum (11 ms) unless the quality asks for the lowest latency.
+    z.performance = leveler || q == Quality::Live ? dsp::PerformanceMode::Balanced : dsp::PerformanceMode::HighQuality;
+    z.stereo = linked ? dsp::StereoMode::Linked : dsp::StereoMode::DualMono;
+    z.stereoLink = p.get (Param::EssLink);
+    return z;
+}
+} // namespace
+
+DeEss::DeEss() : zyda (std::make_unique<dsp::ZydaProcessor>()) {}
+DeEss::~DeEss() = default;
+
+void DeEss::prepare (double sampleRate, int maxBlock)
+{
+    zyda->prepare (sampleRate, maxBlock, kMaxChannels);
+    twin.assign ((std::size_t) std::max (1, maxBlock), 0.0f);
     fs = sampleRate;
     stepSize = std::max (8, (int) std::lround (16.0 * fs / 48000.0));
     for (auto& c : channel)
@@ -70,19 +108,56 @@ void DeEss::reset() noexcept
     activity = 0.0;
 }
 
-int DeEss::configure (const ParamSet& p, Quality, int) noexcept
+int DeEss::configure (const ParamSet& p, Quality q, int) noexcept
 {
     reset();
+    useZyda = p.choice (Param::EssMode) <= 1;
+    if (useZyda)
+    {
+        const auto z = zydaSettings (p, q, true);
+        zyda->setParameters (z);
+        zyda->restart();
+        return dsp::ZydaProcessor::latencyFor (z, fs);
+    }
     lookahead = std::clamp ((int) std::lround (p.get (Param::EssLookahead) * 0.001 * fs), 0, (int) channel[0].line.size() - 1);
     return lookahead;
 }
 
+void DeEss::processZyda (float* const* x, int channels, int n, const ModuleContext& context) noexcept
+{
+    const auto& p = *context.params;
+    const double f = 0.72 * std::min (p.get (Param::EssFrequency), 0.42 * fs);
+    for (int c = 0; c < channels; ++c)
+        if (float* d = context.detector[(std::size_t) c])
+        {
+            auto& ch = channel[(std::size_t) c];
+            ch.high1.setParameters (f, 0.541, fs);
+            ch.high2.setParameters (f, 1.307, fs);
+            for (int i = 0; i < n; ++i)
+                d[i] = (float) ch.high2.process (ch.high1.process (x[c][i]).hp).hp;
+        }
+    zyda->setParameters (zydaSettings (p, context.quality, context.linked));
+    // The engine is ready for two channels. A single one is given twice: equal channels cost it no more than one.
+    if (channels == 1)
+        std::copy (x[0], x[0] + n, twin.begin());
+    float* both[kMaxChannels] { x[0], channels > 1 ? x[1] : twin.data() };
+    zyda->process (both, kMaxChannels, n);
+    const auto& m = zyda->meters();
+    const double now = std::max ({ 0.0, (double) m.grTotalDb, (double) m.levelerGainDb });
+    const double a = std::exp (-n / (0.5 * fs));
+    activity = a * activity + (1.0 - a) * (now > 0.05 ? 1.0 : 0.0);
+    meter.reductionDb.store ((float) now, std::memory_order_relaxed);
+    meter.activity.store ((float) activity, std::memory_order_relaxed);
+}
+
 void DeEss::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
+    if (useZyda)
+        return processZyda (x, channels, n, context);
     const auto& p = *context.params;
     EssCurve curve;
     curve.set (p);
-    const bool wide = p.choice (Param::EssMode) == 0;
+    const bool wide = p.choice (Param::EssMode) == 2;
     const double f = std::min (p.get (Param::EssFrequency), 0.42 * fs), focus = p.unit (Param::EssFocus), bright = p.unit (Param::EssBrightness);
     const double t = stepSize / fs;
     const double attack = std::exp (-t / std::max (1.0e-5, p.get (Param::EssAttack) * 0.001 / 2.3)), release = std::exp (-t / (p.get (Param::EssRelease) * 0.001 / 2.3));
@@ -225,7 +300,7 @@ void SpectralDeEss::processFrame (SpectralFrame& frame) noexcept
     EssCurve curve;
     curve.set (p);
     // Hybrid keeps part of the even reduction of the whole band.
-    const double focus = p.unit (Param::EssFocus) * (p.choice (Param::EssMode) == 3 ? 0.5 : 1.0);
+    const double focus = p.unit (Param::EssFocus) * (p.choice (Param::EssMode) == 5 ? 0.5 : 1.0);
     const double f = std::min (p.get (Param::EssFrequency), 0.42 * layout.sampleRate), bright = p.unit (Param::EssBrightness);
     const int bins = layout.bins, first = std::max (2, layout.bin (0.6 * f)), from = layout.bin (0.72 * f);
     const int bodyA = std::max (1, layout.bin (120.0)), bodyB = layout.bin (3000.0);

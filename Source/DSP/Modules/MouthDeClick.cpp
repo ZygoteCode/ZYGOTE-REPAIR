@@ -124,7 +124,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
     std::array<float, kFrames / 2> side;
     for (int scale = 0; scale < 2; ++scale)
     {
-        const int guard = std::max (4, (int) std::lround ((scale == 0 ? 0.0033 : 0.0075) / step));
+        const int guard = std::max (4, (int) std::lround ((scale == 0 ? ZR_TUNED (moGuard1, 0.0033) : ZR_TUNED (moGuard2, 0.0075)) / step));
         if (guard >= ahead + 1 && scale == 1)
             continue;
         std::array<float, kBands> excess;
@@ -133,7 +133,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
             int n = 0;
             for (int j = from; j <= to; ++j)
                 side[(std::size_t) n++] = levels (c, frame + j)[b];
-            const auto high = side.begin() + (3 * n) / 4;
+            const auto high = side.begin() + std::min (n - 1, (int) (ZR_TUNED (moQuantile, 0.75) * n));
             std::nth_element (side.begin(), high, side.begin() + n);
             return *high;
         };
@@ -152,7 +152,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
             const float e = now[b] - reference;
             excess[(std::size_t) b] = e;
             const float w = std::max (0.0f, e);
-            iso += w * w / (w + std::abs (after - before) + 1.0e-3f);
+            iso += w * w / (w + (float) ZR_TUNED (moStep, 1.0) * std::abs (after - before) + 1.0e-3f);
             isoWeight += w;
         }
         // The five most conspicuous bands: a click rings at one or two frequencies.
@@ -162,6 +162,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
             s += 0.2f * excess[(std::size_t) b];
         if (s < 2.0f)
             continue;
+        const float voiced = v.voicing * std::clamp ((v.partials - 1.05f) * 4.0f, 0.0f, 1.0f);
 
         // Guards, all in dB on the score.
         const float isolation = iso / isoWeight;
@@ -171,9 +172,11 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
         for (int b = 0; b < kBands; ++b)
             high = std::max (high, now[b]);
         s *= 1.0f - (float) (consonant * ZR_TUNED (moIso, 0.6)) * (1.0f - isolation);
-        s -= (float) (consonant * ZR_TUNED (moLoud, 4.0) * smoothstep (high - v.speechLevelDb, -26.0, -10.0));
+        s -= (float) (consonant * ZR_TUNED (moLoud, 4.0) * smoothstep (high - v.speechLevelDb, ZR_TUNED (moLoud0, -26.0), ZR_TUNED (moLoud0, -26.0) + 16.0));
+        s -= (float) (consonant * ZR_TUNED (moVoiced, 0.0)) * voiced;
+        s -= (float) (consonant * ZR_TUNED (moHiss, 0.0)) * v.sibilance;
         s -= (float) (consonant * ZR_TUNED (moBody, 8.0) * smoothstep (body - s, -4.0, 4.0) * smoothstep (now[kBands] - high, -6.0, 6.0));
-        s -= (float) (breathing * 8.0 * v.breath);
+        s -= (float) (breathing * ZR_TUNED (moBreath, 8.0) * v.breath);
         s -= (float) (scale == 0 ? thresholdClick : thresholdMouth);
         best = std::max (best, s);
     }
@@ -211,8 +214,8 @@ void MouthDeClick::repair (Channel& c, std::int64_t frame, const std::array<floa
 void MouthDeClick::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
-    thresholdClick = 14.0 - 14.0 * p.unit (Param::MouthClicks);
-    thresholdMouth = 14.0 - 14.0 * p.unit (Param::MouthSensitivity);
+    thresholdClick = ZR_TUNED (moBase1, 14.0) - 14.0 * p.unit (Param::MouthClicks);
+    thresholdMouth = ZR_TUNED (moBase2, 14.0) - 14.0 * p.unit (Param::MouthSensitivity);
     consonant = p.unit (Param::MouthConsonant);
     breathing = p.unit (Param::MouthBreath);
     const float deepest = (float) -p.get (Param::MouthReduction), strength = (float) p.unit (Param::MouthRepair);

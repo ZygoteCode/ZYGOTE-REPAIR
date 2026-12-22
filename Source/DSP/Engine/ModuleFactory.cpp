@@ -51,7 +51,7 @@ bool usesSpectrum (ModuleId m, const ParamSet& p) noexcept
         case ModuleId::DeBleed:
         case ModuleId::DeNoise:
         case ModuleId::DeReverb: return true;
-        case ModuleId::DeEss: return p.choice (Param::EssMode) >= 2;
+        case ModuleId::DeEss: return p.choice (Param::EssMode) >= 4;
         default: return false;
     }
 }

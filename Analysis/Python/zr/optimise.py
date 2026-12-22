@@ -42,9 +42,17 @@ class Space:
         return out
 
 
-def optimise(scenes, space, objective, sets, path, generations=20, size=None, sigma=0.15, seed=1, skip=1.0, threads=4, log=print, low=True):
+def optimise(scenes, space, objective, sets, path, generations=20, size=None, sigma=0.15, seed=1, skip=1.0, threads=4, log=print, low=True, run=None):
+    """objective(array [scene][metric]) -> score, higher is better. run(variants) -> array [variant][scene][metric] replaces
+    the usual measures; names that begin with "set:" are controls of the plug-in, the others internal constants."""
     if low:
         low_priority()
+    measure = run or (lambda variants: evaluate(scenes, variants, skip, threads)[0])
+
+    def variant(u):
+        v = space.values(u)
+        return dict(sets, **{k[4:]: x for k, x in v.items() if k.startswith("set:")}), {k: x for k, x in v.items() if not k.startswith("set:")}
+
     n = len(space.names)
     size = size or 4 + int(3 * np.log(n))
     mu = size // 2
@@ -59,7 +67,7 @@ def optimise(scenes, space, objective, sets, path, generations=20, size=None, si
     rng = np.random.default_rng(seed)
     m, C, ps, pc = space.start.copy(), np.eye(n), np.zeros(n), np.zeros(n)
     path = Path(path)
-    r, _ = evaluate(scenes, [(sets, space.values(m))], skip, threads)
+    r = measure([variant(m)])
     best = (float(objective(r[0])), space.values(m), np.nanmean(r[0], 0).tolist())
     log("start %.4f %s" % (best[0], np.round(best[2], 3)))
     for g in range(generations):
@@ -69,12 +77,12 @@ def optimise(scenes, space, objective, sets, path, generations=20, size=None, si
         z = rng.standard_normal((size, n))
         y = (z * d) @ Bm.T
         x = np.clip(m + sigma * y, 0, 1)
-        candidates = [(sets, space.values(a)) for a in x] + [(sets, space.values(m))]
-        r, _ = evaluate(scenes, candidates, skip, threads)
+        candidates = list(x) + [m.copy()]
+        r = measure([variant(a) for a in candidates])
         f = np.array([objective(a) for a in r])
         for i in np.argsort(-f)[:1]:
             if f[i] > best[0]:
-                best = (float(f[i]), candidates[i][1], np.nanmean(r[i], 0).tolist())
+                best = (float(f[i]), space.values(candidates[i]), np.nanmean(r[i], 0).tolist())
         o = np.argsort(-f[:size])[:mu]
         y = (x[o] - m) / sigma
         step = w @ y

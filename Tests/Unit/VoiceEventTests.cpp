@@ -1,6 +1,7 @@
 #include "Support/AllocationCounter.h"
 #include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
+#include "Support/ZydaGolden.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -82,21 +83,62 @@ TEST_CASE ("De-Ess lowers strong sibilants in every mode and spares normal ones"
         burst (strong, samples (pause (k) + 0.002, fs), samples (0.095, fs), 6500.0, 2500.0, fs, 0.32f, (std::uint32_t) k);
         burst (soft, samples (pause (k) + 0.002, fs), samples (0.095, fs), 6500.0, 2500.0, fs, 0.025f, (std::uint32_t) k);
     }
-    for (int mode = 0; mode < 4; ++mode)
+    for (int mode = 0; mode < 6; ++mode)
     {
         const auto p = with ({ { Param::EssOn, 1 }, { Param::EssMode, mode } });
         const auto x = plus (clean, strong), y = plus (clean, soft);
         const auto a = render (p, x, x, fs), b = render (p, y, y, fs);
         const int from = samples (pause (5) + 0.02, fs), to = samples (pause (5) + 0.08, fs);
         INFO ("mode " << mode << ": strong " << rmsDb (x, from, to) << " -> " << rmsDb (a.left, from, to) << ", soft " << rmsDb (y, from, to) << " -> " << rmsDb (b.left, from, to));
-        CHECK (rmsDb (a.left, from, to) < rmsDb (x, from, to) - 5.0);
+        CHECK (rmsDb (a.left, from, to) < rmsDb (x, from, to) - (mode == 1 ? 3.0 : 5.0)); // Adaptive is the careful one
         CHECK (rmsDb (b.left, from, to) > rmsDb (y, from, to) - 1.0);
         // The vowel after the sibilant.
         const int va = samples (0.32 * 6 + 0.08, fs), vb = samples (0.32 * 6 + 0.2, fs);
         CHECK (snrDb (x, a.left, va, vb) > 35.0);
-        if (mode < 2)
-            CHECK (a.latency == samples (0.002, fs));
+        if (mode < 4 && mode != 1)
+            CHECK (a.latency == samples (0.005, fs));
     }
+}
+
+TEST_CASE ("The sibilance engine gives the output of ZYGOTE DEESS", "[deess]")
+{
+    // The signal of Analysis/Python/zyda_golden.py: vowels of 0.3 s and hisses of 0.12 s.
+    const int n = 96000, step = 251;
+    std::vector<float> x ((size_t) n);
+    std::uint64_t state = 12345;
+    double before = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        state = (state * 1103515245ull + 12345ull) % (1ull << 31);
+        const double noise = (double) state / (double) (1 << 30) - 1.0, t = i / 48000.0, u = std::fmod (t, 0.45);
+        double v = 0.0;
+        if (u < 0.3)
+        {
+            for (int k = 1; k <= 20; ++k)
+                v += std::sin (2.0 * kPi * 130.0 * k * t) / k;
+            v *= 0.08 * std::sin (kPi * u / 0.3);
+        }
+        else if (u > 0.31 && u < 0.43)
+            v = 0.16 * (noise - before) * std::sin (kPi * (u - 0.31) / 0.12);
+        x[(size_t) i] = (float) v;
+        before = noise;
+    }
+    const auto check = [&] (int mode, const float* golden, int count) {
+        const auto p = with ({ { Param::EssOn, 1 }, { Param::EssMode, mode } });
+        const auto out = render (p, x, x, 48000.0);
+        double worst = 0.0, loudest = 0.0;
+        for (int k = 0; k < count && k * step < n; ++k)
+        {
+            worst = std::max (worst, (double) std::abs (out.left[(size_t) (k * step)] - golden[k]));
+            loudest = std::max (loudest, (double) std::abs (golden[k]));
+        }
+        INFO ("mode " << mode << ": largest difference " << worst << ", largest sample " << loudest << ", change " << -snrDb (x, out.left, 0, n) << " dB");
+        CHECK (loudest > 0.05);
+        CHECK (worst < 2.0e-5);
+        CHECK (snrDb (x, out.left, 0, n) < 40.0); // it did something
+    };
+    check (0, kZydaLeveler, (int) std::size (kZydaLeveler));
+    check (1, kZydaAdaptive, (int) std::size (kZydaAdaptive));
 }
 
 TEST_CASE ("De-Breath: natural, controlled and removed breaths", "[debreath]")

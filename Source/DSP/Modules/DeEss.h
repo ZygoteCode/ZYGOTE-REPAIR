@@ -4,7 +4,13 @@
 #include "DSP/Modules/Module.h"
 
 #include <array>
+#include <memory>
 #include <vector>
+
+namespace zygote::dsp
+{
+class ZydaProcessor;
+}
 
 namespace zygote::repair
 {
@@ -28,17 +34,23 @@ struct EssCurve
     [[nodiscard]] bool sibilant (double highDb, double bodyDb) const noexcept { return highDb - bodyDb > gate - 3.0; }
 };
 
-/** Z-DEESS, Wide and Split: look-ahead gain or dynamic shelf / bell on the time signal. Between two sibilants the
-    output is the delayed input, bit for bit. */
+/** Z-DEESS on the time signal. Leveler and Adaptive run the sibilance engine of ZYGOTE DEESS (Zyda/): a small network
+    trained on real speech tells sibilants from f, t, breaths and vowels; the leveler then gives every sibilant one
+    gain. Wide and Split: look-ahead gain or dynamic shelf / bell. Between two sibilants the output is the delayed
+    input, bit for bit. */
 class DeEss final : public TimeModule
 {
 public:
+    DeEss();
+    ~DeEss() override;
     void prepare (double sampleRate, int maxBlock) override;
     void reset() noexcept override;
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
 
 private:
+    void processZyda (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
+
     struct Channel
     {
         Svf high1, high2, bodyHigh, bodyLow, shelf, bell, air;
@@ -53,6 +65,9 @@ private:
     int stepSize = 16, fill = 0, lookahead = 0;
     std::array<Channel, kMaxChannels> channel;
     double activity = 0.0;
+    std::unique_ptr<zygote::dsp::ZydaProcessor> zyda;
+    std::vector<float> twin;
+    bool useZyda = false;
 };
 
 /** Z-DEESS, Spectral and Hybrid: the same curve decides how much, the short-time spectrum decides where. */

@@ -7,10 +7,31 @@
 
 namespace zygote::repair
 {
+/** Z-BreathNet: probability that a frame of the shared voice analysis belongs to a breath. 37 values of a frame go through
+    12 units, the results of frames up to 128 ms back (and, when the look-ahead allows it, 21 ms ahead) through 20 more.
+    Trained by ML/zygote_ml/breath.py; the weights are in BreathModel.h. About 5000 multiplications per frame. */
+class BreathNet
+{
+public:
+    static constexpr int kAhead = 4; // frames
+
+    void reset() noexcept;
+    void push (const VoiceFrame& v) noexcept;
+    /** Of the newest frame, from what came before it. */
+    [[nodiscard]] float now() const noexcept;
+    /** Of the frame `kAhead` frames ago. */
+    [[nodiscard]] float ahead() const noexcept;
+
+private:
+    static constexpr int kInner = 12, kHistory = 32;
+    std::array<std::array<float, kInner>, kHistory> before {}, wide {}; // first layer of the two versions
+    int count = 0;
+};
+
 /** Z-DEBREATH: finds breaths as events and turns them down (docs/mathematics/dsp_formulation.md, section 11).
 
-    A breath is a noise-like, unvoiced stretch well below the voice and above the room, longer than a consonant and
-    shorter than a passage of noise. Natural brings loud breaths to a level under the voice, Controlled lowers all of
+    A small network tells breaths from consonants, room and voice frame by frame; an event is a stretch of such frames
+    longer than the set minimum and shorter than a passage of noise. Natural brings loud breaths to a level under the voice, Controlled lowers all of
     them by the same amount, Remove replaces them with the tone of the room recorded in the same take. Edges next to
     the voice belong to the voice. Outside a breath the output is the delayed input, bit for bit. */
 class DeBreath final : public TimeModule
@@ -24,17 +45,18 @@ public:
 private:
     static constexpr int kFrames = 1024; // power of two, about 5 s of decisions
 
-    void decide (const VoiceFrame& v, std::int64_t frame, const ModuleContext& context) noexcept;
+    void decide (const VoiceFrame& v, double probability, std::int64_t frame, const ModuleContext& context) noexcept;
     void finish (std::int64_t end, bool intoVoice, const ModuleContext& context) noexcept;
     void captureRoomTone (const float* const* x, int channels, const VoiceFrame& v) noexcept;
 
     double fs = 48000.0;
     int hop = 256, latency = 0, lookahead = 0;
+    int lag = 0; // frames between the newest one and the one that is decided
     std::array<float, kFrames> plan {};  // wanted reduction of each analysis frame, dB
     std::int64_t decided = 0;            // next analysis frame to look at
     std::int64_t start = -1, last = -1;  // running candidate
     double levelSum = 0.0, noiseSum = 0.0, sureSum = 0.0;
-    double sinceVoice = 1.0, followsVoice = 0.0; // seconds since the last voiced frame; 0..1 at the start of the event
+    BreathNet net;
     int members = 0;
     bool confirmed = false, rejected = false;
     float wantedDb = 0.0f;

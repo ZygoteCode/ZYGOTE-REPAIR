@@ -58,13 +58,13 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
     linear = mode != Music && mode != Ambience;
     FramePredictor::Settings s;
     s.spacing = spacing;
-    s.delay = (int) ZR_TUNED (revLinearDelay, 5.0);
-    s.memory = ZR_TUNED (revMemory, 10.0);
-    s.loading = ZR_TUNED (revLoad, 1.0e-3);
-    s.growth = ZR_TUNED (revGrowth, 0.08);
-    s.dense = (int) ZR_TUNED (revDense, 24.0);
-    s.chance = ZR_TUNED (revChance, 0.6);
-    s.unknowns = { (int) ZR_TUNED (revTaps, 16.0), (int) (ZR_TUNED (revTapsMid, 0.75) * ZR_TUNED (revTaps, 16.0)), 6, 2 };
+    s.delay = (int) ZR_TUNED (revLinearDelay, 9.0);
+    s.memory = ZR_TUNED (revMemory, 37.62);
+    s.loading = ZR_TUNED (revLoad, 4.558e-05);
+    s.growth = ZR_TUNED (revGrowth, 0.09913);
+    s.dense = (int) ZR_TUNED (revDense, 5.0);
+    s.chance = ZR_TUNED (revChance, 0.07193);
+    s.unknowns = { (int) ZR_TUNED (revTaps, 24.0), (int) (ZR_TUNED (revTapsMid, 0.7082) * ZR_TUNED (revTaps, 24.0)), 6, 2 };
     if (mode == Extreme)
         s.unknowns = { 24, 16, 8, 2 };
     self.configure (l, s);
@@ -134,9 +134,9 @@ void DeReverb::listen (Channel& c) noexcept
         c.lowest[i] = std::min (c.lowest[i], steps < 12 ? 1.0e30f : c.slow[i]);
     }
 
-    const float forget = (float) std::exp (-stepSeconds / ZR_TUNED (roomMemory, 8.0));
-    const float only = (float) ZR_TUNED (roomOnly, 0.5);          // share of moments without direct sound
-    const float reach = 1.0f / (float) ZR_TUNED (roomExcess, 15.0); // direct sound lies this far above the tail, dB (mean)
+    const float forget = (float) std::exp (-stepSeconds / ZR_TUNED (roomMemory, 5.068));
+    const float only = (float) ZR_TUNED (roomOnly, 0.8841);          // share of moments without direct sound
+    const float reach = 1.0f / (float) ZR_TUNED (roomExcess, 14.81); // direct sound lies this far above the tail, dB (mean)
     const auto& now = c.past[(std::size_t) ((step + kMaxDelay - (delay - 1)) % kMaxDelay)];
     for (int b = 0; b < kBands; ++b)
     {
@@ -165,7 +165,7 @@ void DeReverb::listen (Channel& c) noexcept
     c.past[(std::size_t) step] = c.energy;
 
     // Weights: neighbouring bands share their evidence, frames that overlap count a quarter.
-    const float sharp = (float) ZR_TUNED (roomSharp, 0.25), widen = (float) ZR_TUNED (roomWiden, 2.0);
+    const float sharp = (float) ZR_TUNED (roomSharp, 0.1683), widen = (float) ZR_TUNED (roomWiden, 2.202);
     std::array<float, 9> kernel {};
     for (int d = 0; d < 9; ++d)
         kernel[(std::size_t) d] = std::exp (-0.5f * (float) ((d - 4) * (d - 4)) / (widen * widen));
@@ -225,7 +225,7 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float*
     const int mode = p.choice (Param::ReverbMode);
     const float amount = (float) p.unit (Param::ReverbAmount), direct = (float) p.unit (Param::ReverbDirect), artifact = (float) p.unit (Param::ReverbArtifact);
     const float focus = (float) p.unit (Param::ReverbVoice);
-    float over = (float) ZR_TUNED (revOver, 0.6) * (amount < 0.6f ? amount / 0.6f : 1.0f + 3.0f * (amount - 0.6f));
+    float over = (float) ZR_TUNED (revOver, 0.3228) * (amount < 0.6f ? amount / 0.6f : 1.0f + 3.0f * (amount - 0.6f));
     float depth = (float) p.get (Param::ReverbTail);
     if (mode == Extreme)
     {
@@ -236,8 +236,8 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float*
         over *= 0.7f;
     depth *= std::min (1.0f, amount / 0.3f);
     const float floor = fastDbToGain (-depth);
-    const float memory = (float) std::pow (ZR_TUNED (revPrior, 0.9) + 0.05 * (artifact - 0.6), layout.hopSeconds() / 0.0053333);
-    const float attack = layout.coefficient (ZR_TUNED (revAttack, 0.002)), release = layout.coefficient (ZR_TUNED (revRelease, 0.006) * (0.4 + artifact));
+    const float memory = (float) std::pow (ZR_TUNED (revPrior, 0.8557) + 0.05 * (artifact - 0.6), layout.hopSeconds() / 0.0053333);
+    const float attack = layout.coefficient (ZR_TUNED (revAttack, 0.001744)), release = layout.coefficient (ZR_TUNED (revRelease, 0.02002) * (0.4 + artifact));
     const float onset = direct * std::clamp (voice.onset / 9.0f - 0.2f, 0.0f, 1.0f);
     for (int k = 0; k < bins; ++k)
     {
@@ -252,7 +252,7 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float*
     }
     // Smoothed over frequency; more where little direct sound is left.
     {
-        const float side = (float) ZR_TUNED (revSmooth, 0.25) * std::min (1.0f, artifact / 0.6f);
+        const float side = (float) ZR_TUNED (revSmooth, 0.3233) * std::min (1.0f, artifact / 0.6f);
         prefix[0] = work[0];
         for (int k = 1; k + 1 < bins; ++k)
             prefix[(std::size_t) k] = side * (work[(std::size_t) k - 1] + work[(std::size_t) k + 1]) + (1.0f - 2.0f * side) * work[(std::size_t) k];
@@ -264,7 +264,7 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame, const float*
         const float l = c.late[i] * shape[i] + diffuse[i] + 1.0e-18f;
         const float above = std::clamp ((c.average[i] / l - 2.0f) * 0.125f, 0.0f, 1.0f);
         float g = prefix[i];
-        g += (1.0f - g) * std::max (above * std::max (focus * harmonic[i], (float) ZR_TUNED (revDirect, 0.3) * direct), onset * above);
+        g += (1.0f - g) * std::max (above * std::max (focus * harmonic[i], (float) ZR_TUNED (revDirect, 0.07302) * direct), onset * above);
         const float s = g > c.gain[i] ? attack : release;
         c.gain[i] = g + s * (c.gain[i] - g);
         c.clean[i] = c.gain[i] * c.gain[i] * c.average[i];
@@ -282,13 +282,13 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     // Settings of the block. A new mode needs other filters, not another plan: nothing is allocated here.
     if (mode != configuredMode)
         configure (p, layout);
-    delay = std::clamp ((int) std::lround ((ZR_TUNED (revDelay, 0.053) - 0.045 * (p.unit (Param::ReverbEarly) - 0.3)) / stepSeconds), 3, kMaxDelay - 1);
+    delay = std::clamp ((int) std::lround ((ZR_TUNED (revDelay, 0.06541) - 0.045 * (p.unit (Param::ReverbEarly) - 0.3)) / stepSeconds), 3, kMaxDelay - 1);
     {
         const bool automatic = p.on (Param::ReverbAuto);
-        const double wanted = std::log (automatic ? ZR_TUNED (roomPriorTime, 0.5) : p.get (Param::ReverbDecay)), width = automatic ? 0.9 : 0.12;
+        const double wanted = std::log (automatic ? ZR_TUNED (roomPriorTime, 0.8051) : p.get (Param::ReverbDecay)), width = automatic ? 0.9 : 0.12;
         for (int j = 0; j < kRooms; ++j)
         {
-            const double t = (std::log (kT60[j / kRatios]) - wanted) / width, r = (kRatioDb[j % kRatios] - ZR_TUNED (roomPriorRatio, -6.0)) / 8.0;
+            const double t = (std::log (kT60[j / kRatios]) - wanted) / width, r = (kRatioDb[j % kRatios] - ZR_TUNED (roomPriorRatio, -15.43)) / 8.0;
             prior[(std::size_t) j] = (float) (-0.7213475 * (t * t + r * r));
             delayed[(std::size_t) j] = std::pow (decay[(std::size_t) j], (float) (delay - 1));
         }
@@ -380,7 +380,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
         std::fill (diffuse.begin(), diffuse.begin() + bins, 0.0f);
 
     // 3. Bank of rooms and gain.
-    const float fast = layout.coefficient (ZR_TUNED (revAverage, 0.009));
+    const float fast = layout.coefficient (ZR_TUNED (revAverage, 0.00362));
     const bool stepNow = ++phase >= spacing;
     for (int d = 0; d < detections; ++d)
     {
@@ -461,7 +461,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     {
         const auto& c0 = state[0];
         const auto& c1 = state[(std::size_t) (detections - 1)];
-        const float slow = layout.coefficient (ZR_TUNED (revWeight, 0.010));
+        const float slow = layout.coefficient (ZR_TUNED (revWeight, 0.001206));
         for (int k = 0; k < bins; ++k)
         {
             const auto i = (std::size_t) k;

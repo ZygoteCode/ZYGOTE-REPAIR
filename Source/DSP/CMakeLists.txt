@@ -21,6 +21,10 @@ add_library(zygote_repair_dsp STATIC
     Modules/MouthDeClick.cpp
     Neural/Network.cpp
     Spectral/FramePredictor.cpp
+    # Sibilance engine of ZYGOTE DEESS 0.5.0 (same author and licence), see Zyda/README.md
+    Zyda/Engine/ZSCI/ParameterSpecs.cpp
+    Zyda/Engine/ZSCI/ZydaParameters.cpp
+    Zyda/Engine/ZSCI/ZydaProcessor.cpp
 )
 target_include_directories(zygote_repair_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 zygote_apply_compiler_options(zygote_repair_dsp)

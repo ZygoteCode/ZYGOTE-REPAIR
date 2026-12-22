@@ -117,7 +117,7 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
     double speed = p.unit (Param::NoiseAdaptive);
     if (mode == Adaptive)
         speed = 0.5 + 0.5 * speed;
-    const float an = layout.coefficient (0.45 * std::pow (0.07, speed)); // 450 ms .. 32 ms
+    const float an = layout.coefficient (ZR_TUNED (dnTrack, 0.45) * std::pow (0.07, speed)); // 450 ms .. 32 ms
     constexpr float xiH1 = 31.6228f;                                      // 15 dB, Gerkmann & Hendriks 2012
     constexpr float ratio = xiH1 / (1.0f + xiH1);
     const float logOnePlus = std::log2 (1.0f + xiH1);
@@ -174,7 +174,7 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
         return;
     }
     const float a = an * (tracked * layout.hopSeconds() < 0.35 ? 0.6f : 1.0f); // quicker convergence at the start
-    const float talk = (float) (2.5 + 5.0 * speed), quiet = content == 1 ? talk : (float) (5.0 + 25.0 * speed);
+    const float talk = (float) (ZR_TUNED (dnTalk, 2.5) + 5.0 * speed), quiet = content == 1 ? talk : (float) (ZR_TUNED (dnQuiet, 5.0) + 25.0 * speed);
     const float room = quiet + (talk - quiet) * speech;                         // how far above the lower estimate
     const bool bounded = blockCount >= 4;
     for (int k = 0; k < bins; ++k)
@@ -264,14 +264,14 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
             noise[(std::size_t) k] = c.learned[(std::size_t) k] * c.level;
     }
     // The estimate is the mean noise power; the sensitivity moves the decision above it.
-    const float over = threshold * (0.55f + 1.5f * sensitivity * sensitivity + 0.55f * sensitivity);
+    const float over = threshold * (float) ZR_TUNED (dnOver, 1.0) * (0.55f + 1.5f * sensitivity * sensitivity + 0.55f * sensitivity);
     for (int k = 0; k < bins; ++k)
         noise[(std::size_t) k] = noise[(std::size_t) k] * over + 1.0e-16f;
 
     // 2. Prior and posterior SNR, log-spectral amplitude gain with presence weighting.
     const auto& lsa = LsaTable::instance();
-    const float add = std::pow (0.90f + 0.088f * smoothing, (float) (layout.hopSeconds() / 0.008));
-    const float xiMin = fastDbToPower (-18.0f - 0.25f * reduction);
+    const float add = std::pow ((float) ZR_TUNED (dnPrior, 0.90) + 0.088f * smoothing, (float) (layout.hopSeconds() / 0.008));
+    const float xiMin = fastDbToPower ((float) ZR_TUNED (dnXiMin, -18.0) - 0.25f * reduction), second = (float) ZR_TUNED (dnSecond, 0.65), absence = (float) ZR_TUNED (dnAbsent, 0.54);
     const float gMin = fastDbToGain (-reduction);
     const float gWork = fastDbToGain (-std::max (reduction, 12.0f) - 6.0f);
     double sumClean = 0.0, sumPower = 1.0e-20, rising = 0.0, risingTotal = 1.0e-20;
@@ -285,12 +285,12 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
         float xi = add * previous + (1.0f - add) * instant;
         // Second step (two-step noise reduction, Plapous et al. 2006): removes the one-frame lag of the prior.
         const float g1 = xi / (1.0f + xi);
-        xi = std::max (0.35f * xi + 0.65f * g1 * g1 * gamma, xiMin);
+        xi = std::max ((1.0f - second) * xi + second * g1 * g1 * gamma, xiMin);
         const float w = xi / (1.0f + xi);
         const float v = std::max (w * gamma, 1.0e-4f);
         float g = std::min (w * lsa.factor (v), 1.0f);
         // Presence probability with prior absence 0.35; absent bins go to the working floor.
-        const float absent = 0.54f * (1.0f + xi) * fastExp2 (-1.442695f * std::min (v, 60.0f));
+        const float absent = absence * (1.0f + xi) * fastExp2 (-1.442695f * std::min (v, 60.0f));
         const float present = 1.0f / (1.0f + absent);
         g = fastExp2 (present * fastLog2 (std::max (g, 1.0e-4f)) + (1.0f - present) * fastLog2 (gWork));
         work[i] = g;
@@ -320,9 +320,9 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
     if (artifact > 0.0f)
     {
         const float zeta = (float) std::clamp (sumClean / sumPower, 0.0, 1.0);
-        const float need = std::clamp ((0.45f - zeta) / 0.45f, 0.0f, 1.0f) * artifact;
+        const float need = std::clamp (((float) ZR_TUNED (dnZeta, 0.45) - zeta) / 0.45f, 0.0f, 1.0f) * artifact;
         const int base = 1 + (int) std::lround (artifact * 1.0f);
-        const int half = base + (int) std::lround (need * 0.35e3 / layout.binHz());
+        const int half = base + (int) std::lround (need * ZR_TUNED (dnSmear, 350.0) / layout.binHz());
         prefix[0] = 0.0f;
         for (int k = 0; k < bins; ++k)
             prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + work[(std::size_t) k];
@@ -333,7 +333,7 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
             const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) / (float) (hi - lo);
             // Peaks that carry signal keep their own gain.
             const float own = work[(std::size_t) k];
-            const float keep = own > 0.7f ? 1.0f : own / 0.7f;
+            const float solid = (float) ZR_TUNED (dnSolid, 0.7), keep = own > solid ? 1.0f : own / solid;
             work2[(std::size_t) k] = own * keep + mean * (1.0f - keep);
         }
         std::copy (work2.begin(), work2.begin() + bins, work.begin());
@@ -356,7 +356,7 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
             run = std::max (run * decayBelow[i], work[i] * work[i] * pw[i]);
             spread[i] = std::max (spread[i], run);
         }
-        const float offset = fastDbToPower (-18.0f + 12.0f * voiceKeep);
+        const float offset = fastDbToPower ((float) ZR_TUNED (dnMask, -18.0) + 12.0f * voiceKeep);
         const float inverse = 1.0f / over;
         for (int k = 0; k < bins; ++k)
         {
