@@ -1,0 +1,138 @@
+#include "Support/EngineHelpers.h"
+#include "Support/Signals.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+using namespace zygote::repair;
+using namespace zygote::test;
+
+namespace
+{
+    /** Adds decaying clicks every `spacing` samples; returns the positions. */
+    std::vector<int> addClicks (std::vector<float>& x, int spacing, int length, float amplitude, std::uint32_t seed)
+    {
+        std::vector<int> at;
+        const auto rnd = noise (4096, seed, 1.0f);
+        int k = 0;
+        for (int i = 6000; i + 4000 < (int) x.size(); i += spacing + (int) (rnd[(size_t) (k % 4096)] * 0.3f * (float) spacing))
+        {
+            const float sign = rnd[(size_t) ((k * 7 + 3) % 4096)] > 0 ? 1.0f : -1.0f;
+            for (int j = 0; j < length; ++j)
+                x[(size_t) (i + j)] += sign * amplitude * std::exp (-4.0f * (float) j / (float) length) * (j % 2 == 0 || length < 4 ? 1.0f : -0.6f);
+            at.push_back (i);
+            ++k;
+        }
+        return at;
+    }
+}
+
+TEST_CASE ("De-Click removes clicks from a voice and leaves the rest alone", "[declick]")
+{
+    const double fs = 48000.0;
+    const int n = 240000;
+    const auto clean = voice (n, fs);
+    for (const int length : { 1, 8, 40 })
+    {
+        INFO ("click length " << length);
+        auto damaged = clean;
+        const auto at = addClicks (damaged, 6000, length, 0.25f, 11u);
+        const auto out = render (with ({ { Param::ClickOn, 1 } }), damaged, damaged, fs);
+        double before = 0.0, after = 0.0;
+        for (const int c : at)
+            for (int i = c - 4; i < c + length + 8; ++i)
+            {
+                before += std::pow ((double) damaged[(size_t) i] - clean[(size_t) i], 2.0);
+                after += std::pow ((double) out.left[(size_t) i] - clean[(size_t) i], 2.0);
+            }
+        const double improvement = 10.0 * std::log10 (before / (after + 1e-30));
+        INFO ("improvement " << improvement << " dB on " << at.size() << " clicks");
+        CHECK (improvement > (length > 20 ? 12.0 : 20.0));
+    }
+    // A clean voice passes unchanged.
+    const auto same = render (with ({ { Param::ClickOn, 1 } }), clean, clean, fs);
+    const double fidelity = snrDb (clean, same.left, 0, n);
+    INFO ("clean voice " << fidelity << " dB");
+    CHECK (fidelity > 45.0);
+}
+
+TEST_CASE ("De-Click keeps percussive onsets", "[declick][transient]")
+{
+    const double fs = 48000.0;
+    const int n = 192000;
+    // Drum-like hits: noise burst plus a decaying low sine.
+    std::vector<float> x ((size_t) n, 0.0f);
+    const auto rnd = gaussian (n, 21u, 1.0f);
+    for (int hit = 6000; hit + 20000 < n; hit += 16000)
+        for (int i = 0; i < 16000; ++i)
+        {
+            const double t = i / fs;
+            x[(size_t) (hit + i)] += (float) (0.35 * std::exp (-t / 0.02) * 0.4 * rnd[(size_t) (hit + i)] + 0.4 * std::exp (-t / 0.12) * std::sin (2 * kPi * 70.0 * t + 1.2));
+        }
+    const auto out = render (with ({ { Param::ClickOn, 1 } }), x, x, fs);
+    const double fidelity = snrDb (x, out.left, 0, n);
+    INFO ("fidelity " << fidelity << " dB");
+    CHECK (fidelity > 35.0);
+}
+
+TEST_CASE ("De-Crackle lowers dense crackle on music-like tones", "[decrackle]")
+{
+    const double fs = 48000.0;
+    const int n = 192000;
+    std::vector<float> clean ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / fs;
+        clean[(size_t) i] = (float) (0.15 * std::sin (2 * kPi * 220 * t) + 0.08 * std::sin (2 * kPi * 331 * t) + 0.04 * std::sin (2 * kPi * 1330 * t));
+    }
+    const auto hiss = gaussian (n, 31u, 0.0005f);
+    for (int i = 0; i < n; ++i)
+        clean[(size_t) i] += hiss[(size_t) i];
+    auto damaged = clean;
+    const auto rnd = noise (n, 41u, 1.0f);
+    for (int i = 3000; i < n - 3000; ++i)
+        if (rnd[(size_t) i] > 0.992f) // about 190 ticks per second
+        {
+            const float a = 0.05f * rnd[(size_t) (n - 1 - i)];
+            damaged[(size_t) i] += a;
+            damaged[(size_t) i + 1] -= 0.5f * a;
+        }
+    const auto out = render (with ({ { Param::CrackleOn, 1 } }), damaged, damaged, fs);
+    const double before = snrDb (clean, damaged, 4000, n - 4000), after = snrDb (clean, out.left, 4000, n - 4000);
+    INFO ("SNR " << before << " -> " << after << " dB");
+    CHECK (after > before + 10.0);
+}
+
+TEST_CASE ("Thump mode takes out long low-frequency clicks and nothing else", "[declick][thump]")
+{
+    const double fs = 48000.0;
+    const int n = 192000;
+    const auto clean = voice (n, fs);
+    const auto settings = with ({ { Param::ClickOn, 1 }, { Param::ClickMode, 3 }, { Param::ClickSize, 14 } });
+    // Thumps in the pauses (250 ms into every 320 ms cycle) and on the syllables.
+    for (const double offset : { 0.25, 0.1 })
+    {
+        auto damaged = clean;
+        double before = 0.0, after = 0.0;
+        for (int cycle = 1; cycle < 11; cycle += 2)
+        {
+            const int at = (int) ((cycle * 0.32 + offset) * fs);
+            for (int i = 0; i < 480; ++i)
+                damaged[(size_t) (at + i)] += (float) (0.5 * std::sin (kPi * i / 480.0) * std::sin (2 * kPi * i / 480.0));
+        }
+        const auto out = render (settings, damaged, damaged, fs);
+        for (int cycle = 1; cycle < 11; cycle += 2)
+        {
+            const int at = (int) ((cycle * 0.32 + offset) * fs);
+            for (int i = at - 100; i < at + 700; ++i)
+            {
+                before += std::pow ((double) damaged[(size_t) i] - clean[(size_t) i], 2.0);
+                after += std::pow ((double) out.left[(size_t) i] - clean[(size_t) i], 2.0);
+            }
+        }
+        const double improvement = 10.0 * std::log10 (before / after);
+        INFO ("offset " << offset << " improvement " << improvement << " dB");
+        CHECK (improvement > (offset > 0.2 ? 15.0 : 4.0));
+    }
+    const auto same = render (settings, clean, clean, fs);
+    CHECK (snrDb (clean, same.left, 0, n) > 50.0);
+}

@@ -1,0 +1,529 @@
+#include "DSP/Modules/DeNoise.h"
+
+#include "DSP/Core/FastMath.h"
+#include "DSP/Core/Tune.h"
+#include "DSP/Spectral/LsaGain.h"
+
+namespace zygote::repair
+{
+namespace
+{
+    constexpr int kSubWindows = 8;
+    enum Mode
+    {
+        Spectral = 0,
+        Voice,
+        Broadband,
+        Adaptive,
+        Neural,
+        Hybrid
+    };
+}
+
+void DeNoise::prepare (double sampleRate, int maxBinsIn)
+{
+    fs = sampleRate;
+    maxBins = maxBinsIn;
+    const auto n = (std::size_t) maxBins;
+    for (auto& c : state)
+    {
+        for (auto* v : { &c.lambda, &c.blockSum, &c.smoothPower, &c.currentMin, &c.floorMin, &c.cleanPrev, &c.gain, &c.learnSum, &c.learned, &c.tonal })
+            v->assign (n, 0.0f);
+        c.subMin.assign ((std::size_t) kSubWindows, std::vector<float> (n, 1.0e30f));
+        for (auto& b : c.block)
+            b.assign (n, 0.0f);
+    }
+    for (auto* v : { &power, &noise, &work, &work2, &rangeWeight, &spread, &decayAbove, &decayBelow })
+        v->assign (n, 0.0f);
+    prefix.assign (n + 1, 0.0f);
+    (void) LsaTable::instance();
+    bins = maxBins;
+    learnedValid = false;
+    learnFrames = 0;
+}
+
+void DeNoise::configure (const ParamSet& p, const SpectralLayout& l) noexcept
+{
+    const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
+    if (changed && learnedValid && bins != l.bins)
+    {
+        // Resample the learned profile to the new resolution (power per bin of a normalised transform).
+        for (auto& c : state)
+        {
+            std::copy (c.learned.begin(), c.learned.begin() + bins, work.begin());
+            for (int k = 0; k < l.bins; ++k)
+            {
+                const double pos = (double) k * (bins - 1) / (l.bins - 1);
+                const int i = std::min ((int) pos, bins - 2);
+                const float f = (float) (pos - i);
+                c.learned[(std::size_t) k] = work[(std::size_t) i] + f * (work[(std::size_t) i + 1] - work[(std::size_t) i]);
+            }
+        }
+    }
+    layout = l;
+    bins = l.bins;
+    normalise = 1.0 / l.size;
+    blockFrames = std::max (1, (int) std::lround (0.0172 / l.hopSeconds()));
+    // Spreading of the masking model: 12 dB per critical band upwards, 27 dB downwards.
+    for (int k = 0; k < bins; ++k)
+    {
+        const double hz = k * l.binHz();
+        const double width = 25.0 + 75.0 * std::pow (1.0 + 1.4e-6 * hz * hz, 0.69);
+        decayAbove[(std::size_t) k] = (float) dbToPower (-12.0 * l.binHz() / width);
+        decayBelow[(std::size_t) k] = (float) dbToPower (-27.0 * l.binHz() / width);
+    }
+    if (changed)
+        reset();
+    // Time searched for the minimum: 3.4 s (slow) .. 0.9 s (fast), 1.76 s in the middle.
+    subLength = std::max (2, (int) std::lround (0.425 * std::pow (0.27, p.unit (Param::NoiseAdaptive)) / (blockFrames * l.hopSeconds())));
+}
+
+void DeNoise::reset() noexcept
+{
+    for (auto& c : state)
+    {
+        std::fill (c.lambda.begin(), c.lambda.end(), 0.0f);
+        std::fill (c.blockSum.begin(), c.blockSum.end(), 0.0f);
+        for (auto& b : c.block)
+            std::fill (b.begin(), b.end(), 0.0f);
+        std::fill (c.smoothPower.begin(), c.smoothPower.end(), 0.0f);
+        std::fill (c.currentMin.begin(), c.currentMin.end(), 1.0e30f);
+        std::fill (c.floorMin.begin(), c.floorMin.end(), 0.0f);
+        std::fill (c.cleanPrev.begin(), c.cleanPrev.end(), 0.0f);
+        std::fill (c.gain.begin(), c.gain.end(), 1.0f);
+        std::fill (c.tonal.begin(), c.tonal.end(), 0.0f);
+        for (auto& s : c.subMin)
+            std::fill (s.begin(), s.end(), 1.0e30f);
+        c.level = 1.0f;
+        c.previousFrame = 0.0f;
+    }
+    subIndex = subCount = tracked = blockFill = blockCount = 0;
+    speaking = 0.0f;
+    settle = layout.size / std::max (1, layout.hop);
+    resting = true;
+}
+
+/** Noise power estimate for one detection channel; `pw` is normalised power per bin.
+
+    Two estimators check each other. The lower one is the smallest average over about 70 ms found in the last seconds:
+    the average has a finite memory, so it is free of the voice as soon as a pause holds one such stretch. (A recursive
+    average still carries the voice through a pause of 100 ms: +13 dB of error on dense speech.) The upper one is the
+    presence-weighted recursion of Gerkmann & Hendriks (2012), which follows changes within tens of milliseconds; it may
+    leave the lower one only by a factor that depends on whether somebody is speaking. */
+void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speech) noexcept
+{
+    const int mode = p.choice (Param::NoiseMode);
+    const int content = p.choice (Param::Content);
+    double speed = p.unit (Param::NoiseAdaptive);
+    if (mode == Adaptive)
+        speed = 0.5 + 0.5 * speed;
+    const float an = layout.coefficient (0.45 * std::pow (0.07, speed)); // 450 ms .. 32 ms
+    constexpr float xiH1 = 31.6228f;                                      // 15 dB, Gerkmann & Hendriks 2012
+    constexpr float ratio = xiH1 / (1.0f + xiH1);
+    const float logOnePlus = std::log2 (1.0f + xiH1);
+    const bool first = tracked == 0;
+
+    // Average over four blocks of about 17 ms and its minimum.
+    const bool smear = layout.quality == Quality::Studio;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float x = smear && k > 0 && k + 1 < bins ? 0.25f * (pw[i - 1] + pw[i + 1]) + 0.5f * pw[i] : pw[i];
+        c.blockSum[i] += x + 1.0e-16f;
+    }
+    if (blockFill + 1 >= blockFrames)
+    {
+        auto& block = c.block[(std::size_t) (blockCount & 3)];
+        const float scale = 1.0f / (float) blockFrames;
+        for (int k = 0; k < bins; ++k)
+        {
+            block[(std::size_t) k] = c.blockSum[(std::size_t) k] * scale;
+            c.blockSum[(std::size_t) k] = 0.0f;
+        }
+        if (blockCount >= 3)
+        {
+            // Mean over minimum of stationary noise, by the time searched (0.055, 0.11 .. 3.5 s) and the layout. Measured.
+            static constexpr float kBias[3][7] = { { 1.20f, 1.47f, 1.82f, 2.16f, 2.54f, 2.92f, 3.32f },
+                                                   { 1.22f, 1.59f, 1.97f, 2.40f, 2.87f, 3.38f, 3.94f },
+                                                   { 1.19f, 1.54f, 1.89f, 2.30f, 2.74f, 3.23f, 3.77f } };
+            const double blockSeconds = blockFrames * layout.hopSeconds();
+            const double searched = std::min ((blockCount - 2) * blockSeconds, (kSubWindows * subLength + subCount) * blockSeconds);
+            const float pos = std::clamp ((float) std::log2 (std::max (searched, 0.055) / 0.055), 0.0f, 5.999f);
+            const auto& row = kBias[(std::size_t) layout.quality];
+            const float bias = row[(int) pos] + (pos - (float) (int) pos) * (row[(int) pos + 1] - row[(int) pos]);
+            for (int k = 0; k < bins; ++k)
+            {
+                const auto i = (std::size_t) k;
+                const float mean = 0.25f * (c.block[0][i] + c.block[1][i] + c.block[2][i] + c.block[3][i]);
+                c.currentMin[i] = std::min (c.currentMin[i], mean);
+                c.smoothPower[i] = mean;
+                c.floorMin[i] = c.currentMin[i];
+            }
+            for (const auto& s : c.subMin)
+                for (int k = 0; k < bins; ++k)
+                    c.floorMin[(std::size_t) k] = std::min (c.floorMin[(std::size_t) k], s[(std::size_t) k]);
+            for (int k = 0; k < bins; ++k)
+                c.floorMin[(std::size_t) k] *= bias;
+        }
+    }
+
+    if (first)
+    {
+        for (int k = 0; k < bins; ++k)
+            c.lambda[(std::size_t) k] = 0.5f * pw[(std::size_t) k] + 1.0e-16f;
+        return;
+    }
+    const float a = an * (tracked * layout.hopSeconds() < 0.35 ? 0.6f : 1.0f); // quicker convergence at the start
+    const float talk = (float) (2.5 + 5.0 * speed), quiet = content == 1 ? talk : (float) (5.0 + 25.0 * speed);
+    const float room = quiet + (talk - quiet) * speech;                         // how far above the lower estimate
+    const bool bounded = blockCount >= 4;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float x = pw[i] + 1.0e-16f;
+        const float l = c.lambda[i];
+        const float g = std::min (x / l, 200.0f);
+        const float pr = 1.0f / (1.0f + fastExp2 (logOnePlus - 1.442695f * g * ratio));
+        float next = a * l + (1.0f - a) * (pr * l + (1.0f - pr) * x);
+        if (bounded)
+            next = std::max (std::min (next, c.floorMin[i] * room), c.floorMin[i] * 0.9f);
+        c.lambda[i] = std::max (next, 1.0e-16f);
+    }
+
+    // Broadband prior: noise is smooth over frequency, so narrow peaks of the estimate are programme
+    // (sustained notes) unless the mode is meant to catch tonal noise.
+    float limit = 0.0f; // allowed excess over the smoothed spectrum
+    if (mode == Broadband)
+        limit = 1.6f;
+    else if (mode == Voice || mode == Neural || mode == Hybrid)
+        limit = content == 1 ? 2.5f : 6.0f;
+    else if (content == 1)
+        limit = 4.0f;
+    const float music = (float) p.unit (Param::NoiseMusic);
+    if (music > 0.0f)
+        limit = limit > 0.0f ? limit * (1.0f - 0.5f * music) + 0.8f * music : 12.0f - 10.0f * music;
+    if (limit > 0.0f)
+    {
+        // Mean of the logarithm over +-1/6 octave (at least +-4 bins) through a prefix sum.
+        prefix[0] = 0.0f;
+        for (int k = 0; k < bins; ++k)
+            prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + fastLog2 (c.lambda[(std::size_t) k]) * 0.0625f;
+        for (int k = 0; k < bins; ++k)
+        {
+            const int half = 4 + k / 8;
+            const int lo = std::max (0, k - half), hi = std::min (bins, k + half + 1);
+            const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) * 16.0f / (float) (hi - lo);
+            const float top = fastExp2 (mean) * limit;
+            auto& l = c.lambda[(std::size_t) k];
+            if (l > top)
+                l = top + 0.1f * (l - top);
+        }
+    }
+}
+
+void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& frame, const float* neural) noexcept
+{
+    const ParamSet& p = *frame.context->params;
+    const int mode = p.choice (Param::NoiseMode);
+    const int profile = p.choice (Param::NoiseProfile);
+    const auto& voice = frame.context->voice->at (frame.time);
+    const float sensitivity = (float) p.unit (Param::NoiseSensitivity);
+    const float threshold = fastDbToPower ((float) p.get (Param::NoiseThreshold));
+    const float artifact = (float) p.unit (Param::NoiseArtifact);
+    const float smoothing = (float) p.unit (Param::NoiseSmoothing);
+    const float voiceKeep = (float) p.unit (Param::NoiseVoice);
+    const float transientKeep = (float) p.unit (Param::NoiseTransient);
+    const float reduction = (float) p.get (Param::NoiseReduction);
+
+    // 1. Noise power in use: automatic, learned, or the learned shape at the tracked level.
+    const bool useLearned = learnedValid && profile > 0;
+    if (! useLearned)
+        std::copy (c.lambda.begin(), c.lambda.begin() + bins, noise.begin());
+    else if (profile == 1)
+        std::copy (c.learned.begin(), c.learned.begin() + bins, noise.begin());
+    else
+    {
+        double top = 0.0, bottom = 1.0e-20;
+        for (int k = 2; k < bins; ++k)
+        {
+            const float r = std::min (c.lambda[(std::size_t) k] / (c.learned[(std::size_t) k] + 1.0e-18f), 16.0f);
+            top += std::sqrt (r);
+            bottom += 1.0;
+        }
+        const double ratio = std::clamp (top / bottom, 0.25, 4.0);
+        const float a = layout.coefficient (0.5);
+        c.level = a * c.level + (1.0f - a) * (float) (ratio * ratio);
+        for (int k = 0; k < bins; ++k)
+            noise[(std::size_t) k] = c.learned[(std::size_t) k] * c.level;
+    }
+    // The estimate is the mean noise power; the sensitivity moves the decision above it.
+    const float over = threshold * (0.55f + 1.5f * sensitivity * sensitivity + 0.55f * sensitivity);
+    for (int k = 0; k < bins; ++k)
+        noise[(std::size_t) k] = noise[(std::size_t) k] * over + 1.0e-16f;
+
+    // 2. Prior and posterior SNR, log-spectral amplitude gain with presence weighting.
+    const auto& lsa = LsaTable::instance();
+    const float add = std::pow (0.90f + 0.088f * smoothing, (float) (layout.hopSeconds() / 0.008));
+    const float xiMin = fastDbToPower (-18.0f - 0.25f * reduction);
+    const float gMin = fastDbToGain (-reduction);
+    const float gWork = fastDbToGain (-std::max (reduction, 12.0f) - 6.0f);
+    double sumClean = 0.0, sumPower = 1.0e-20, rising = 0.0, risingTotal = 1.0e-20;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float l = noise[i];
+        const float gamma = std::min (pw[i] / l, 1.0e5f);
+        const float instant = gamma > 1.0f ? gamma - 1.0f : 0.0f;
+        const float previous = c.cleanPrev[i] / l;
+        float xi = add * previous + (1.0f - add) * instant;
+        // Second step (two-step noise reduction, Plapous et al. 2006): removes the one-frame lag of the prior.
+        const float g1 = xi / (1.0f + xi);
+        xi = std::max (0.35f * xi + 0.65f * g1 * g1 * gamma, xiMin);
+        const float w = xi / (1.0f + xi);
+        const float v = std::max (w * gamma, 1.0e-4f);
+        float g = std::min (w * lsa.factor (v), 1.0f);
+        // Presence probability with prior absence 0.35; absent bins go to the working floor.
+        const float absent = 0.54f * (1.0f + xi) * fastExp2 (-1.442695f * std::min (v, 60.0f));
+        const float present = 1.0f / (1.0f + absent);
+        g = fastExp2 (present * fastLog2 (std::max (g, 1.0e-4f)) + (1.0f - present) * fastLog2 (gWork));
+        work[i] = g;
+        sumClean += (double) g * g * pw[i];
+        sumPower += pw[i];
+        const float before = c.gain[i] * c.gain[i] * c.smoothPower[i];
+        if (gamma > 6.0f && pw[i] > 5.0f * before)
+            rising += pw[i];
+        risingTotal += pw[i];
+    }
+
+    // 3. Neural presence: replaces or refines the statistical gain.
+    if (neural != nullptr && (mode == Neural || mode == Hybrid))
+    {
+        const float strength = 0.6f + 0.8f * sensitivity;
+        for (int k = 0; k < bins; ++k)
+        {
+            const auto i = (std::size_t) k;
+            const float gn = fastPow (std::clamp (neural[i], 1.0e-3f, 1.0f), strength);
+            // Hybrid: the network decides where speech is, the statistics carve between the harmonics.
+            work[i] = mode == Neural ? gn : std::sqrt (gn * std::min (gn, std::max (work[i], 0.35f * gn)));
+        }
+    }
+
+    // 4. Musical-noise control: the gain is averaged over frequency where the frame holds little signal
+    //    (Esch & Vary 2009), the averaging length grows as the signal-to-noise ratio falls.
+    if (artifact > 0.0f)
+    {
+        const float zeta = (float) std::clamp (sumClean / sumPower, 0.0, 1.0);
+        const float need = std::clamp ((0.45f - zeta) / 0.45f, 0.0f, 1.0f) * artifact;
+        const int base = 1 + (int) std::lround (artifact * 1.0f);
+        const int half = base + (int) std::lround (need * 0.35e3 / layout.binHz());
+        prefix[0] = 0.0f;
+        for (int k = 0; k < bins; ++k)
+            prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + work[(std::size_t) k];
+        for (int k = 0; k < bins; ++k)
+        {
+            const int h = std::min (half, 1 + k / 3);
+            const int lo = std::max (0, k - h), hi = std::min (bins, k + h + 1);
+            const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) / (float) (hi - lo);
+            // Peaks that carry signal keep their own gain.
+            const float own = work[(std::size_t) k];
+            const float keep = own > 0.7f ? 1.0f : own / 0.7f;
+            work2[(std::size_t) k] = own * keep + mean * (1.0f - keep);
+        }
+        std::copy (work2.begin(), work2.begin() + bins, work.begin());
+    }
+
+    // 5. Simultaneous masking: noise hidden by the kept signal need not be removed.
+    if (voiceKeep > 0.0f)
+    {
+        float run = 0.0f;
+        for (int k = 0; k < bins; ++k)
+        {
+            const auto i = (std::size_t) k;
+            run = std::max (run * decayAbove[i], work[i] * work[i] * pw[i]);
+            spread[i] = run;
+        }
+        run = 0.0f;
+        for (int k = bins - 1; k >= 0; --k)
+        {
+            const auto i = (std::size_t) k;
+            run = std::max (run * decayBelow[i], work[i] * work[i] * pw[i]);
+            spread[i] = std::max (spread[i], run);
+        }
+        const float offset = fastDbToPower (-18.0f + 12.0f * voiceKeep);
+        const float inverse = 1.0f / over;
+        for (int k = 0; k < bins; ++k)
+        {
+            const auto i = (std::size_t) k;
+            const float allowed = std::sqrt (spread[i] * offset / (noise[i] * inverse + 1.0e-18f));
+            work[i] = std::max (work[i], std::min (allowed, 1.0f) * voiceKeep);
+        }
+    }
+
+    // 6. Transients: a broadband rise opens the gain for this frame.
+    const float transient = (float) smoothstep (rising / risingTotal, 0.25, 0.75) * transientKeep * std::clamp (voice.onset / 9.0f, 0.0f, 1.0f);
+
+    // 7. Floor, range, ballistics.
+    const float attack = layout.coefficient (p.get (Param::NoiseAttack) * 0.001);
+    const float release = layout.coefficient (p.get (Param::NoiseRelease) * 0.001);
+    double removed = 0.0, before = 1.0e-20;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        float g = std::max (work[i], gMin);
+        if (transient > 0.0f && pw[i] > 3.0f * noise[i])
+            g += (1.0f - g) * transient;
+        g = 1.0f + (g - 1.0f) * rangeWeight[i];
+        const float a = g > c.gain[i] ? attack : release;
+        c.gain[i] = g + a * (c.gain[i] - g);
+        const float used = c.gain[i];
+        c.cleanPrev[i] = used * used * pw[i];
+        removed += (double) (1.0f - used * used) * pw[i];
+        before += pw[i];
+    }
+    meter.reductionDb.store ((float) std::clamp (-powerToDb (1.0 - removed / before), 0.0, 60.0), std::memory_order_relaxed);
+}
+
+void DeNoise::processFrame (SpectralFrame& frame) noexcept
+{
+    const ParamSet& p = *frame.context->params;
+    const int detections = frame.channels == 2 && ! frame.context->linked ? 2 : 1;
+
+    // Range weights (half an octave of transition).
+    {
+        const float low = (float) p.get (Param::NoiseLow), high = (float) p.get (Param::NoiseHigh);
+        for (int k = 0; k < bins; ++k)
+        {
+            const float hz = std::max (1.0f, (float) (k * layout.binHz()));
+            const float a = low <= 21.0f ? 1.0f : std::clamp ((fastLog2 (hz / low) + 0.25f) * 2.0f, 0.0f, 1.0f);
+            const float b = high >= 23900.0f ? 1.0f : std::clamp ((fastLog2 (high / hz) + 0.25f) * 2.0f, 0.0f, 1.0f);
+            rangeWeight[(std::size_t) k] = a * b;
+        }
+    }
+
+    // Learning: the mean power while the control is held.
+    const bool learn = p.on (Param::NoiseLearn);
+    if (learn && ! learning)
+    {
+        learnFrames = 0;
+        for (auto& c : state)
+            std::fill (c.learnSum.begin(), c.learnSum.end(), 0.0f);
+    }
+    learning = learn;
+
+    // Voiced speech within the last 0.35 s: the noise estimate may then rise only a little.
+    {
+        const auto& v = frame.context->voice->at (frame.time);
+        const float now = (float) smoothstep (v.voicing * v.active, 0.25, 0.6);
+        speaking = std::max (now, speaking * layout.coefficient (0.35));
+    }
+
+    for (int d = 0; d < detections; ++d)
+    {
+        auto& c = state[(std::size_t) d];
+        const float norm = (float) (normalise * normalise * (detections == 1 ? 1.0 / frame.channels : 1.0));
+        for (int k = 0; k < bins; ++k)
+            power[(std::size_t) k] = 0.0f;
+        for (int ch = (detections == 2 ? d : 0); ch < (detections == 2 ? d + 1 : frame.channels); ++ch)
+        {
+            const float* re = frame.re[(std::size_t) ch];
+            const float* im = frame.im[(std::size_t) ch];
+            for (int k = 0; k < bins; ++k)
+                power[(std::size_t) k] += (re[k] * re[k] + im[k] * im[k]) * norm;
+        }
+        // Digital silence says nothing about the noise, and the frames right after it are only partly filled: the
+        // estimate rests until a whole window holds signal.
+        if (d == 0)
+        {
+            double total = 0.0;
+            for (int k = 1; k < bins; ++k)
+                total += power[(std::size_t) k];
+            if (total < 1.0e-11)
+                settle = layout.size / layout.hop;
+            resting = settle > 0;
+            settle = std::max (0, settle - 1);
+        }
+        if (! resting)
+            track (c, power.data(), p, speaking);
+        if (learning)
+        {
+            if (d == 0)
+                ++learnFrames;
+            for (int k = 0; k < bins; ++k)
+                c.learnSum[(std::size_t) k] += power[(std::size_t) k];
+            const float scale = 1.0f / (float) std::max (1, learnFrames);
+            for (int k = 0; k < bins; ++k)
+                c.learned[(std::size_t) k] = c.learnSum[(std::size_t) k] * scale;
+            if (d == 0 && detections == 1)
+                state[1].learned = c.learned;
+            learnedValid = learnFrames * layout.hopSeconds() > 0.1;
+        }
+        computeGain (c, power.data(), frame, frame.neuralGain[(std::size_t) d]);
+        for (int ch = (detections == 2 ? d : 0); ch < (detections == 2 ? d + 1 : frame.channels); ++ch)
+        {
+            float* re = frame.re[(std::size_t) ch];
+            float* im = frame.im[(std::size_t) ch];
+            for (int k = 0; k < bins; ++k)
+            {
+                re[k] *= c.gain[(std::size_t) k];
+                im[k] *= c.gain[(std::size_t) k];
+            }
+        }
+    }
+
+    if (! resting)
+    {
+        ++tracked;
+        if (++blockFill >= blockFrames)
+        {
+            blockFill = 0;
+            ++blockCount;
+            if (blockCount >= 4 && ++subCount >= subLength)
+            {
+                subCount = 0;
+                for (int d = 0; d < detections; ++d)
+                {
+                    auto& c = state[(std::size_t) d];
+                    std::copy (c.currentMin.begin(), c.currentMin.begin() + bins, c.subMin[(std::size_t) subIndex].begin());
+                    std::copy (c.smoothPower.begin(), c.smoothPower.begin() + bins, c.currentMin.begin());
+                }
+                subIndex = (subIndex + 1) % kSubWindows;
+            }
+        }
+    }
+    double noiseTotal = 1.0e-16;
+    for (int k = 1; k < bins; ++k)
+        noiseTotal += state[0].lambda[(std::size_t) k];
+    meter.value.store ((float) (powerToDb (noiseTotal * 2.0)), std::memory_order_relaxed);
+    meter.activity.store (1.0f, std::memory_order_relaxed);
+}
+
+void DeNoise::exportProfile (Profile& out) const noexcept
+{
+    out.valid = learnedValid;
+    for (int c = 0; c < kMaxChannels; ++c)
+        for (int i = 0; i < kProfilePoints; ++i)
+        {
+            const double hz = 24000.0 * i / (kProfilePoints - 1);
+            const double pos = std::min (hz / layout.binHz(), (double) (bins - 1));
+            const int k = std::min ((int) pos, bins - 2);
+            const float f = (float) (pos - k);
+            const auto& l = state[(std::size_t) c].learned;
+            out.power[(std::size_t) c][(std::size_t) i] = (l[(std::size_t) k] + f * (l[(std::size_t) k + 1] - l[(std::size_t) k])) * (float) (layout.size / 2048.0);
+        }
+}
+
+void DeNoise::importProfile (const Profile& in) noexcept
+{
+    learnedValid = in.valid;
+    for (int c = 0; c < kMaxChannels; ++c)
+        for (int k = 0; k < bins; ++k)
+        {
+            const double pos = std::min (k * layout.binHz() / 24000.0 * (kProfilePoints - 1), (double) (kProfilePoints - 1));
+            const int i = std::min ((int) pos, kProfilePoints - 2);
+            const float f = (float) (pos - i);
+            const auto& s = in.power[(std::size_t) c];
+            state[(std::size_t) c].learned[(std::size_t) k] = (s[(std::size_t) i] + f * (s[(std::size_t) i + 1] - s[(std::size_t) i])) * (float) (2048.0 / layout.size);
+        }
+}
+
+} // namespace zygote::repair

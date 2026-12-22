@@ -1,0 +1,316 @@
+#include "DSP/Analysis/VoiceAnalyzer.h"
+
+#include "DSP/Core/FastMath.h"
+
+namespace zygote::repair
+{
+namespace
+{
+    constexpr float kEdges[VoiceFrame::kBands + 1] = { 20, 80, 160, 300, 500, 800, 1200, 1800, 2600, 3600, 5000, 7000, 10000, 14000, 20000 };
+    constexpr double kFloorBias = 1.7; // minimum of the smoothed periodogram against its mean
+}
+
+float VoiceAnalyzer::bandEdge (int i) noexcept { return kEdges[std::clamp (i, 0, kBands)]; }
+
+void VoiceAnalyzer::prepare (double sampleRate)
+{
+    fs = sampleRate;
+    size = 1024;
+    while (size * 48000.0 < 1024.0 * fs * 0.75)
+        size *= 2;
+    hop = size / 4;
+    centreOffset = size / 2;
+    fft.prepare (size);
+    const int pitchSize = size * 2;
+    pitchFft.prepare (pitchSize * 2);
+    mono.prepare (pitchSize, hop);
+    leftWindow.prepare (size, hop);
+    rightWindow.prepare (size, hop);
+    window.resize ((std::size_t) size);
+    for (int i = 0; i < size; ++i)
+        window[(std::size_t) i] = (float) (0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / size));
+    pitchWindow.resize ((std::size_t) pitchSize);
+    for (int i = 0; i < pitchSize; ++i)
+        pitchWindow[(std::size_t) i] = (float) (0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / pitchSize));
+    scratch.assign ((std::size_t) (pitchSize * 2), 0.0f);
+    re.assign ((std::size_t) (pitchSize + 1), 0.0f);
+    im.assign ((std::size_t) (pitchSize + 1), 0.0f);
+    re2.assign ((std::size_t) (size / 2 + 1), 0.0f);
+    im2.assign ((std::size_t) (size / 2 + 1), 0.0f);
+    power.assign ((std::size_t) (size / 2 + 1), 0.0f);
+    acf.assign ((std::size_t) (pitchSize * 2), 0.0f);
+    pre.assign ((std::size_t) hop, 0.0f);
+    for (int b = 0; b <= kBands; ++b)
+        bandBins[(std::size_t) b] = std::clamp ((int) std::lround (kEdges[b] * size / fs), 1, size / 2);
+    // Autocorrelation of the analysis window, to normalise the measured one.
+    std::fill (scratch.begin(), scratch.end(), 0.0f);
+    std::copy (pitchWindow.begin(), pitchWindow.end(), scratch.begin());
+    pitchFft.forward (scratch.data(), re.data(), im.data());
+    for (int k = 0; k <= pitchSize; ++k)
+    {
+        re[(std::size_t) k] = re[(std::size_t) k] * re[(std::size_t) k] + im[(std::size_t) k] * im[(std::size_t) k];
+        im[(std::size_t) k] = 0.0f;
+    }
+    pitchFft.inverse (re.data(), im.data(), acf.data());
+    acfWindow.assign (acf.begin(), acf.begin() + pitchSize);
+    ring.assign ((std::size_t) kHistory, VoiceFrame {});
+    subLength = std::max (4, (int) std::lround (0.2 * fs / hop));
+    reset();
+}
+
+void VoiceAnalyzer::reset() noexcept
+{
+    mono.reset();
+    leftWindow.reset();
+    rightWindow.reset();
+    std::fill (ring.begin(), ring.end(), VoiceFrame {});
+    fill = 0;
+    frames = 0;
+    smooth.fill (0.0);
+    currentMin.fill (1.0e30);
+    floorPower.fill (1.0e-12);
+    for (auto& s : subMin)
+        s.fill (1.0e30);
+    subIndex = subCount = warm = 0;
+    speechLevel = -30.0;
+    speechHold = 0.0;
+    cohXX = cohYY = cohXY = 0.0;
+    stereo = false;
+}
+
+void VoiceAnalyzer::process (const float* left, const float* right, int n) noexcept
+{
+    int done = 0;
+    while (done < n)
+    {
+        const int m = std::min (n - done, hop - fill);
+        if (right != nullptr)
+        {
+            for (int i = 0; i < m; ++i)
+                pre[(std::size_t) i] = 0.5f * (left[done + i] + right[done + i]);
+            mono.push (pre.data(), m);
+            leftWindow.push (left + done, m);
+            rightWindow.push (right + done, m);
+        }
+        else
+            mono.push (left + done, m);
+        stereo = right != nullptr;
+        fill += m;
+        done += m;
+        if (fill == hop)
+        {
+            fill = 0;
+            analyse();
+        }
+    }
+}
+
+void VoiceAnalyzer::analyse() noexcept
+{
+    const VoiceFrame previous = newest();
+    VoiceFrame f;
+    const float* x = mono.last (size);
+    for (int i = 0; i < size; ++i)
+        scratch[(std::size_t) i] = x[i] * window[(std::size_t) i];
+    fft.forward (scratch.data(), re.data(), im.data());
+    const int bins = size / 2 + 1;
+    const float norm = 8.0f / (3.0f * (float) size * (float) size); // mean square of the frame when summed over bins >= 1
+    for (int k = 0; k < bins; ++k)
+        power[(std::size_t) k] = (re[(std::size_t) k] * re[(std::size_t) k] + im[(std::size_t) k] * im[(std::size_t) k]) * norm * 2.0f;
+
+    // Band powers and floors.
+    ++warm;
+    const double alpha = std::exp (-(double) hop / (0.04 * fs));
+    double total = 0.0, floorTotal = 0.0;
+    std::array<double, kBands> clean {};
+    for (int b = 0; b < kBands; ++b)
+    {
+        double s = 0.0;
+        const int hi = std::max (bandBins[(std::size_t) b] + 1, bandBins[(std::size_t) (b + 1)]);
+        for (int k = bandBins[(std::size_t) b]; k < std::min (hi, bins); ++k)
+            s += power[(std::size_t) k];
+        s += 1.0e-13;
+        auto& sm = smooth[(std::size_t) b];
+        sm = warm == 1 ? s : alpha * sm + (1.0 - alpha) * s;
+        currentMin[(std::size_t) b] = std::min (currentMin[(std::size_t) b], sm);
+        double lowest = currentMin[(std::size_t) b];
+        for (const double m : subMin[(std::size_t) b])
+            lowest = std::min (lowest, m);
+        floorPower[(std::size_t) b] = std::min (lowest * kFloorBias, sm * 1.5);
+        f.bandDb[(std::size_t) b] = fastPowerToDb ((float) s);
+        f.bandFloorDb[(std::size_t) b] = fastPowerToDb ((float) floorPower[(std::size_t) b]);
+        total += s;
+        floorTotal += floorPower[(std::size_t) b];
+        clean[(std::size_t) b] = std::max (0.0, s - 1.6 * floorPower[(std::size_t) b]);
+    }
+    if (++subCount >= subLength)
+    {
+        subCount = 0;
+        for (int b = 0; b < kBands; ++b)
+        {
+            subMin[(std::size_t) b][(std::size_t) subIndex] = currentMin[(std::size_t) b];
+            currentMin[(std::size_t) b] = smooth[(std::size_t) b];
+        }
+        subIndex = (subIndex + 1) % kSubWindows;
+    }
+
+    f.levelDb = fastPowerToDb ((float) total);
+    f.noiseDb = fastPowerToDb ((float) floorTotal);
+    f.snrDb = f.levelDb - f.noiseDb;
+    f.active = (float) smoothstep (f.snrDb, 3.0, 10.0) * (float) smoothstep (f.levelDb, -85.0, -75.0);
+
+    // Low band against the voice band.
+    const double low = clean[0] + clean[1];
+    const double mid = clean[3] + clean[4] + clean[5] + clean[6] + clean[7] + 0.5 * clean[2];
+    const double high = clean[9] + clean[10] + clean[11] + clean[12];
+    f.lowRatioDb = (float) (powerToDb (low + 1.0e-12) - powerToDb (mid + 1.0e-12));
+
+    // Spectral centroid and flatness of what exceeds the floor (300 Hz and up).
+    double weighted = 0.0, sum = 1.0e-14;
+    for (int b = 3; b < kBands; ++b)
+    {
+        const double centre = std::sqrt ((double) kEdges[b] * kEdges[b + 1]);
+        weighted += centre * clean[(std::size_t) b];
+        sum += clean[(std::size_t) b];
+    }
+    f.centroid = (float) (weighted > 0.0 ? weighted / sum : previous.centroid);
+    {
+        double logSum = 0.0, linear = 0.0;
+        int count = 0;
+        for (int k = bandBins[4]; k < bandBins[11]; k += 2)
+        {
+            const float p = power[(std::size_t) k] + power[(std::size_t) k + 1] + 1.0e-13f;
+            logSum += fastLog2 (p);
+            linear += p;
+            ++count;
+        }
+        f.flatness = (float) std::clamp (std::exp2 (logSum / count) / (linear / count) * 1.35, 0.0, 1.0);
+    }
+
+    estimatePitch (f, total);
+
+    // Onset of the voice range against the frames 16 .. 32 ms earlier.
+    {
+        const auto voiceRange = [] (const VoiceFrame& v) {
+            double s = 0.0;
+            for (int b = 3; b <= 9; ++b)
+                s += fastDbToPower (v.bandDb[(std::size_t) b]);
+            return s;
+        };
+        double before = 1.0e-12;
+        for (int j = 3; j <= 5; ++j)
+            before = std::max (before, voiceRange (ring[(std::size_t) ((frames - j) & (kHistory - 1))]));
+        f.onset = (float) std::clamp (powerToDb (voiceRange (f)) - powerToDb (before), -60.0, 60.0);
+    }
+
+    // Slow level of the voiced speech.
+    const double voicedActive = f.voicing * f.active;
+    if (voicedActive > 0.45)
+    {
+        const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));
+        speechLevel += rate * voicedActive * (f.levelDb - speechLevel);
+        speechHold = 1.0;
+    }
+    f.speechLevelDb = (float) speechLevel;
+
+    // Sibilance: unvoiced or weakly voiced, dominated by 3.6 .. 14 kHz.
+    const double hissRatio = powerToDb (high + 1.0e-12) - powerToDb (mid + 1.0e-12);
+    const double highSnr = powerToDb (high + 1.0e-13) - powerToDb (floorPower[9] + floorPower[10] + floorPower[11] + floorPower[12] + 1.0e-13);
+    f.sibilance = (float) (smoothstep (hissRatio, -2.0, 7.0) * smoothstep (highSnr, 6.0, 14.0) * (1.0 - 0.75 * smoothstep (f.voicing, 0.55, 0.85))
+                           * smoothstep (f.centroid, 2600.0, 3900.0));
+
+    // Breath evidence: noise-like, unvoiced, below the speech level but above the floor, energy spread
+    // from a few hundred Hz to several kHz without the high-frequency dominance of a sibilant.
+    const double under = speechLevel - f.levelDb;
+    const double body = powerToDb (clean[5] + clean[6] + clean[7] + clean[8] + 1.0e-13) - powerToDb (clean[2] + clean[3] + 1.0e-13);
+    f.breath = (float) (f.active * (1.0 - smoothstep (f.voicing, 0.35, 0.6)) * smoothstep (under, 6.0, 13.0) * (1.0 - smoothstep (under, 48.0, 58.0))
+                        * smoothstep (f.flatness, 0.12, 0.32) * (1.0 - 0.9 * f.sibilance) * smoothstep (body, -9.0, 0.0) * speechHold);
+
+    // Low-frequency coherence between the channels (wind is incoherent).
+    if (stereo)
+    {
+        const float* l = leftWindow.last (size);
+        const float* r = rightWindow.last (size);
+        for (int i = 0; i < size; ++i)
+            scratch[(std::size_t) i] = l[i] * window[(std::size_t) i];
+        fft.forward (scratch.data(), re.data(), im.data());
+        for (int i = 0; i < size; ++i)
+            scratch[(std::size_t) i] = r[i] * window[(std::size_t) i];
+        fft.forward (scratch.data(), re2.data(), im2.data());
+        double xx = 1.0e-14, yy = 1.0e-14, xy = 0.0;
+        for (int k = bandBins[0]; k <= bandBins[3]; ++k)
+        {
+            const auto i = (std::size_t) k;
+            xx += re[i] * re[i] + im[i] * im[i];
+            yy += re2[i] * re2[i] + im2[i] * im2[i];
+            xy += re[i] * re2[i] + im[i] * im2[i];
+        }
+        const double a = std::exp (-(double) hop / (0.08 * fs));
+        cohXX = a * cohXX + (1.0 - a) * xx;
+        cohYY = a * cohYY + (1.0 - a) * yy;
+        cohXY = a * cohXY + (1.0 - a) * xy;
+        f.coherenceLow = (float) std::clamp (std::abs (cohXY) / std::sqrt (cohXX * cohYY + 1.0e-20), 0.0, 1.0);
+    }
+
+    ring[(std::size_t) (frames & (kHistory - 1))] = f;
+    ++frames;
+}
+
+/** Fundamental and voicing from the autocorrelation of a 43 ms window whose spectrum is compressed
+    (magnitude to the power 0.67) and limited to 60 Hz .. 3.4 kHz. */
+void VoiceAnalyzer::estimatePitch (VoiceFrame& f, double broadbandPower) noexcept
+{
+    f.voicing = 0.0f;
+    f.f0 = 0.0f;
+    if (broadbandPower < 1.0e-9 || f.active < 0.02f)
+        return;
+    const int pitchSize = size * 2, fftSize = pitchSize * 2;
+    const float* x = mono.last (pitchSize);
+    for (int i = 0; i < pitchSize; ++i)
+        scratch[(std::size_t) i] = x[i] * pitchWindow[(std::size_t) i];
+    std::fill (scratch.begin() + pitchSize, scratch.begin() + fftSize, 0.0f);
+    pitchFft.forward (scratch.data(), re.data(), im.data());
+    const int lowBin = std::max (1, (int) (60.0 * fftSize / fs)), highBin = std::min (pitchSize, (int) (3400.0 * fftSize / fs));
+    for (int k = 0; k <= pitchSize; ++k)
+    {
+        const auto i = (std::size_t) k;
+        if (k < lowBin || k > highBin)
+            re[i] = 0.0f;
+        else
+            re[i] = fastPow (re[i] * re[i] + im[i] * im[i] + 1.0e-20f, 0.67f);
+        im[i] = 0.0f;
+    }
+    pitchFft.inverse (re.data(), im.data(), acf.data());
+    const double zero = acf[0];
+    if (zero <= 0.0)
+        return;
+    const int minLag = (int) (fs / 500.0), maxLag = std::min (pitchSize - 2, (int) (fs / 60.0));
+    const auto value = [&] (int lag) { return acf[(std::size_t) lag] / zero * (acfWindow[0] / std::max (acfWindow[(std::size_t) lag], 0.05f * acfWindow[0])); };
+    double best = 0.0;
+    int bestLag = 0;
+    double prev = value (minLag - 1), here = value (minLag);
+    for (int lag = minLag; lag <= maxLag; ++lag)
+    {
+        const double next = value (lag + 1);
+        if (here > prev && here >= next)
+        {
+            // Mild preference for the shorter period: avoids sub-octave errors.
+            const double score = here * (1.0 - 0.12 * lag / maxLag);
+            if (score > best)
+            {
+                best = score;
+                bestLag = lag;
+            }
+        }
+        prev = here;
+        here = next;
+    }
+    if (bestLag == 0)
+        return;
+    const double peak = value (bestLag);
+    f.voicing = (float) smoothstep (peak, 0.30, 0.72);
+    if (f.voicing > 0.05f)
+        f.f0 = (float) (fs / bestLag);
+}
+
+} // namespace zygote::repair

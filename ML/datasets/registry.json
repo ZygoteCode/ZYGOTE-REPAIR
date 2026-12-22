@@ -1,0 +1,65 @@
+{
+  "comment": "Every dataset used or considered by the ML lab. 'use': train = may enter shipped weights, eval = internal evaluation only, excluded = not used. Nothing here is redistributed; downloads are explicit (manager.py fetch NAME).",
+  "datasets": {
+    "vctk": {
+      "title": "CSTR VCTK Corpus 0.92",
+      "use": "train", "licence": "CC BY 4.0", "attribution": "Yamagishi, Veaux, MacDonald, University of Edinburgh, CSTR, doi:10.7488/ds/2645",
+      "content": "read English speech, 110 speakers, 48 kHz", "kind": "zip-subset",
+      "url": "https://datashare.ed.ac.uk/server/api/core/bitstreams/535f4286-e54c-4038-838c-a02285e32cb2/content",
+      "bytes": 11747302977, "md5": "8a6ba2946b36fcbef0212cad601f4bfa", "subset": "first microphone, limited number of sentences per speaker, read through HTTP ranges"
+    },
+    "dns5_freesound": {
+      "title": "DNS Challenge 5, full-band noise, Freesound part 000",
+      "use": "train", "licence": "CC0 1.0 (Freesound part)", "attribution": "Microsoft DNS Challenge; Freesound contributors",
+      "content": "environmental and device noise, 48 kHz", "kind": "tar.bz2",
+      "url": "https://dnschallengepublic.blob.core.windows.net/dns5archive/V5_training_dataset/noise_fullband/datasets_fullband.noise_fullband.freesound_000.tar.bz2",
+      "bytes": 3470032239
+    },
+    "dns5_freesound_1": {
+      "title": "DNS Challenge 5, full-band noise, Freesound part 001",
+      "use": "train", "licence": "CC0 1.0 (Freesound part)", "attribution": "Microsoft DNS Challenge; Freesound contributors",
+      "content": "environmental and device noise, 48 kHz", "kind": "tar.bz2",
+      "url": "https://dnschallengepublic.blob.core.windows.net/dns5archive/V5_training_dataset/noise_fullband/datasets_fullband.noise_fullband.freesound_001.tar.bz2",
+      "bytes": 992314629
+    },
+    "tsp": {
+      "title": "TSP Speech Database, 48 kHz",
+      "use": "train", "licence": "BSD-style (see licence file in the archive)", "attribution": "P. Kabal, McGill University",
+      "content": "Harvard sentences, 24 speakers", "kind": "zip",
+      "url": "https://mmsp.ece.mcgill.ca/Documents/Data/TSP-Speech-Database/48k.zip", "bytes": 253816919
+    },
+    "ace_single": {
+      "title": "ACE Challenge corpus, single-microphone room impulse responses and noise",
+      "use": "train", "licence": "CC BY 4.0", "attribution": "Eaton, Gaubitch, Moore, Naylor, Imperial College London, zenodo 6257551",
+      "content": "measured impulse responses of 7 rooms with recorded noise", "kind": "tar.bz2",
+      "url": "https://zenodo.org/api/records/6257551/files/ACE_Corpus_RIRN_Single.tbz2/content", "bytes": 417202565, "md5": "d365026b3974a198ef58e8d3e647a415"
+    },
+    "motus": {
+      "title": "MOTUS, best_of selection",
+      "use": "train", "licence": "CC BY 4.0", "attribution": "Goetz, Schlecht, Pulkki, Aalto University, zenodo 4923187",
+      "content": "room impulse responses of one room with varying furniture", "kind": "zip",
+      "url": "https://zenodo.org/api/records/4923187/files/best_of.zip/content", "bytes": 461467032, "md5": "2631fb020ac959754f601b7db2c06b5c"
+    },
+    "vocalset": {
+      "title": "VocalSet 1.2", "use": "train", "licence": "CC BY 4.0", "attribution": "Wilkins, Seetharaman, Wahl, Pardo, zenodo 1193957",
+      "content": "singing, 20 singers", "kind": "local", "local": "../../ZYGOTE-TUNE/Research/Datasets/VocalSet"
+    },
+    "ptdb": {
+      "title": "PTDB-TUG", "use": "eval", "licence": "ODbL 1.0", "attribution": "Pirker, Wohlmayr, Petrik, Pernkopf, TU Graz",
+      "content": "read English speech, 20 speakers, 48 kHz: held out completely, only used to measure", "kind": "local", "local": "../../ZYGOTE-TUNE/Research/Datasets/PTDB-TUG"
+    },
+    "vocadito": {
+      "title": "vocadito", "use": "eval", "licence": "CC BY 4.0", "attribution": "Bittner et al., zenodo 5578807",
+      "content": "solo singing excerpts: held out, only used to measure", "kind": "local", "local": "../../ZYGOTE-TUNE/Research/Datasets/vocadito"
+    },
+    "musdb18_7s": {
+      "title": "MUSDB18 7-second previews", "use": "eval", "licence": "educational use only, no redistribution", "attribution": "Rafii et al.",
+      "content": "music stems, internal evaluation only", "kind": "local", "local": "../../ZYGOTE-DEESS/Research/Datasets/musdb18_7s"
+    },
+    "demand": { "title": "DEMAND", "use": "excluded", "licence": "contradictory (BY-SA 3.0 in the text, BY 4.0 in the metadata)", "reason": "licence not clear enough for shipped weights" },
+    "fsd50k": { "title": "FSD50K", "use": "excluded", "licence": "mixed per clip", "reason": "authors ask to be contacted for commercial use" },
+    "ears": { "title": "EARS", "use": "excluded", "licence": "CC BY-NC 4.0", "reason": "non-commercial" },
+    "daps": { "title": "DAPS", "use": "excluded", "licence": "CC BY-NC 4.0", "reason": "non-commercial" },
+    "dns_audioset": { "title": "DNS Challenge, AudioSet part", "use": "excluded", "licence": "CC BY for labels only", "reason": "rights on the audio are not clear" }
+  }
+}

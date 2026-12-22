@@ -1,0 +1,195 @@
+#pragma once
+
+#include "DSP/Analysis/EventLog.h"
+#include "DSP/Analysis/VoiceAnalyzer.h"
+#include "DSP/Core/Buffers.h"
+#include "DSP/Core/Stft.h"
+#include "DSP/Engine/Parameters.h"
+#include "DSP/Modules/DeNoise.h"
+#include "DSP/Modules/Module.h"
+
+#include <array>
+#include <atomic>
+#include <memory>
+#include <vector>
+
+namespace zygote::repair
+{
+/** Linear-phase complementary split: low = FIR low-pass, high = delayed input minus low. */
+class BandSplit
+{
+public:
+    static constexpr int kMaxTaps = 1023;
+    void prepare();
+    void reset() noexcept;
+    void configure (double hz, double sampleRate) noexcept;
+    [[nodiscard]] int latency() const noexcept { return (taps - 1) / 2; }
+    void process (const float* x, float* low, float* high, int n) noexcept;
+
+private:
+    int taps = 255, pos = 0;
+    std::vector<float> coefficients, history;
+};
+
+/** Look-ahead peak limiter of the output stage (off by default). */
+class Ceiling
+{
+public:
+    void prepare (double sampleRate);
+    void reset() noexcept;
+    [[nodiscard]] int latency() const noexcept { return length; }
+    void process (float* const* x, int channels, int n, double ceilingDb) noexcept;
+
+private:
+    int length = 48, pos = 0;
+    double release = 0.0, envelope = 1.0, sum = 0.0;
+    std::vector<float> gains, minima;
+    std::array<SampleDelay, kMaxChannels> delay;
+};
+
+/** Coordinated restoration engine (Z-CORE): orders the modules, fuses neighbouring spectral modules into one
+    transform, aligns parallel lanes, shares the forensic analysis and reports the exact latency.
+    prepare() allocates; process() never allocates, locks or waits. */
+class RepairEngine
+{
+public:
+    static constexpr int kCurvePoints = 160; // log-spaced 20 Hz .. 20 kHz
+
+    /** Values for the interface; copied by the owner after process(). */
+    struct Telemetry
+    {
+        float inputDb = -120.0f, outputDb = -120.0f, inputPeak = 0.0f, outputPeak = 0.0f;
+        float speechDb = -60.0f, noiseDb = -120.0f, snrDb = 0.0f, voicing = 0.0f, f0 = 0.0f, gainMatchDb = 0.0f;
+        int latency = 0;
+        std::array<float, kNumModules> reductionDb {}, activity {}, value {}, load {};
+        std::array<int, kNumModules> moduleLatency {}, upstream {};
+        std::array<bool, kNumModules> active {}, spectral {};
+        std::array<float, kCurvePoints> noiseCurve {}, gainCurve {};
+        bool curvesValid = false;
+        std::int64_t time = 0; // input-clock time of the last input sample
+    };
+
+    RepairEngine();
+    ~RepairEngine();
+
+    void prepare (double sampleRate, int maxBlock);
+    void reset() noexcept;
+    /** Copies the parameters; structural changes are applied inside process() behind a short crossfade. */
+    void setParameters (const ParamSet& p) noexcept { pending = p; }
+    /** Applies a structural change at once (offline use and before playback starts). */
+    void applyNow() noexcept;
+
+    /** Latency of the current parameters in samples. */
+    [[nodiscard]] int latency() const noexcept { return plan.latency; }
+    [[nodiscard]] double sampleRate() const noexcept { return fs; }
+
+    /** In place, 1 or 2 channels; sidechain may be null. */
+    void process (float* const* io, int channels, const float* const* sidechain, int numSamples) noexcept;
+
+    [[nodiscard]] const Telemetry& telemetry() const noexcept { return tele; }
+    [[nodiscard]] const EventLog& events() const noexcept { return log; }
+    [[nodiscard]] const VoiceAnalyzer& voice() const noexcept { return analyzer; }
+    [[nodiscard]] DeNoise& denoise() noexcept;
+
+    static double curveFrequency (int i) noexcept { return 20.0 * std::pow (1000.0, (double) i / (kCurvePoints - 1)); }
+    [[nodiscard]] static bool isStructural (Param p) noexcept;
+
+private:
+    static constexpr int kChunk = 256; // internal processing block
+
+    enum class SplitKind
+    {
+        Full = 0,
+        Bands,
+        MidSide,
+        LeftRight
+    };
+
+    /** One processing step of the plan: a time module, or a group of fused spectral modules. */
+    struct Stage
+    {
+        bool spectral = false;
+        int count = 0;
+        std::array<ModuleId, kNumModules> modules {};
+        int latency = 0, upstream = 0, bank = 0;
+    };
+    struct Chain
+    {
+        int count = 0, latency = 0;
+        std::array<Stage, kNumModules> stages {};
+    };
+    /** Main modules before the first lane module, the two aligned lanes, the remaining main modules. */
+    struct Plan
+    {
+        Chain before, laneA, laneB, after;
+        bool parallel = false, ceiling = false;
+        SplitKind split = SplitKind::Full;
+        int splitLatency = 0, splitUpstream = 0, laneLatency = 0, latency = 0;
+    };
+    struct Slot; // per-module processing state (delays for mix, listen, bypass)
+
+    void buildPlan() noexcept;
+    void buildChain (Chain& chain, const ModuleId* list, int count, int upstream, int& bank) noexcept;
+    void configureModules() noexcept;
+    void processChunk (float* const* io, int channels, const float* const* sidechain, int n) noexcept;
+    void runChain (Chain& chain, float* const* x, int channels, int n, const float* const* sidechain) noexcept;
+    void runTime (Stage& s, float* const* x, int channels, int n) noexcept;
+    void runSpectral (Stage& s, float* const* x, int channels, int n, const float* const* sidechain) noexcept;
+    void updateCurves (const Stage& s) noexcept;
+    [[nodiscard]] static bool isSpectral (ModuleId m, const ParamSet& p) noexcept;
+    [[nodiscard]] SpectralLayout layoutFor (Quality q) const noexcept;
+
+    double fs = 48000.0;
+    int maxBlock = 512;
+    ParamSet pending, params;
+    Plan plan;
+    bool built = false;
+    int activeChannels = 2;
+
+    VoiceAnalyzer analyzer;
+    EventLog log;
+    std::int64_t clock = 0; // input samples received
+    std::array<std::unique_ptr<TimeModule>, kNumModules> timeModules;
+    std::array<std::unique_ptr<SpectralModule>, kNumModules> spectralModules;
+    std::array<std::unique_ptr<Slot>, kNumModules> slots;
+
+    std::array<StftWindow, 3> windows;
+    std::array<RealFft, 3> ffts;
+    static constexpr int kMaxBanks = 6;
+    std::array<StftBank, kMaxBanks> banks;
+    std::array<std::array<SampleDelay, kMaxChannels>, kMaxBanks> sideDelay;
+    std::array<std::vector<float>, kMaxChannels> copyRe, copyIm;
+    std::vector<float> curveIn, curveOut;
+
+    std::array<BandSplit, kMaxChannels> split;
+    std::array<std::array<SampleDelay, kMaxChannels>, 2> laneDelay;
+    std::array<SampleDelay, kMaxChannels> splitDry;
+    std::array<std::vector<float>, 2 * kMaxChannels> laneBuffer;
+    std::array<std::vector<float>, kMaxChannels> splitDryBuffer, moduleDry;
+
+    std::array<SampleDelay, kMaxChannels> dry;
+    std::array<std::vector<float>, kMaxChannels> rawBuffer, dryBuffer, wetBuffer, sideBuffer, detectorBuffer;
+    int oldLatency = 0, latencyFade = 0;
+    Ceiling ceiling;
+    Smoothed inGain, outGain, mix, bypassFade, deltaFade;
+
+    enum class Transition
+    {
+        None,
+        ToDry,
+        Warm,
+        ToWet
+    };
+    Transition transition = Transition::None;
+    int transitionCount = 0;
+    double wetAmount = 1.0;
+
+    double matchDry = 0.0, matchWet = 0.0, matchGain = 1.0, matchPeak = 0.0;
+    double levelIn = 0.0, levelOut = 0.0, peakIn = 0.0, peakOut = 0.0;
+    std::int64_t curveTime = 0;
+    std::array<double, kNumModules> loadSeconds {};
+    bool listening = false; // a module earlier in the chain replaced the signal by what it removed
+    Telemetry tele;
+};
+
+} // namespace zygote::repair
