@@ -176,11 +176,7 @@ bool RepairEngine::hasNetwork (ModuleId m) const noexcept
 
 bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m); }
 
-/** De-Plosive has a version for each domain; the one on spectra needs its network. */
-bool RepairEngine::worksOnSpectra (ModuleId m) const noexcept
-{
-    return usesSpectrum (m, params) && (m != ModuleId::DePlosive || worksWithNetwork (m));
-}
+bool RepairEngine::worksOnSpectra (ModuleId m) const noexcept { return usesSpectrum (m, params); }
 
 bool RepairEngine::isStructural (Param p) noexcept
 {

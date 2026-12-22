@@ -105,7 +105,7 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
     const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
     const double adaptive = p.unit (Param::WindAdaptive);
-    const float a = layout.coefficient (ZR_TUNED (windAverage, 0.045) * std::pow (0.3, adaptive));
+    const float a = layout.coefficient (ZR_TUNED (windAverage, 0.0319) * std::pow (0.3, adaptive));
     const float m = layout.coefficient (ZR_TUNED (windMemory, 0.09));
     const int upper = std::max (3, layout.bin (300.0) + 1), lowest = std::max (2, layout.bin (200.0) + 1);
     float* pastRe = c.historyRe.data() + (std::ptrdiff_t) historyAt * maxBins;
@@ -167,14 +167,14 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
         float now = 1.0e-16f;
         for (int k = 1; k < edge; ++k)
             now += (re[k] * re[k] + im[k] * im[k]) * (float) norm / (float) (edge - 1);
-        const float g = layout.coefficient (ZR_TUNED (windGust, 0.020));
+        const float g = layout.coefficient (ZR_TUNED (windGust, 0.03091));
         c.low = now + g * (c.low - now);
         const float base = fastLog2 (c.low);
         if (waited == 0)
         {
             for (int k = 0; k < top; ++k)
                 work[(std::size_t) k] = fastLog2 (c.average[(std::size_t) k]) - base;
-            c.ratio.push (work.data(), top, (int) (ZR_TUNED (windWindow, 4.0) / (every * layout.hopSeconds())), (float) ZR_TUNED (windQuantile, 0.05));
+            c.ratio.push (work.data(), top, (int) (ZR_TUNED (windWindow, 3.583) / (every * layout.hopSeconds())), (float) ZR_TUNED (windQuantile, 0.02621));
         }
         // Until a second of it has been heard, no more than 9 dB less per octave above 47 Hz.
         const float known = std::min (1.0f, (float) c.ratio.size() / 60.0f);
@@ -188,7 +188,7 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
         prefix[0] = 0.0f;
         for (int k = 0; k < top; ++k)
             prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + work[(std::size_t) k];
-        const float bias = (float) ZR_TUNED (windBias, 2.0), mix = (float) ZR_TUNED (windLine, 0.0);
+        const float bias = (float) ZR_TUNED (windBias, 2.367), mix = (float) ZR_TUNED (windLine, 0.0);
         for (int k = 0; k < top; ++k)
         {
             const auto i = (std::size_t) k;
@@ -228,9 +228,9 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
 void DeWind::expectVoice (const ParamSet& p) noexcept
 {
     const float trust = 0.4f + (float) p.unit (Param::WindVoice);
-    const float onHarmonic = (float) ZR_TUNED (windHarmonic, 0.9), between = (float) ZR_TUNED (windBetween, 0.02), other = (float) ZR_TUNED (windUnvoiced, 0.5);
-    const float width = (float) ZR_TUNED (windWidth, 22.0), lowest = (float) ZR_TUNED (windLowest, 120.0), fade = (float) ZR_TUNED (windFade, 1200.0);
-    const float idle = (float) ZR_TUNED (windIdle, 0.15);
+    const float onHarmonic = (float) ZR_TUNED (windHarmonic, 0.6631), between = (float) ZR_TUNED (windBetween, 0.01522), other = (float) ZR_TUNED (windUnvoiced, 0.6258);
+    const float width = (float) ZR_TUNED (windWidth, 31.39), lowest = (float) ZR_TUNED (windLowest, 142.5), fade = (float) ZR_TUNED (windFade, 1473.0);
+    const float idle = (float) ZR_TUNED (windIdle, 0.3587);
     const float v = pitch > 0.0f ? talking : 0.0f;
     for (int k = 0; k < top; ++k)
     {
@@ -256,10 +256,10 @@ void DeWind::computeGain (Channel& c, const SpectralFrame& frame) noexcept
     const auto& voice = frame.context->voice->at (frame.time);
     const auto& lsa = LsaTable::instance();
     const float reduction = (float) p.get (Param::WindReduction);
-    const float keep = std::pow ((float) ZR_TUNED (windPriorMemory, 0.92), (float) (layout.hopSeconds() / 0.0053333));
-    const float bass = (float) p.unit (Param::WindBass), least = fastDbToPower ((float) ZR_TUNED (windXiMin, -28.0));
+    const float keep = std::pow ((float) ZR_TUNED (windPriorMemory, 0.985), (float) (layout.hopSeconds() / 0.0053333));
+    const float bass = (float) p.unit (Param::WindBass), least = fastDbToPower ((float) ZR_TUNED (windXiMin, -31.79));
     const float transient = (float) p.unit (Param::WindTransient) * std::clamp (voice.onset / 9.0f - 0.2f, 0.0f, 1.0f) * heard; // the flutter of the wind is no attack
-    const float attack = layout.coefficient (ZR_TUNED (windAttack, 0.001)), release = layout.coefficient (ZR_TUNED (windRelease, 0.004) * std::pow (0.35, p.unit (Param::WindAdaptive) - 0.6));
+    const float attack = layout.coefficient (ZR_TUNED (windAttack, 0.0003311)), release = layout.coefficient (ZR_TUNED (windRelease, 0.002704) * std::pow (0.35, p.unit (Param::WindAdaptive) - 0.6));
     const int bassTop = layout.bin (180.0);
     const float bottom = 0.55f * (talking > 0.3f && pitch > 60.0f ? pitch : 110.0f); // no voice below it
     for (int k = 0; k < top; ++k)
