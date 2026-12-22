@@ -13,3 +13,11 @@ target_link_libraries(zyrepair_tests PRIVATE zygote_repair_dsp Catch2::Catch2Wit
 zygote_apply_compiler_options(zyrepair_tests)
 set_target_properties(zyrepair_tests PROPERTIES FOLDER "ZYGOTE/Tests")
 catch_discover_tests(zyrepair_tests DISCOVERY_MODE PRE_TEST)
+
+# Plug-in integration tests: processor, parameters, state, bus layouts, presets (JUCE side).
+if (ZYGOTE_BUILD_PLUGIN)
+    add_executable(zyrepair_plugin_tests Integration/PluginTests.cpp)
+    target_link_libraries(zyrepair_plugin_tests PRIVATE zyrepair_plugin_shared Catch2::Catch2WithMain)
+    set_target_properties(zyrepair_plugin_tests PROPERTIES FOLDER "ZYGOTE/Tests")
+    catch_discover_tests(zyrepair_plugin_tests DISCOVERY_MODE PRE_TEST)
+endif()

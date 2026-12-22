@@ -6,7 +6,7 @@
     python manager.py index                     builds ML/data/index.json (files, durations, sample rates)
 
 Nothing is downloaded unless `fetch` names it. Data stays in ML/data (git-ignored)."""
-import argparse, bz2, concurrent.futures as cf, hashlib, io, json, os, re, sys, tarfile, threading, time, urllib.request, zipfile
+import argparse, bz2, concurrent.futures as cf, hashlib, http.client, io, json, os, re, sys, tarfile, threading, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -129,13 +129,39 @@ class RangeFile(io.RawIOBase):
             return r.read()
 
 
+class Ranges:
+    """HTTP ranges over one reused connection per thread: opening a new one for every small file costs seconds."""
+
+    def __init__(self, url):
+        self.parts, self.local = urllib.parse.urlsplit(url), threading.local()
+        self.path = self.parts.path + (f"?{self.parts.query}" if self.parts.query else "")
+
+    def read(self, start, count, tries=6):
+        for k in range(tries):
+            try:
+                c = getattr(self.local, "connection", None)
+                if c is None:
+                    c = self.local.connection = http.client.HTTPSConnection(self.parts.netloc, timeout=60)
+                c.request("GET", self.path, headers={"User-Agent": "dataset-manager/1.0", "Range": f"bytes={start}-{start + count - 1}"})
+                r = c.getresponse()
+                b = r.read()
+                if r.status == 206:
+                    return b
+                raise OSError(f"HTTP {r.status}")
+            except (OSError, http.client.HTTPException):
+                self.local.connection = None
+                if k == tries - 1:
+                    raise
+                time.sleep(2 ** k)
+
+
 def member_offset(f, info):
     f.seek(info.header_offset)
     h = f.read(30)
     return info.header_offset + 30 + int.from_bytes(h[26:28], "little") + int.from_bytes(h[28:30], "little")
 
 
-def fetch_vctk(entry, sentences, workers=6):
+def fetch_vctk(entry, sentences, workers=4):
     out = DATA / "vctk"
     out.mkdir(parents=True, exist_ok=True)
     base = 0
@@ -157,6 +183,7 @@ def fetch_vctk(entry, sentences, workers=6):
     total = sum(i.compress_size for _, i in jobs)
     print(f"vctk: {len(speakers)} speakers, {len(jobs)} files, {total/1e6:.0f} MB", flush=True)
     done = [0, 0]
+    ranges = Ranges(entry["url"])
 
     def one(job):
         s, i = job
@@ -164,8 +191,7 @@ def fetch_vctk(entry, sentences, workers=6):
         if p.exists() and p.stat().st_size == i.file_size:
             return
         a = base + i.header_offset
-        with request(entry["url"], a, a + 30 + len(i.filename.encode()) + 2048 + i.compress_size) as r:
-            b = r.read()
+        b = ranges.read(a, min(30 + len(i.filename.encode()) + 2048 + i.compress_size, entry["bytes"] - a))
         k = 30 + int.from_bytes(b[26:28], "little") + int.from_bytes(b[28:30], "little")
         d = b[k:k + i.compress_size]
         if i.compress_type == zipfile.ZIP_DEFLATED:
@@ -175,7 +201,9 @@ def fetch_vctk(entry, sentences, workers=6):
         if z.crc32(d) != i.CRC:
             raise RuntimeError("crc " + i.filename)
         p.parent.mkdir(exist_ok=True)
-        p.write_bytes(d)
+        part = p.with_suffix(".part")
+        part.write_bytes(d)
+        part.replace(p)
         done[0] += 1
         done[1] += len(d)
         if done[0] % 500 == 0:

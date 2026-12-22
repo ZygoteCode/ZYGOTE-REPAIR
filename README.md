@@ -37,7 +37,7 @@ parallel lanes.
 
 ## Building
 
-Windows 10/11 x64, Visual Studio 2022 (or later) with the C++ workload, CMake 3.24 or later, Ninja.
+Windows 10/11 x64, Visual Studio 2022 (or later) with the C++ workload, CMake 3.25 or later, Ninja.
 
 ```powershell
 scripts/fetch_dependencies.ps1
