@@ -102,7 +102,7 @@ void DeNoise::reset() noexcept
         c.previousFrame = 0.0f;
     }
     subIndex = subCount = tracked = blockFill = blockCount = 0;
-    speaking = 0.0f;
+    speaking = gated = 0.0f;
     toneCount = toneAt = toneSeen = voicedFrames = subFrames = 0;
     settle = layout.size / std::max (1, layout.hop);
     resting = true;
@@ -179,7 +179,9 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
         return;
     }
     const float a = an * (tracked * layout.hopSeconds() < 0.35 ? 0.6f : 1.0f); // quicker convergence at the start
-    const float talk = (float) (ZR_TUNED (dnTalk, 7.364) + 5.0 * speed), quiet = content == 1 ? talk : (float) (ZR_TUNED (dnQuiet, 3.632) + 25.0 * speed);
+    // Digital silence between the words: the recording was edited or gated, a floor heard under the words alone is mostly voice.
+    const double reach = ZR_TUNED (dnTalk, 7.364) + (1.5 - ZR_TUNED (dnTalk, 7.364)) * smoothstep (gated, 0.1, 0.5);
+    const float talk = (float) (reach + 5.0 * speed), quiet = content == 1 ? talk : (float) (ZR_TUNED (dnQuiet, 3.632) + 25.0 * speed);
     const float room = quiet + (talk - quiet) * speech;                         // how far above the lower estimate
     const bool bounded = blockCount >= 4;
     for (int k = 0; k < bins; ++k)
@@ -482,8 +484,12 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
             double total = 0.0;
             for (int k = 1; k < bins; ++k)
                 total += power[(std::size_t) k];
+            gated *= layout.coefficient (3.0);
             if (total < 1.0e-11)
+            {
                 settle = layout.size / layout.hop;
+                gated = 1.0f;
+            }
             resting = settle > 0;
             settle = std::max (0, settle - 1);
         }

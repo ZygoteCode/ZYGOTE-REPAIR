@@ -65,6 +65,12 @@ void BreathNet::push (const VoiceFrame& v) noexcept
     const auto slot = (std::size_t) (count++ % kHistory);
     firstLayer (x, kNowFrame, kNowFrameBias, before[slot]);
     firstLayer (x, kAheadFrame, kAheadFrameBias, wide[slot]);
+    if (count == 1)
+    {
+        // Nothing came before the first frame: as if it had always sounded like this.
+        before.fill (before[slot]);
+        wide.fill (wide[slot]);
+    }
 }
 
 namespace
@@ -91,12 +97,12 @@ float lastLayers (const History& h, int newest, const int (&offsets)[Offsets], c
 
 float BreathNet::now() const noexcept
 {
-    return count < 52 ? 0.0f : lastLayers (before, (count - 1) % kHistory, kNowOffsets, kNowJoin, kNowJoinBias, kNowLast, kNowLastBias[0]);
+    return count < 12 ? 0.0f : lastLayers (before, (count - 1) % kHistory, kNowOffsets, kNowJoin, kNowJoinBias, kNowLast, kNowLastBias[0]);
 }
 
 float BreathNet::ahead() const noexcept
 {
-    return count < 52 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, kAheadOffsets, kAheadJoin, kAheadJoinBias, kAheadLast, kAheadLastBias[0]);
+    return count < 12 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, kAheadOffsets, kAheadJoin, kAheadJoinBias, kAheadLast, kAheadLastBias[0]);
 }
 
 // ---- the module -------------------------------------------------------------------------------------------

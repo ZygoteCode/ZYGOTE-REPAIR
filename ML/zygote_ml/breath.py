@@ -23,7 +23,7 @@ from zr.render import Job, render  # noqa: E402
 FS, HOP = 48000, 256
 STORE = M.DATA / "breath_frames.npz"
 HEADER = ROOT / "Source" / "DSP" / "Modules" / "BreathModel.h"
-INPUTS, INNER, HIDDEN = 37, 12, 20
+INPUTS, INNER, HIDDEN = 37, 16, 32
 OFFSETS = (-46, -34, -24, -16, -11, -7, -4, -2, 0)
 PAST = -min(OFFSETS)
 
@@ -213,7 +213,7 @@ def train(future, epochs=14, seed=1):
 def header(models):
     from .tiny import array
     out = ["#pragma once\n", "// Written by ML/zygote_ml/breath.py. Weights of Z-BreathNet, trained by this project on VCTK voices (CC BY 4.0) with",
-           "// breaths and noises from Freesound (CC0). Layers: 37 values of a frame -> 12, frames side by side -> 20 -> 1.\n", "namespace zygote::repair::breathmodel", "{",
+           "// breaths and noises from Freesound (CC0). Layers: 37 values of a frame -> 16, frames side by side -> 32 -> 1.\n", "namespace zygote::repair::breathmodel", "{",
            f"inline constexpr int kInputs = {INPUTS}, kInner = {INNER}, kHidden = {HIDDEN};\n"]
     for tag, (offsets, layers) in models.items():
         out.append(f"inline constexpr int k{tag}Offsets[{len(offsets)}] {{ {', '.join(map(str, offsets))} }};")

@@ -99,6 +99,7 @@ void DeReverb::reset() noexcept
             b.fill (0.0f);
         for (auto& b : c.score)
             b.fill (0.0f);
+        c.evidence.fill (0.0f);
         for (auto& s : c.past)
             for (auto& b : s)
                 b.fill (0.0f);
@@ -123,7 +124,11 @@ void DeReverb::reset() noexcept
     heardLate = heardAll = 0.0;
 }
 
-/** One step of the bank of rooms on the band powers in c.band. */
+/** One step of the bank of rooms on the band powers in c.band.
+
+    Two posteriors use the same predictions. The one that controls the gain has constants chosen for the sound: it leans
+    towards long decays, which a low weight of the late power makes up for. Its decay times are therefore no measurement. The
+    second one has neutral constants and serves the reading alone. */
 void DeReverb::listen (Channel& c) noexcept
 {
     // Noise floor of the bands: smallest average over 43 ms within the last 2 s.
@@ -147,6 +152,10 @@ void DeReverb::listen (Channel& c) noexcept
         floor = (floor < 1.0e29f ? 1.4f * floor : 0.0f) + 1.0e-14f;
         const float inverse = 1.0f / spreadDb[i], peak = only * 0.39894f * inverse, level = fastPowerToDb (c.band[i] + 1.0e-16f);
         const float direct = (1.0f - only) * reach, none = fastLog2 (direct * 0.35f + 1.0e-4f);
+        const double centre = BandMap::centres()[i];
+        const bool read = centre > 300.0 && centre < 4000.0;
+        const float kShare = (float) ZR_TUNED (readShare, 0.4), kReach = 1.0f / (float) ZR_TUNED (readReach, 15.0), kWeight = (float) ZR_TUNED (readWeight, 0.03);
+        const float peakRead = kShare * 0.39894f * inverse, directRead = (1.0f - kShare) * kReach, noneRead = fastLog2 (directRead * 0.35f + 1.0e-4f);
         for (int j = 0; j < kRooms; ++j)
         {
             const auto r = (std::size_t) j;
@@ -157,12 +166,17 @@ void DeReverb::listen (Channel& c) noexcept
                 const float e = level - fastPowerToDb (late + floor), z = e * inverse;
                 const float density = peak * fastExp2 (-0.7213475f * z * z) + (e > 0.0f ? direct * fastExp2 (-1.442695f * e * reach) : 0.0f) + 1.0e-4f;
                 gained = fastLog2 (density) - none;
+                if (read)
+                    c.evidence[r] += kWeight * (fastLog2 (peakRead * fastExp2 (-0.7213475f * z * z) + (e > 0.0f ? directRead * fastExp2 (-1.442695f * e * kReach) : 0.0f) + 1.0e-4f) - noneRead);
             }
             c.score[i][r] = forget * c.score[i][r] + gained;
             c.energy[i][r] = decay[r] * (c.energy[i][r] + ratio[r] * (c.band[i] - c.energy[i][r]));
         }
     }
     c.past[(std::size_t) step] = c.energy;
+    const float fade = (float) std::exp (-stepSeconds / 8.0);
+    for (auto& e : c.evidence)
+        e *= fade;
 
     // Weights: neighbouring bands share their evidence, frames that overlap count a quarter.
     const float sharp = (float) ZR_TUNED (roomSharp, 0.1683), widen = (float) ZR_TUNED (roomWiden, 2.202);
@@ -198,6 +212,26 @@ void DeReverb::listen (Channel& c) noexcept
         c.logRatio[(std::size_t) b] = k / sum + follow * (c.logRatio[(std::size_t) b] - k / sum);
         c.time[(std::size_t) b] = (float) (-6.0 * stepSeconds * 3.3219281 / c.logDecay[(std::size_t) b]);
     }
+}
+
+/** Decay time for the display: mean over the rooms, weighted by the neutral posterior; seconds. */
+float DeReverb::decayTime (const Channel& c) const noexcept
+{
+    std::array<double, (std::size_t) kRooms> w {};
+    double top = -1.0e30, sum = 0.0, time = 0.0;
+    for (int j = 0; j < kRooms; ++j)
+    {
+        const double t = std::log (kT60[j / kRatios] / 0.5) / 0.9, r = (kRatioDb[j % kRatios] - ZR_TUNED (readRatio, -6.0)) / 8.0;
+        w[(std::size_t) j] = c.evidence[(std::size_t) j] - 0.7213475 * (t * t + r * r);
+        top = std::max (top, w[(std::size_t) j]);
+    }
+    for (int j = 0; j < kRooms; ++j)
+    {
+        const double v = std::exp2 (w[(std::size_t) j] - top);
+        sum += v;
+        time += v * std::log (kT60[j / kRatios]);
+    }
+    return (float) std::exp (time / sum);
 }
 
 /** Late reverberation power per bin: the recursion of the weighted room, per bin. */
@@ -478,20 +512,13 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
 
     const float reduction = (float) std::clamp (powerToDb (before / after), 0.0, 60.0);
     meter.reductionDb.store (reduction, std::memory_order_relaxed);
-    float time = 0.0f, late = 1.0e-20f, whole = 1.0e-20f;
-    int count = 0;
-    for (int b = 0; b < kBands; ++b)
-        if (BandMap::centres()[(std::size_t) b] > 300.0 && BandMap::centres()[(std::size_t) b] < 4000.0)
-        {
-            time += state[0].time[(std::size_t) b];
-            ++count;
-        }
+    float late = 1.0e-20f, whole = 1.0e-20f;
     for (int k = layout.bin (300.0); k < layout.bin (4000.0); ++k)
     {
         late += state[0].late[(std::size_t) k];
         whole += state[0].average[(std::size_t) k];
     }
-    meter.value.store (time / (float) std::max (1, count), std::memory_order_relaxed);
+    meter.value.store (decayTime (state[0]), std::memory_order_relaxed);
     meter.activity.store (std::clamp (late / whole, 0.0f, 1.0f), std::memory_order_relaxed);
 
     // One entry in the defect graph for every two seconds with audible reverberation.

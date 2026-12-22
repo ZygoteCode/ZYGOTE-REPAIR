@@ -36,6 +36,7 @@ private:
     {
         // bank of rooms
         std::array<std::array<float, (std::size_t) kRooms>, (std::size_t) kBands> energy {}, score {};
+        std::array<float, (std::size_t) kRooms> evidence {}; // for the decay that is shown, see listen()
         std::array<std::array<std::array<float, (std::size_t) kRooms>, (std::size_t) kBands>, (std::size_t) kMaxDelay> past {};
         std::array<float, (std::size_t) kBands> logDecay {}, logRatio {}, time {}, band {}, slow {}, lowest {};
         std::array<std::array<float, (std::size_t) kBands>, (std::size_t) kMinima> minima {};
@@ -44,6 +45,7 @@ private:
         std::vector<float> history; // [step][bin]
     };
     void listen (Channel& c) noexcept;
+    [[nodiscard]] float decayTime (const Channel& c) const noexcept;
     void predictLate (Channel& c) noexcept;
     void computeGain (Channel& c, const SpectralFrame& frame, const float* neural) noexcept;
 

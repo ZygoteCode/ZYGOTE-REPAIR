@@ -156,6 +156,9 @@ Un fischio o un ronzio danno $R\approx1$. Una voce no: una deriva di 1 Hz ruota 
 direzioni fa sì che le parole forti non pesino più delle pause. Resta anche la regola di durata per le bande strette di
 rumore, che non hanno fase.
 
+**Silenzio digitale.** Una registrazione con zeri esatti fra le parole è stata tagliata o passata in un gate: il fondo che si
+sente sotto le parole è soprattutto voce, quindi per qualche secondo la stima resta attaccata al minimo.
+
 **Guadagno.** Ampiezza log-spettrale (Ephraim e Malah 1985) con SNR a priori *decision-directed* in due passi (Plapous et
 al. 2006) e peso di presenza; mascheramento simultaneo (12 dB per banda critica verso l'alto, 27 verso il basso): il
 rumore già nascosto dal segnale tenuto non si toglie; media in frequenza dove il segnale è poco, contro il rumore
@@ -278,29 +281,42 @@ prima parte: si sente solo riverbero e il modello deve centrarlo; seconda: sopra
 costa molto, starne sotto poco. I punteggi si sommano con memoria di alcuni secondi, si condividono fra bande vicine, e i
 modelli si pesano come probabilità a posteriori: **nessuna stima unica del $T_{60}$**, ma una media di stanze plausibili.
 
+Le costanti che suonano meglio non sono quelle che misurano meglio: preferiscono decadimenti lunghi, compensati da un peso
+basso della potenza tarda. Il tempo **mostrato** viene quindi da una seconda distribuzione a posteriori, con costanti neutre: su 22 stanze
+di durata nota (0,2-1,65 s) errore medio 2 %, dispersione di un fattore 1,3, correlazione 0,94.
+
 **9.3 Guadagno.** Log-spettrale contro la potenza tarda; per stereo si può aggiungere la parte diffusa (ciò che i canali non
 condividono). Armoniche della voce e attacchi protetti. *Early Reflections* accorcia $D$ da circa 79 a 34 ms.
 
 ## 10. Mouth De-Click
 
 Un click di bocca è un'esplosione di pochi millisecondi sopra 1 kHz che **si riprende tutta la sua salita [originale]**: dopo,
-il suono è quello di prima. In frame di 2,7 ms il livello di 11 bande si confronta con il quartile superiore dei due lati
-a due distanze (3,3 e 7,5 ms) e, vicino a una voce, con i frame a un periodo di distanza. Una consonante sale e resta su;
-un impulso glottidale ritorna a ogni periodo: entrambi falliscono la prova. Si toglie solo l'eccesso, banda per banda.
-Nessuna statistica di curtosi, di proposito.
+il suono è quello di prima. Una consonante sale e resta su; un impulso glottidale ritorna a ogni periodo.
+
+**Riconoscerlo: Z-MouthNet.** Per ogni frame di 2,7 ms (passo 0,67 ms) in cui qualcosa è salito e ridisceso di 4 dB entro 3,3 ms, una rete
+di 3145 pesi legge 117 valori: livello di 12 bande contro la voce, differenza con sette punti prima e dopo (da 18 ms prima a 6 ms
+dopo) e con un periodo di altezza prima, più nove misure dell'analisi condivisa. È addestrata da questo progetto
+(`ML/zygote_ml/mouth.py`) su voci VCTK e TSP. I click di addestramento e quelli di prova vengono da **due generatori diversi**:
+con lo stesso generatore i risultati sarebbero gonfiati (provato: AUC 0,998 contro 0,989). Il criterio a regole resta come *DSP*.
+
+**Toglierlo.** Solo l'eccesso sopra la mediana dei due lati, banda per banda. Senza click l'uscita è l'ingresso ritardato, bit per
+bit. Nessuna statistica di curtosi, di proposito.
 
 ## 11. De-Breath
 
-**Riconoscerlo: Z-BreathNet.** Una rete piccola (3137 pesi, circa 5000 moltiplicazioni ogni 5,3 ms) legge 37 valori per frame
-dell'analisi condivisa: 12 unità per frame, poi 20 sui frame di 245 ms di passato e, quando la latenza lo consente, 21 ms
+**Riconoscerlo: Z-BreathNet.** Una rete piccola (6305 pesi, circa 12 000 moltiplicazioni ogni 5,3 ms) legge 37 valori per frame
+dell'analisi condivisa: 16 unità per frame, poi 32 sui frame di 245 ms di passato e, quando la latenza lo consente, 21 ms
 di futuro. È addestrata da questo progetto (`ML/zygote_ml/breath.py`) su voci VCTK e TSP con respiri e altri rumori veri (Freesound,
 CC0). Su parlanti e respiri mai visti:
 
 | Rilevatore | AUC respiro contro consonante | Consonanti prese per respiri |
 |---|---|---|
 | Criterio a regole (resta come *DSP*) | 0,785 | - |
-| Z-BreathNet, senza futuro | 0,995 | 2,4 % |
-| Z-BreathNet, con 21 ms di futuro | 0,996 | 1,9 % |
+| Z-BreathNet, senza futuro | 0,995 | 2,1 % |
+| Z-BreathNet, con 21 ms di futuro | 0,995 | 1,8 % |
+
+Nel modulo completo, con le impostazioni di fabbrica: 26 respiri su 28 abbassati di oltre 3 dB; frame di consonante dentro le
+parole abbassati di oltre 3 dB: 1,2 % (24 % con il criterio a regole).
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
