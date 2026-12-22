@@ -5,8 +5,8 @@
 An audio restoration suite in **one VST3 plug-in**: twelve repair modules that share one analysis, one
 spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0).
 
-> **Status: in development, no release yet.** The engine, De-Noise, De-Click, De-Crackle and De-Hum work and are
-> tested; the other modules, the plug-in shell and the interface are being built. This page describes what
+> **Status: in development, no release yet.** The engine, the VST3 shell and eight of the twelve modules work and
+> are tested; the last four modules, the neural modes and the interface are being built. This page describes what
 > exists; planned parts are marked as planned.
 
 ## Modules
@@ -17,7 +17,11 @@ spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0)
 | De-Click | working (digital, vinyl and thump modes) |
 | De-Crackle | working |
 | De-Hum | working |
-| De-Clip, De-Plosive, De-Wind, De-Bleed, De-Reverb, Mouth De-Click, De-Breath, De-Ess | planned |
+| De-Plosive | working |
+| Mouth De-Click | working (neural detector planned) |
+| De-Breath | working: natural, controlled, remove (neural detector planned) |
+| De-Ess | working: wide, split, spectral, hybrid |
+| De-Clip, De-Wind, De-Bleed, De-Reverb | planned |
 
 Every module can be switched, soloed, listened to (what it removes), reordered, mixed and placed in one of two
 parallel lanes.
@@ -33,6 +37,8 @@ parallel lanes.
   the limits of the damaged region are the ones that maximise the exact likelihood of the model.
 - **Noise estimation with a finite memory.** The noise floor is read inside short pauses of dense speech, where
   recursive averages still hear the voice.
+- **Untouched means untouched.** De-Click, De-Plosive, De-Ess, De-Breath and Mouth De-Click return the input bit for
+  bit (delayed by their latency) wherever they find nothing to repair.
 - **Nothing is hidden.** Latency is reported to the host and shown per module; every module can play only what it
   removes.
 

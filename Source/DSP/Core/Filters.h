@@ -20,8 +20,13 @@ public:
     void setParameters (double hz, double q, double fs) noexcept
     {
         const double f = std::clamp (hz, 1.0, 0.49 * fs);
-        g = std::tan (kPi * f / fs);
-        k = 1.0 / std::max (q, 1.0e-3);
+        setRaw (std::tan (kPi * f / fs), 1.0 / std::max (q, 1.0e-3));
+    }
+    /** Warped frequency tan (pi f / fs) and damping 1 / Q. */
+    void setRaw (double warped, double damping) noexcept
+    {
+        g = warped;
+        k = damping;
         a1 = 1.0 / (1.0 + g * (g + k));
         a2 = g * a1;
         a3 = g * a2;

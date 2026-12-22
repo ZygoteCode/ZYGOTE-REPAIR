@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[3]
 EXE = Path(os.environ.get("ZYREPAIR_RENDER", ROOT / "build" / "dsp" / "Tools" / "zyrepair_render.exe"))
 WORK = Path(os.environ.get("ZYREPAIR_WORK", Path(tempfile.gettempdir()) / "zyrepair"))
 
+# Scalars of one analysis frame (VoiceAnalyzer.h); frame i is centred on (i - 1) * hop samples.
+FRAME = ("level", "speech", "noise", "snr", "voicing", "f0", "centroid", "flatness", "sibilance", "breath", "active", "onset", "lowratio", "coherence")
+
 
 @dataclass
 class Job:
@@ -27,6 +30,7 @@ class Job:
     block: int = 512
     align: bool = True
     report: bool = False
+    frames: bool = False                    # with report: adds the shared analysis as report["frames"]
     repeat: int = 1
 
 
@@ -57,6 +61,8 @@ def render(jobs: list[Job], threads: int = 5) -> list:
                 a += ["--repeat", str(j.repeat)]
             if j.report:
                 a += ["--json", str(d / f"o{k}.json")]
+            if j.frames:
+                a += ["--frames", str(d / f"f{k}.bin")]
             for n, v in j.sets.items():
                 a += ["--set", f"{n}={v}"]
             for n, v in j.tune.items():
@@ -68,7 +74,15 @@ def render(jobs: list[Job], threads: int = 5) -> list:
         for k, j in enumerate(jobs):
             y, _ = sf.read(d / f"o{k}.wav", dtype="float32", always_2d=True)
             y = y[:, 0] if np.ndim(j.audio) == 1 else y
-            result.append((y, json.loads((d / f"o{k}.json").read_text())) if j.report else y)
+            if not j.report:
+                result.append(y)
+                continue
+            r = json.loads((d / f"o{k}.json").read_text())
+            if j.frames:
+                f = np.fromfile(d / f"f{k}.bin", np.float32).reshape(-1, len(FRAME) + 28)
+                r["frames"] = {n: f[:, i] for i, n in enumerate(FRAME)}
+                r["frames"]["band"], r["frames"]["floor"] = f[:, len(FRAME): len(FRAME) + 14], f[:, len(FRAME) + 14:]
+            result.append((y, r))
         return result
 
 

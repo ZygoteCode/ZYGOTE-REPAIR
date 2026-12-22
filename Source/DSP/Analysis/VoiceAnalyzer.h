@@ -68,6 +68,7 @@ public:
 private:
     static constexpr int kHistory = 4096; // power of two, about 21 s
     static constexpr int kSubWindows = 8;
+    static constexpr int kAverage = 8;    // frames, power of two
 
     void analyse() noexcept;
     void estimatePitch (VoiceFrame& f, double broadbandPower) noexcept;
@@ -81,7 +82,8 @@ private:
     std::array<int, kBands + 1> bandBins {};
     std::vector<VoiceFrame> ring;
 
-    // Band noise floors: minima of the smoothed band power over sub-windows (Martin-style).
+    // Band noise floors: minima of the averaged band power over sub-windows (Martin-style).
+    std::array<std::array<double, kAverage>, kBands> recent {};
     std::array<double, kBands> smooth {}, currentMin {}, floorPower {};
     std::array<std::array<double, kSubWindows>, kBands> subMin {};
     int subIndex = 0, subCount = 0, subLength = 40, warm = 0;

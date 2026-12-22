@@ -1,13 +1,15 @@
 #include "DSP/Analysis/VoiceAnalyzer.h"
 
 #include "DSP/Core/FastMath.h"
+#include "DSP/Core/Tune.h"
 
 namespace zygote::repair
 {
 namespace
 {
     constexpr float kEdges[VoiceFrame::kBands + 1] = { 20, 80, 160, 300, 500, 800, 1200, 1800, 2600, 3600, 5000, 7000, 10000, 14000, 20000 };
-    constexpr double kFloorBias = 1.7; // minimum of the smoothed periodogram against its mean
+    // Mean of stationary noise against the minimum over 1.6 s of its 43 ms averages, measured per band with white noise.
+    constexpr double kFloorBias[VoiceFrame::kBands] = { 5.6, 4.6, 3.1, 2.4, 2.1, 1.88, 1.74, 1.58, 1.50, 1.40, 1.33, 1.25, 1.21, 1.17 };
 }
 
 float VoiceAnalyzer::bandEdge (int i) noexcept { return kEdges[std::clamp (i, 0, kBands)]; }
@@ -72,7 +74,7 @@ void VoiceAnalyzer::reset() noexcept
     for (auto& s : subMin)
         s.fill (1.0e30);
     subIndex = subCount = warm = 0;
-    speechLevel = -30.0;
+    speechLevel = -22.0; // assumed until a voice has been heard
     speechHold = 0.0;
     cohXX = cohYY = cohXY = 0.0;
     stereo = false;
@@ -120,7 +122,6 @@ void VoiceAnalyzer::analyse() noexcept
 
     // Band powers and floors.
     ++warm;
-    const double alpha = std::exp (-(double) hop / (0.04 * fs));
     double total = 0.0, floorTotal = 0.0;
     std::array<double, kBands> clean {};
     for (int b = 0; b < kBands; ++b)
@@ -130,13 +131,19 @@ void VoiceAnalyzer::analyse() noexcept
         for (int k = bandBins[(std::size_t) b]; k < std::min (hi, bins); ++k)
             s += power[(std::size_t) k];
         s += 1.0e-13;
-        auto& sm = smooth[(std::size_t) b];
-        sm = warm == 1 ? s : alpha * sm + (1.0 - alpha) * s;
+        // Average with a finite memory: a recursive one would remember a voice for a third of a second after its end.
+        auto& past = recent[(std::size_t) b];
+        past[(std::size_t) (warm & (kAverage - 1))] = s;
+        double sm = 0.0;
+        for (int j = 0; j < std::min (warm, kAverage); ++j)
+            sm += past[(std::size_t) ((warm - j) & (kAverage - 1))];
+        sm /= std::min (warm, kAverage);
+        smooth[(std::size_t) b] = sm;
         currentMin[(std::size_t) b] = std::min (currentMin[(std::size_t) b], sm);
         double lowest = currentMin[(std::size_t) b];
         for (const double m : subMin[(std::size_t) b])
             lowest = std::min (lowest, m);
-        floorPower[(std::size_t) b] = std::min (lowest * kFloorBias, sm * 1.5);
+        floorPower[(std::size_t) b] = std::min (lowest * kFloorBias[b], 2.0 * sm);
         f.bandDb[(std::size_t) b] = fastPowerToDb ((float) s);
         f.bandFloorDb[(std::size_t) b] = fastPowerToDb ((float) floorPower[(std::size_t) b]);
         total += s;
@@ -223,8 +230,9 @@ void VoiceAnalyzer::analyse() noexcept
     // from a few hundred Hz to several kHz without the high-frequency dominance of a sibilant.
     const double under = speechLevel - f.levelDb;
     const double body = powerToDb (clean[5] + clean[6] + clean[7] + clean[8] + 1.0e-13) - powerToDb (clean[2] + clean[3] + 1.0e-13);
-    f.breath = (float) (f.active * (1.0 - smoothstep (f.voicing, 0.35, 0.6)) * smoothstep (under, 6.0, 13.0) * (1.0 - smoothstep (under, 48.0, 58.0))
-                        * smoothstep (f.flatness, 0.12, 0.32) * (1.0 - 0.9 * f.sibilance) * smoothstep (body, -9.0, 0.0) * speechHold);
+    f.breath = (float) (f.active * (1.0 - smoothstep (f.voicing, 0.35, 0.6)) * smoothstep (under, ZR_TUNED (brUnder, 2.0), ZR_TUNED (brUnder, 2.0) + 7.0) * (1.0 - smoothstep (under, 48.0, 58.0))
+                        * smoothstep (f.flatness, ZR_TUNED (brFlat, 0.05), ZR_TUNED (brFlat, 0.05) + 0.12) * (1.0 - 0.9 * f.sibilance) * smoothstep (body, ZR_TUNED (brBody, -12.0), ZR_TUNED (brBody, -12.0) + 8.0)
+                        * (0.7 + 0.3 * speechHold));
 
     // Low-frequency coherence between the channels (wind is incoherent).
     if (stereo)

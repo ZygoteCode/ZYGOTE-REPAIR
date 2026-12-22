@@ -1,8 +1,12 @@
 #include "DSP/Engine/ModuleFactory.h"
 
+#include "DSP/Modules/DeBreath.h"
 #include "DSP/Modules/DeClick.h"
+#include "DSP/Modules/DeEss.h"
 #include "DSP/Modules/DeHum.h"
 #include "DSP/Modules/DeNoise.h"
+#include "DSP/Modules/DePlosive.h"
+#include "DSP/Modules/MouthDeClick.h"
 
 namespace zygote::repair
 {
@@ -13,6 +17,10 @@ std::unique_ptr<TimeModule> createTimeModule (ModuleId m)
         case ModuleId::DeClick: return std::make_unique<DeClick>();
         case ModuleId::DeCrackle: return std::make_unique<DeCrackle>();
         case ModuleId::DeHum: return std::make_unique<DeHum>();
+        case ModuleId::DePlosive: return std::make_unique<DePlosive>();
+        case ModuleId::MouthDeClick: return std::make_unique<MouthDeClick>();
+        case ModuleId::DeBreath: return std::make_unique<DeBreath>();
+        case ModuleId::DeEss: return std::make_unique<DeEss>();
         default: return nullptr;
     }
 }
@@ -22,6 +30,7 @@ std::unique_ptr<SpectralModule> createSpectralModule (ModuleId m)
     switch (m)
     {
         case ModuleId::DeNoise: return std::make_unique<DeNoise>();
+        case ModuleId::DeEss: return std::make_unique<SpectralDeEss>();
         default: return nullptr;
     }
 }

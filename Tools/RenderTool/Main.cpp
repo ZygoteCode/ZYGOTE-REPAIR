@@ -1,7 +1,7 @@
 // zyrepair_render - offline renderer of the ZYGOTE REPAIR engine, driven by the validation harness.
 //
 //   zyrepair_render --in in.wav --out out.wav [--side ref.wav] [--set key=value]... [--learn a,b]
-//                   [--block N] [--align] [--json report.json] [--repeat N] [--list]
+//                   [--block N] [--align] [--json report.json] [--frames frames.bin] [--repeat N] [--list]
 //   zyrepair_render --batch jobs.txt [--threads N]
 //
 // A batch file holds one job per line, the arguments separated by tabs: hundreds of short renders run in one
@@ -31,7 +31,7 @@ using namespace zygote::repair;
 static int runJob (const std::vector<std::string>& args)
 {
     const int argc = (int) args.size();
-    std::string in, out, json, side;
+    std::string in, out, json, side, frames;
     int block = 512, repeat = 1;
     bool align = false;
     double learnFrom = -1.0, learnTo = -1.0;
@@ -48,6 +48,7 @@ static int runJob (const std::vector<std::string>& args)
         else if (a == "--out") out = next();
         else if (a == "--side") side = next();
         else if (a == "--json") json = next();
+        else if (a == "--frames") frames = next();
         else if (a == "--align") align = true;
         else if (a == "--block") block = std::max (1, std::atoi (next().c_str()));
         else if (a == "--repeat") repeat = std::max (1, std::atoi (next().c_str()));
@@ -172,6 +173,15 @@ static int runJob (const std::vector<std::string>& args)
             std::fprintf (stderr, "error: %s\n", error.c_str());
             return 1;
         }
+    }
+    if (! frames.empty())
+    {
+        // Frames of the shared voice analysis, raw 32-bit floats in the order of VoiceFrame.
+        static_assert (sizeof (VoiceFrame) == (14 + 2 * VoiceFrame::kBands) * sizeof (float));
+        std::ofstream os (frames, std::ios::binary);
+        const auto& v = engine.voice();
+        for (std::int64_t f = std::max<std::int64_t> (0, v.frameCount() - 4000); f < v.frameCount(); ++f)
+            os.write (reinterpret_cast<const char*> (&v.at ((f - 1) * v.hopSize())), sizeof (VoiceFrame));
     }
     if (! json.empty())
     {

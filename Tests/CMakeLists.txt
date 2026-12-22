@@ -8,6 +8,7 @@ add_executable(zyrepair_tests
     Unit/HumTests.cpp
     Unit/ImpulseTests.cpp
     Unit/NoiseTests.cpp
+    Unit/VoiceEventTests.cpp
 )
 target_include_directories(zyrepair_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(zyrepair_tests PRIVATE zygote_repair_dsp Catch2::Catch2WithMain)
