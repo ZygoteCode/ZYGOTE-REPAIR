@@ -42,6 +42,8 @@ private:
     };
     void analyse (Channel& c) noexcept;
     float judge (const Channel& c, std::int64_t frame, const VoiceFrame& v) const noexcept;
+    /** Z-MouthNet: log-odds that the frame belongs to a click, from the level of every band now, before and after. */
+    float ask (const Channel& c, std::int64_t frame, const VoiceFrame& v, double time) const noexcept;
     void repair (Channel& c, std::int64_t frame, const std::array<float, kBands>& gainDb) noexcept;
     [[nodiscard]] const float* levels (const Channel& c, std::int64_t frame) const noexcept
     {
@@ -52,6 +54,7 @@ private:
     int size = 128, hop = 32, bins = 65, latency = 0, ahead = 8, behind = 27, fill = 0, ringSize = 0;
     std::int64_t frames = 0, clock = 0;
     double thresholdClick = 8, thresholdMouth = 8, consonant = 0.6, breathing = 0.5;
+    bool network = true;
     RealFft fft;
     std::vector<float> window, scratch, workRe, workIm, gainCurve;
     std::array<int, kBands + 1> edges {};

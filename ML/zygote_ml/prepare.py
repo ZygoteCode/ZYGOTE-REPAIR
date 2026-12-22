@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -108,7 +107,6 @@ def responses():
 
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
-    sys.path.insert(0, str(ROOT / "Analysis" / "Python"))
     with ProcessPoolExecutor(3) as ex:
         for name, convert, files, source in pools():
             parts = [a for a in ex.map(convert, files, chunksize=16) if a is not None]
@@ -122,12 +120,7 @@ def main():
     r = responses()
     np.save(CACHE / "rooms.train.npy", r[: int(len(r) * 0.92)])
     np.save(CACHE / "rooms.valid.npy", r[int(len(r) * 0.92):])
-    from zr import defects as D
-    br = [np.clip(a * 0.05 / (np.sqrt(np.mean(a ** 2)) + 1e-9) * 32768, -32767, 32767).astype(np.int16) for a in D.breath_library(False)]
-    starts = np.cumsum([0] + [len(a) for a in br])
-    np.save(CACHE / "breath.train.npy", np.concatenate(br))
-    (CACHE / "breath.train.json").write_text(json.dumps({"source": "DNS Challenge 5, Freesound part (CC0 1.0)", "files": len(br), "hours": starts[-1] / FS / 3600, "starts": starts.tolist()}))
-    print(f"rooms: {len(r)}, breaths: {len(br)}", flush=True)
+    print(f"rooms: {len(r)}", flush=True)
 
 
 if __name__ == "__main__":

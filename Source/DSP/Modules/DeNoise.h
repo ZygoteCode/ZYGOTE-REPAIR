@@ -39,13 +39,17 @@ public:
 private:
     struct Channel
     {
-        std::vector<float> lambda, blockSum, smoothPower, currentMin, floorMin, cleanPrev, gain, learnSum, learned, tonal; // tonal: how long a peak of the noise estimate has been standing, 0..1
+        std::vector<float> lambda, blockSum, smoothPower, currentMin, floorMin, cleanPrev, gain, learnSum, learned, lasting; // lasting: how long a peak of the estimate has been standing, 0..1
+        // Phase memory over half a second: spectra of the last steps, averaged direction of the products with the oldest one.
+        std::vector<float> pastRe, pastIm, crossRe, crossIm, standing; // standing: 0..1, a tone of a machine
         std::vector<std::vector<float>> subMin;
         std::array<std::vector<float>, 4> block;
         float level = 1.0f; // tracked level of the learned shape
         float previousFrame = 0.0f;
     };
     void track (Channel& c, const float* power, const ParamSet& p, float speech) noexcept;
+    void findStandingTones (Channel& c, const float* re, const float* im) noexcept;
+    static constexpr int kToneSteps = 24;
     void computeGain (Channel& c, const float* power, const SpectralFrame& frame, const float* neural) noexcept;
 
     SpectralLayout layout;
@@ -56,6 +60,9 @@ private:
     int subIndex = 0, subCount = 0, subLength = 13, tracked = 0, settle = 0;
     int blockFrames = 3, blockFill = 0, blockCount = 0;
     float speaking = 0.0f;
+    int toneSpacing = 4, toneCount = 0, toneAt = 0, toneSeen = 0; // frames per step; steps
+    int voicedFrames = 0, subFrames = 0; // of the running sub-window of the minimum search
+    std::vector<float> midRe, midIm;
     int learnFrames = 0;
     bool learning = false, learnedValid = false, resting = true;
     double reductionSmooth = 0.0;

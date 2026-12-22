@@ -148,6 +148,7 @@ constexpr Entry kHelp[] = {
     { Param::ReverbArtifact, "Smoother gains: less watery, slightly more room." },
 
     // ---- Mouth De-Click
+    { Param::MouthEngine, "Neural: a small network trained on voices with clicks tells them from consonants. DSP: rules on level and duration." },
     { Param::MouthSensitivity, "How weak a smack of the lips or the tongue may be to be found." },
     { Param::MouthClicks, "How weak the shortest clicks may be to be found." },
     { Param::MouthSize, "Longest event that is treated." },
@@ -160,7 +161,7 @@ constexpr Entry kHelp[] = {
 
     // ---- De-Breath
     { Param::BreathMode, "Natural: loud breaths come down to a set level below the voice. Controlled: all go down by the same amount. Remove: replaced by the tone of the room." },
-    { Param::BreathEngine, "Signal processing, network, or both." },
+    { Param::BreathEngine, "Neural: a small network trained on real breaths tells them from consonants. DSP: rules on level, noise and pitch." },
     { Param::BreathThreshold, "Quieter breaths are left alone." },
     { Param::BreathSensitivity, "How clearly a sound has to be a breath." },
     { Param::BreathReduction, "Largest reduction (Natural and Controlled)." },

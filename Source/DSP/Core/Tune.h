@@ -14,6 +14,7 @@ struct Tuning
 {
     std::vector<std::pair<std::string, double>> values;
     std::uint64_t generation = 1; // raised whenever `values` changes
+    std::vector<float> dump;      // what a detector saw, for the training of its network (--dump file)
     [[nodiscard]] double find (const char* name, double fallback) const
     {
         for (const auto& [k, v] : values)

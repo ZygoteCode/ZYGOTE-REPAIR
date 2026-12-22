@@ -27,13 +27,15 @@ void DeNoise::prepare (double sampleRate, int maxBinsIn)
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
     {
-        for (auto* v : { &c.lambda, &c.blockSum, &c.smoothPower, &c.currentMin, &c.floorMin, &c.cleanPrev, &c.gain, &c.learnSum, &c.learned, &c.tonal })
+        for (auto* v : { &c.lambda, &c.blockSum, &c.smoothPower, &c.currentMin, &c.floorMin, &c.cleanPrev, &c.gain, &c.learnSum, &c.learned, &c.lasting, &c.crossRe, &c.crossIm, &c.standing })
             v->assign (n, 0.0f);
+        c.pastRe.assign (n * kToneSteps, 0.0f);
+        c.pastIm.assign (n * kToneSteps, 0.0f);
         c.subMin.assign ((std::size_t) kSubWindows, std::vector<float> (n, 1.0e30f));
         for (auto& b : c.block)
             b.assign (n, 0.0f);
     }
-    for (auto* v : { &power, &noise, &work, &work2, &rangeWeight, &spread, &decayAbove, &decayBelow })
+    for (auto* v : { &power, &noise, &work, &work2, &rangeWeight, &spread, &decayAbove, &decayBelow, &midRe, &midIm })
         v->assign (n, 0.0f);
     prefix.assign (n + 1, 0.0f);
     (void) LsaTable::instance();
@@ -74,6 +76,7 @@ void DeNoise::configure (const ParamSet& p, const SpectralLayout& l) noexcept
     }
     if (changed)
         reset();
+    toneSpacing = std::max (1, (int) std::lround (0.0213 / l.hopSeconds()));
     // Time searched for the minimum: 3.4 s (slow) .. 0.9 s (fast), 1.76 s in the middle.
     subLength = std::max (2, (int) std::lround (0.425 * std::pow (0.27, p.unit (Param::NoiseAdaptive)) / (blockFrames * l.hopSeconds())));
 }
@@ -91,7 +94,8 @@ void DeNoise::reset() noexcept
         std::fill (c.floorMin.begin(), c.floorMin.end(), 0.0f);
         std::fill (c.cleanPrev.begin(), c.cleanPrev.end(), 0.0f);
         std::fill (c.gain.begin(), c.gain.end(), 1.0f);
-        std::fill (c.tonal.begin(), c.tonal.end(), 0.0f);
+        for (auto* v : { &c.lasting, &c.pastRe, &c.pastIm, &c.crossRe, &c.crossIm, &c.standing })
+            std::fill (v->begin(), v->end(), 0.0f);
         for (auto& s : c.subMin)
             std::fill (s.begin(), s.end(), 1.0e30f);
         c.level = 1.0f;
@@ -99,6 +103,7 @@ void DeNoise::reset() noexcept
     }
     subIndex = subCount = tracked = blockFill = blockCount = 0;
     speaking = 0.0f;
+    toneCount = toneAt = toneSeen = voicedFrames = subFrames = 0;
     settle = layout.size / std::max (1, layout.hop);
     resting = true;
 }
@@ -117,7 +122,7 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
     double speed = p.unit (Param::NoiseAdaptive);
     if (mode == Adaptive)
         speed = 0.5 + 0.5 * speed;
-    const float an = layout.coefficient (ZR_TUNED (dnTrack, 0.45) * std::pow (0.07, speed)); // 450 ms .. 32 ms
+    const float an = layout.coefficient (ZR_TUNED (dnTrack, 0.997) * std::pow (0.07, speed)); // 450 ms .. 32 ms
     constexpr float xiH1 = 31.6228f;                                      // 15 dB, Gerkmann & Hendriks 2012
     constexpr float ratio = xiH1 / (1.0f + xiH1);
     const float logOnePlus = std::log2 (1.0f + xiH1);
@@ -174,7 +179,7 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
         return;
     }
     const float a = an * (tracked * layout.hopSeconds() < 0.35 ? 0.6f : 1.0f); // quicker convergence at the start
-    const float talk = (float) (ZR_TUNED (dnTalk, 2.5) + 5.0 * speed), quiet = content == 1 ? talk : (float) (ZR_TUNED (dnQuiet, 5.0) + 25.0 * speed);
+    const float talk = (float) (ZR_TUNED (dnTalk, 7.364) + 5.0 * speed), quiet = content == 1 ? talk : (float) (ZR_TUNED (dnQuiet, 3.632) + 25.0 * speed);
     const float room = quiet + (talk - quiet) * speech;                         // how far above the lower estimate
     const bool bounded = blockCount >= 4;
     for (int k = 0; k < bins; ++k)
@@ -215,16 +220,47 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
             const int half = 4 + k / 8;
             const int lo = std::max (0, k - half), hi = std::min (bins, k + half + 1);
             const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) * 16.0f / (float) (hi - lo);
-            // Nobody holds a note at the same pitch and level for many seconds: a peak that stands that long is noise.
+            // A peak stays in the estimate when it keeps its phase over half a second (the tone of a machine), or when it has
+            // been standing for seconds although the lower estimate rests under held notes (a narrow band of noise).
             const float smooth = fastExp2 (mean);
             auto& l = c.lambda[(std::size_t) k];
-            float& standing = c.tonal[(std::size_t) k];
+            float& lasting = c.lasting[(std::size_t) k];
             const bool peak = bounded && l > limit * smooth && c.floorMin[(std::size_t) k] > 0.4f * l;
-            standing = peak ? standing + stand * (1.0f - standing) : standing * fall;
-            const float top = smooth * limit * (1.0f + 1000.0f * standing * standing * standing * standing);
+            lasting = peak ? lasting + stand * (1.0f - lasting) : lasting * fall;
+            const float square = lasting * lasting, tone = content == 1 ? 0.0f : c.standing[(std::size_t) k];
+            const float top = smooth * limit * (1.0f + 1000.0f * std::max (square * square, tone));
             if (l > top)
                 l = top + 0.1f * (l - top);
         }
+    }
+}
+
+/** Tones of machines. The phase of a bin is compared with its phase half a second earlier; the direction of the difference is
+    averaged over two seconds, so loud words in between count no more than the pauses. A whine or a hum keeps the difference.
+    A voice does not: a drift of its pitch by one hertz turns it by three radians. */
+void DeNoise::findStandingTones (Channel& c, const float* re, const float* im) noexcept
+{
+    const int top = std::min (bins, (int) (9000.0 / layout.binHz()));
+    const float a = (float) std::exp (-toneSpacing * layout.hopSeconds() / 2.0), b = 1.0f - a;
+    float* pr = c.pastRe.data() + (std::ptrdiff_t) toneAt * maxBins;
+    float* pi = c.pastIm.data() + (std::ptrdiff_t) toneAt * maxBins;
+    // The averages have to hold a second and a half before they mean anything.
+    const double seen = (toneSeen - kToneSteps) * toneSpacing * layout.hopSeconds();
+    const float trust = (float) smoothstep (seen, 1.0, 2.0);
+    for (int k = 1; k < top; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float x = re[k], y = im[k], u = pr[k], v = pi[k];
+        if (toneSeen >= kToneSteps)
+        {
+            const float w = b / std::sqrt ((x * x + y * y) * (u * u + v * v) + 1.0e-24f);
+            c.crossRe[i] = a * c.crossRe[i] + w * (x * u + y * v);
+            c.crossIm[i] = a * c.crossIm[i] + w * (y * u - x * v);
+            const float steady = std::sqrt (c.crossRe[i] * c.crossRe[i] + c.crossIm[i] * c.crossIm[i]);
+            c.standing[i] = trust * (float) smoothstep (steady, ZR_TUNED (dnTone0, 0.45), ZR_TUNED (dnTone1, 0.70));
+        }
+        pr[k] = x;
+        pi[k] = y;
     }
 }
 
@@ -264,14 +300,14 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
             noise[(std::size_t) k] = c.learned[(std::size_t) k] * c.level;
     }
     // The estimate is the mean noise power; the sensitivity moves the decision above it.
-    const float over = threshold * (float) ZR_TUNED (dnOver, 1.0) * (0.55f + 1.5f * sensitivity * sensitivity + 0.55f * sensitivity);
+    const float over = threshold * (float) ZR_TUNED (dnOver, 0.9895) * (0.55f + 1.5f * sensitivity * sensitivity + 0.55f * sensitivity);
     for (int k = 0; k < bins; ++k)
         noise[(std::size_t) k] = noise[(std::size_t) k] * over + 1.0e-16f;
 
     // 2. Prior and posterior SNR, log-spectral amplitude gain with presence weighting.
     const auto& lsa = LsaTable::instance();
-    const float add = std::pow ((float) ZR_TUNED (dnPrior, 0.90) + 0.088f * smoothing, (float) (layout.hopSeconds() / 0.008));
-    const float xiMin = fastDbToPower ((float) ZR_TUNED (dnXiMin, -18.0) - 0.25f * reduction), second = (float) ZR_TUNED (dnSecond, 0.65), absence = (float) ZR_TUNED (dnAbsent, 0.54);
+    const float add = std::pow ((float) ZR_TUNED (dnPrior, 0.91) + 0.088f * smoothing, (float) (layout.hopSeconds() / 0.008));
+    const float xiMin = fastDbToPower ((float) ZR_TUNED (dnXiMin, -16.65) - 0.25f * reduction), second = (float) ZR_TUNED (dnSecond, 0.8384), absence = (float) ZR_TUNED (dnAbsent, 1.243);
     const float gMin = fastDbToGain (-reduction);
     const float gWork = fastDbToGain (-std::max (reduction, 12.0f) - 6.0f);
     double sumClean = 0.0, sumPower = 1.0e-20, rising = 0.0, risingTotal = 1.0e-20;
@@ -320,9 +356,9 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
     if (artifact > 0.0f)
     {
         const float zeta = (float) std::clamp (sumClean / sumPower, 0.0, 1.0);
-        const float need = std::clamp (((float) ZR_TUNED (dnZeta, 0.45) - zeta) / 0.45f, 0.0f, 1.0f) * artifact;
+        const float need = std::clamp (((float) ZR_TUNED (dnZeta, 0.4714) - zeta) / 0.45f, 0.0f, 1.0f) * artifact;
         const int base = 1 + (int) std::lround (artifact * 1.0f);
-        const int half = base + (int) std::lround (need * ZR_TUNED (dnSmear, 350.0) / layout.binHz());
+        const int half = base + (int) std::lround (need * ZR_TUNED (dnSmear, 557.6) / layout.binHz());
         prefix[0] = 0.0f;
         for (int k = 0; k < bins; ++k)
             prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + work[(std::size_t) k];
@@ -333,7 +369,7 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
             const float mean = (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) / (float) (hi - lo);
             // Peaks that carry signal keep their own gain.
             const float own = work[(std::size_t) k];
-            const float solid = (float) ZR_TUNED (dnSolid, 0.7), keep = own > solid ? 1.0f : own / solid;
+            const float solid = (float) ZR_TUNED (dnSolid, 0.7501), keep = own > solid ? 1.0f : own / solid;
             work2[(std::size_t) k] = own * keep + mean * (1.0f - keep);
         }
         std::copy (work2.begin(), work2.begin() + bins, work.begin());
@@ -356,7 +392,7 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
             run = std::max (run * decayBelow[i], work[i] * work[i] * pw[i]);
             spread[i] = std::max (spread[i], run);
         }
-        const float offset = fastDbToPower ((float) ZR_TUNED (dnMask, -18.0) + 12.0f * voiceKeep);
+        const float offset = fastDbToPower ((float) ZR_TUNED (dnMask, -15.55) + 12.0f * voiceKeep);
         const float inverse = 1.0f / over;
         for (int k = 0; k < bins; ++k)
         {
@@ -422,6 +458,8 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
         const auto& v = frame.context->voice->at (frame.time);
         const float now = (float) smoothstep (v.voicing * v.active, 0.25, 0.6);
         speaking = std::max (now, speaking * layout.coefficient (0.35));
+        ++subFrames;
+        voicedFrames += now > 0.5f && v.partials > 1.5f ? 1 : 0;
     }
 
     for (int d = 0; d < detections; ++d)
@@ -450,7 +488,22 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
             settle = std::max (0, settle - 1);
         }
         if (! resting)
+        {
+            if (toneCount == 0)
+            {
+                const int from = detections == 2 ? d : 0, to = detections == 2 ? d + 1 : frame.channels;
+                for (int k = 0; k < bins; ++k)
+                    midRe[(std::size_t) k] = midIm[(std::size_t) k] = 0.0f;
+                for (int ch = from; ch < to; ++ch)
+                    for (int k = 0; k < bins; ++k)
+                    {
+                        midRe[(std::size_t) k] += frame.re[(std::size_t) ch][k];
+                        midIm[(std::size_t) k] += frame.im[(std::size_t) ch][k];
+                    }
+                findStandingTones (c, midRe.data(), midIm.data());
+            }
             track (c, power.data(), p, speaking);
+        }
         if (learning)
         {
             if (d == 0)
@@ -480,6 +533,12 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
     if (! resting)
     {
         ++tracked;
+        if (++toneCount >= toneSpacing)
+        {
+            toneCount = 0;
+            toneAt = (toneAt + 1) % kToneSteps;
+            ++toneSeen;
+        }
         if (++blockFill >= blockFrames)
         {
             blockFill = 0;
@@ -487,9 +546,23 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
             if (blockCount >= 4 && ++subCount >= subLength)
             {
                 subCount = 0;
+                // A stretch that was voiced from end to end shows no noise between the sounds: a held note would pass for it.
+                // The estimate may then rise by a quarter of a decibel only.
+                const bool held = voicedFrames > (int) (0.92 * subFrames);
+                voicedFrames = subFrames = 0;
+                const float creep = fastDbToPower ((float) ZR_TUNED (dnCreep, 0.25));
                 for (int d = 0; d < detections; ++d)
                 {
                     auto& c = state[(std::size_t) d];
+                    if (held)
+                        for (int k = 0; k < bins; ++k)
+                        {
+                            float lowest = 1.0e30f;
+                            for (const auto& m : c.subMin)
+                                lowest = std::min (lowest, m[(std::size_t) k]);
+                            if (lowest < 1.0e29f)
+                                c.currentMin[(std::size_t) k] = std::min (c.currentMin[(std::size_t) k], lowest * creep);
+                        }
                     std::copy (c.currentMin.begin(), c.currentMin.begin() + bins, c.subMin[(std::size_t) subIndex].begin());
                     std::copy (c.smoothPower.begin(), c.smoothPower.begin() + bins, c.currentMin.begin());
                 }

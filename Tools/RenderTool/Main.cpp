@@ -59,13 +59,14 @@ static double threadSeconds()
 static int runJob (const std::vector<std::string>& args)
 {
     const int argc = (int) args.size();
-    std::string in, out, json, side, frames;
+    std::string in, out, json, side, frames, dump;
     int block = 512, repeat = 1;
     bool align = false;
     double learnFrom = -1.0, learnTo = -1.0;
     ParamSet p;
 #ifdef ZYGOTE_TUNING
     tuning().values.clear();
+    tuning().dump.clear();
     ++tuning().generation;
 #endif
     for (int i = 0; i < argc; ++i)
@@ -77,6 +78,7 @@ static int runJob (const std::vector<std::string>& args)
         else if (a == "--side") side = next();
         else if (a == "--json") json = next();
         else if (a == "--frames") frames = next();
+        else if (a == "--dump") dump = next();
         else if (a == "--align") align = true;
         else if (a == "--block") block = std::max (1, std::atoi (next().c_str()));
         else if (a == "--repeat") repeat = std::max (1, std::atoi (next().c_str()));
@@ -202,6 +204,10 @@ static int runJob (const std::vector<std::string>& args)
             return 1;
         }
     }
+#ifdef ZYGOTE_TUNING
+    if (! dump.empty())
+        std::ofstream (dump, std::ios::binary).write (reinterpret_cast<const char*> (tuning().dump.data()), (std::streamsize) (tuning().dump.size() * sizeof (float)));
+#endif
     if (! frames.empty())
     {
         // Frames of the shared voice analysis, raw 32-bit floats in the order of VoiceFrame.

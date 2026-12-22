@@ -58,7 +58,7 @@ def scenes(voices, rng, held_out):
     out = []
     noises = other_noises(rng, held_out, len(voices))
     for (n, x), s in zip(voices, noises):
-        b, l = D.breaths(x, rng, 3, (-32, -8), held_out=held_out)
+        b, l = D.breaths(x, rng, 3, (-34, -8), held_out=held_out)
         ref = D.active_rms(x)
         y = x + b
         seg = D.speech_segments(x)
@@ -92,6 +92,9 @@ def label(frames, events, other):
     consonant = inside & ~voiced & (frames["level"] > frames["speech"] - 28)
     y = np.where(inside | voiced | (frames["snr"] < 6), 0, -1)
     y[consonant] = 2  # not a breath either, but the case that matters
+    # Irregular voice next to a pause, which the pitch analysis misses: tonal, or too loud for a breath of the recording.
+    over = frames["level"] - frames["speech"]
+    y[(y == -1) & (((over > -26) & (frames["flatness"] < 0.2)) | (over > -13))] = 2
     if other:
         y[(centre > other[0] - 256) & (centre < other[0] + other[1] + 256)] = 2
     for a, m in events:
@@ -208,16 +211,7 @@ def train(future, epochs=14, seed=1):
 
 
 def header(models):
-    def array(name, a):
-        v = ", ".join(("%.5g" % x) + ("f" if "." in ("%.5g" % x) or "e" in ("%.5g" % x) else ".0f") for x in np.asarray(a).ravel())
-        lines, line = [], "   "
-        for p in v.split(", "):
-            if len(line) + len(p) > 128:
-                lines.append(line)
-                line = "   "
-            line += " " + p + ","
-        lines.append(line.rstrip(","))
-        return f"inline constexpr float {name}[{np.asarray(a).size}] {{\n" + "\n".join(lines) + "\n};\n"
+    from .tiny import array
     out = ["#pragma once\n", "// Written by ML/zygote_ml/breath.py. Weights of Z-BreathNet, trained by this project on VCTK voices (CC BY 4.0) with",
            "// breaths and noises from Freesound (CC0). Layers: 37 values of a frame -> 12, frames side by side -> 20 -> 1.\n", "namespace zygote::repair::breathmodel", "{",
            f"inline constexpr int kInputs = {INPUTS}, kInner = {INNER}, kHidden = {HIDDEN};\n"]

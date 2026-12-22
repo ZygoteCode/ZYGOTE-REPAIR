@@ -83,3 +83,59 @@ TEST_CASE ("De-Noise leaves a clean voice almost untouched", "[denoise][fidelity
     INFO ("fidelity " << fidelity << " dB");
     CHECK (fidelity > 20.0);
 }
+
+TEST_CASE ("De-Noise: a held note stays, the whine of a machine goes", "[denoise]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (8.0 * fs);
+    // A sung note of seven seconds without vibrato: its pitch still wanders by a few cents.
+    std::vector<float> note ((size_t) n, 0.0f);
+    {
+        const auto drift = gaussian (n / 4800 + 2, 21, 1.0f);
+        double phase = 0.0, slow = 0.0;
+        for (int i = (int) fs; i < n; ++i)
+        {
+            const double u = (double) i / 4800.0, f = u - std::floor (u);
+            const double target = (1.0 - f) * drift[(size_t) u] + f * drift[(size_t) u + 1];
+            slow += (target - slow) * 0.0004;
+            phase += 2.0 * 3.14159265358979323846 * 220.0 * (1.0 + 0.007 * slow) / fs;
+            double v = 0.0;
+            for (int h = 1; h <= 14; ++h)
+                v += std::sin (h * phase) / h;
+            note[(size_t) i] = (float) (0.08 * v * std::min (1.0, (i - fs) / 2400.0));
+        }
+    }
+    const auto hiss = gaussian (n, 5, 4.0e-4f);
+    auto sung = note;
+    for (int i = 0; i < n; ++i)
+        sung[(size_t) i] += hiss[(size_t) i];
+
+    // Speech with pauses over a whine at 3215 Hz.
+    auto spoken = voice (n, fs);
+    std::vector<float> whine ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        whine[(size_t) i] = (float) (0.004 * std::sin (2.0 * 3.14159265358979323846 * 3215.0 * i / fs));
+        spoken[(size_t) i] += whine[(size_t) i] + hiss[(size_t) i];
+    }
+    const auto tone = [&] (const std::vector<float>& x, int from, int to) {
+        double c = 0.0, s = 0.0;
+        for (int i = from; i < to; ++i)
+        {
+            const double w = 0.5 - 0.5 * std::cos (2.0 * 3.14159265358979323846 * (i - from) / (to - from)), a = 2.0 * 3.14159265358979323846 * 3215.0 * i / fs;
+            c += w * x[(size_t) i] * std::cos (a);
+            s += w * x[(size_t) i] * std::sin (a);
+        }
+        return 20.0 * std::log10 (4.0 * std::sqrt (c * c + s * s) / (to - from) + 1.0e-12);
+    };
+    for (int quality = 0; quality < 3; ++quality)
+    {
+        const auto p = with ({ { Param::NoiseOn, 1 }, { Param::Quality, quality } });
+        const auto a = render (p, sung, sung, fs), b = render (p, spoken, spoken, fs);
+        const int from = (int) (6.5 * fs), to = (int) (7.9 * fs);
+        const double kept = rmsDb (a.left, from, to) - rmsDb (sung, from, to), left = tone (b.left, from, to) - tone (spoken, from, to);
+        INFO ("quality " << quality << ": the note after six seconds " << kept << " dB, the whine " << left << " dB");
+        CHECK (kept > -1.0);
+        CHECK (left < -4.0); // measured through the words as well, where the voice covers it
+    }
+}

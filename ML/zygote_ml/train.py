@@ -1,11 +1,11 @@
 """Trains one network within a fixed time.
 
-    python -m zygote_ml.train noise --net band --minutes 9
-    python -m zygote_ml.train noise --net voice --minutes 34 --batch 6
+    python -m zygote_ml.train noise --minutes 50
+    python -m zygote_ml.train reverb --minutes 30 --init noise-voice      starts from the weights of another run
 
 A run lives in ML/runs/<task>-<net>: configuration, log, last state (every two minutes, to continue after a power cut:
 start the same command again) and the best averaged weights by validation. The clock counts training time only and
-continues with the state, so the budget holds across restarts."""
+continues with the state, so the budget holds across restarts. All runs together may use two hours (ML/runs/clock.json)."""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +22,7 @@ from .mixer import FS, Mixer
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "ML" / "runs"
+LIMIT = 120 * 60  # seconds of training for all networks together
 WARM = 0.5  # seconds at the start of every example that do not count: the trackers settle
 
 
@@ -57,6 +58,21 @@ def lowest(X, count, memory):
     return torch.stack([L.real, L.imag], 1)
 
 
+def late(x, frames):
+    """x delayed by some frames (dimension 1)."""
+    return x if frames == 0 else torch.nn.functional.pad(x, (0,) * (2 * (x.dim() - 2)) + (frames, 0))[:, : x.shape[1]]
+
+
+def clock(name, seconds=None):
+    """Seconds trained by the other runs; with `seconds` it notes those of this one."""
+    path = RUNS / "clock.json"
+    c = json.loads(path.read_text()) if path.exists() else {}
+    if seconds is not None:
+        c[name] = round(seconds, 1)
+        path.write_text(json.dumps(c, indent=1))
+    return sum(v for k, v in c.items() if k != name)
+
+
 def deep_filter(X, q, order):
     """q: batch x order x 2 x frames x bins. Sum over the last `order` frames of the lowest bins."""
     low = q.shape[-1]
@@ -80,6 +96,8 @@ class Trainer:
         self.front = Front(self.dev)
         self.net = (nets.BandNet(a.groups or 2, a.layers or 2) if a.net == "band" else nets.VoiceNet(a.groups or 3, a.layers or 3)).to(self.dev)
         self.mean = nets.build(self.net.config).to(self.dev)
+        if a.init:
+            self.net.load_state_dict(torch.load(RUNS / a.init / "best.pt", map_location=self.dev, weights_only=True)["mean"])
         self.mean.load_state_dict(self.net.state_dict())
         self.opt = torch.optim.AdamW(self.net.parameters(), a.lr, (0.9, 0.98), weight_decay=0.01)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.dev.type == "cuda")
@@ -99,15 +117,16 @@ class Trainer:
 
     def scene(self, mixer, batch):
         n = int(self.a.seconds * FS)
-        mix, target = mixer.make(batch, n)
-        mark = getattr(mixer, "mark", None)
-        return (mix, target) if mark is None else (mix, target, mark)
+        return mixer.make(batch, n)
 
-    def loss(self, net, scene, details=False):
-        mix, target = scene[0], scene[1]
+    def loss(self, net, scene, ahead, details=False):
+        mix, target = scene
         X, S = self.front.stft(mix), self.front.stft(target)
         with torch.no_grad():
             f, _ = self.front.features(X)
+            f = torch.cat([f, torch.full_like(f[:, :, :1], ahead / nets.AHEAD)], 2)
+            # What the output is compared with lies `ahead` frames behind the newest frame.
+            newest, X, S = X, late(X, ahead), late(S, ahead)
             want, s, m = ideal(S, X, self.front)
         first = int(WARM * FS / 256)
         scale = 30.0 / X[:, first:].abs().pow(2).mean((1, 2), keepdim=True).sqrt().clamp(min=1e-5)
@@ -116,7 +135,7 @@ class Trainer:
                 g, p, _ = net(f)
                 q = None
             else:
-                low = lowest(X, nets.VoiceNet.LOW, self.front.memory)
+                low = lowest(newest, nets.VoiceNet.LOW, self.front.memory)
                 g, p, q, alpha = net(f, low)
         g, p = g.float(), p.float()
         # Bands that carry nothing in either signal teach nothing.
@@ -125,17 +144,13 @@ class Trainer:
         bands = ((d ** 2 + 8 * d ** 4) * weight).sum() / weight.sum().clamp(min=1)
         Y = X * (g @ self.front.spread.T)
         if q is not None:
-            fine = deep_filter(X * (g @ self.front.spread.T), q.float(), nets.VoiceNet.ORDER)
+            fine = deep_filter(newest, q.float(), nets.VoiceNet.ORDER)
             al = alpha.float()
             Y = torch.cat([al * fine + (1 - al) * Y[:, :, : nets.VoiceNet.LOW], Y[:, :, nets.VoiceNet.LOW:]], 2)
         whole = spectral_loss(Y, S, first, scale)
-        # Presence: a voice (or, for breaths, a breath) in this frame.
-        if len(scene) == 3:
-            there = scene[2].unfold(1, 256, 256).mean(2)
-            there = torch.nn.functional.pad(there, (0, X.shape[1] - there.shape[1]))[:, first:]
-        else:
-            loud = s.mean(2)
-            there = (loud > loud.amax(1, keepdim=True) * 1e-3).float()[:, first:]
+        # Presence: a voice in this frame.
+        loud = s.mean(2)
+        there = (loud > loud.amax(1, keepdim=True) * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
         total = 2.0 * bands + whole + 0.05 * seen
@@ -145,8 +160,8 @@ class Trainer:
     def check(self):
         out = torch.zeros(4, device=self.dev)
         self.mean.eval()
-        for s in self.valid:
-            t = self.loss(self.mean, [v.to(self.dev) for v in s], True)
+        for i, s in enumerate(self.valid):
+            t = self.loss(self.mean, [v.to(self.dev) for v in s], (i % 2) * nets.AHEAD, True)
             out += torch.stack([v.detach() for v in t[:4]]) / len(self.valid)
         self.mean.train()
         return out.tolist()
@@ -159,10 +174,13 @@ class Trainer:
     def rate(self):
         """Warm-up, then a cosine over the time budget (not over a number of steps: the clock decides)."""
         x = min(1.0, self.spent / (self.a.minutes * 60))
+        # (validation is not training and does not count)
         return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.03 + 0.97 * 0.5 * (1 + math.cos(math.pi * x)))
 
     def run(self):
-        a, budget = self.a, self.a.minutes * 60
+        a, name = self.a, self.dir.name
+        budget = min(self.a.minutes * 60, LIMIT - clock(name))
+        print(f"{nets.count(self.net) / 1e6:.2f} M parameters, {budget / 60:.1f} min for this run, {clock(name) / 60:.1f} used by the others", flush=True)
         log = open(self.dir / "log.txt", "a", encoding="utf-8")
         shown, saved, tick = time.time(), time.time(), time.time()
         total = torch.zeros((), device=self.dev)
@@ -170,7 +188,7 @@ class Trainer:
         while self.spent < budget and self.step < a.steps:
             for g in self.opt.param_groups:
                 g["lr"] = self.rate()
-            l = self.loss(self.net, self.scene(self.train_mix, a.batch))
+            l = self.loss(self.net, self.scene(self.train_mix, a.batch), 0 if self.step % 5 < 2 else nets.AHEAD)
             self.opt.zero_grad(set_to_none=True)
             self.scaler.scale(l).backward()
             self.scaler.unscale_(self.opt)
@@ -190,6 +208,7 @@ class Trainer:
                     torch.cuda.synchronize()
                 now = time.time()
                 self.spent += now - tick
+                clock(name, self.spent)
                 v = self.check()
                 line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} presence {v[3]:.3f}) {(now - shown) / count * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
@@ -213,13 +232,14 @@ class Trainer:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed", "breath"])
-    p.add_argument("--net", choices=["band", "voice"], default="band")
+    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed"])
+    p.add_argument("--net", choices=["band", "voice"], default="voice")
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--steps", type=int, default=10 ** 9)
-    p.add_argument("--batch", type=int, default=32)
+    p.add_argument("--batch", type=int, default=8)
+    p.add_argument("--init", default="")
     p.add_argument("--seconds", type=float, default=4.0)
-    p.add_argument("--lr", type=float, default=1.5e-3)
+    p.add_argument("--lr", type=float, default=1.2e-3)
     p.add_argument("--every", type=int, default=250)
     p.add_argument("--groups", type=int, default=0)
     p.add_argument("--layers", type=int, default=0)

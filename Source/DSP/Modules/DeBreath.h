@@ -8,7 +8,7 @@
 namespace zygote::repair
 {
 /** Z-BreathNet: probability that a frame of the shared voice analysis belongs to a breath. 37 values of a frame go through
-    12 units, the results of frames up to 128 ms back (and, when the look-ahead allows it, 21 ms ahead) through 20 more.
+    12 units, the results of frames up to 245 ms back (and, when the look-ahead allows it, 21 ms ahead) through 20 more.
     Trained by ML/zygote_ml/breath.py; the weights are in BreathModel.h. About 5000 multiplications per frame. */
 class BreathNet
 {
@@ -23,7 +23,7 @@ public:
     [[nodiscard]] float ahead() const noexcept;
 
 private:
-    static constexpr int kInner = 12, kHistory = 32;
+    static constexpr int kInner = 12, kHistory = 64;
     std::array<std::array<float, kInner>, kHistory> before {}, wide {}; // first layer of the two versions
     int count = 0;
 };

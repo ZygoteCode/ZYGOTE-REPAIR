@@ -4,7 +4,11 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from .features import BANDS, FEATURES
+from .features import BANDS
+from .features import FEATURES as MEASURES
+
+FEATURES = MEASURES + 1  # the last one says how far the output lies behind the newest frame: 0 (now) or 1 (two frames)
+AHEAD = 2
 
 
 class Groups(nn.Module):
@@ -30,7 +34,7 @@ class Groups(nn.Module):
 
 
 class BandNet(nn.Module):
-    """Small real-time network: 120 features per frame in, 40 band gains and a presence value out."""
+    """Small real-time network: 121 features per frame in, 40 band gains and a presence value out."""
 
     def __init__(self, groups=2, layers=2, inputs=FEATURES, bands=BANDS):
         super().__init__()
@@ -48,7 +52,8 @@ class BandNet(nn.Module):
 
 class VoiceNet(nn.Module):
     """Larger network: the band gains, then for every bin below 6 kHz a short complex filter over the last five frames
-    (deep filtering: Mack & Habets 2020, Schroeter et al. 2022), which restores what a gain per band cannot."""
+    (deep filtering: Mack & Habets 2020, Schroeter et al. 2022), which restores what a gain per band cannot. The same weights
+    serve two latencies: the output belongs to the newest frame, or to the one 10.7 ms before it."""
     LOW, ORDER = 128, 5
 
     def __init__(self, groups=3, layers=3, channels=24):
@@ -71,7 +76,7 @@ class VoiceNet(nn.Module):
         self.config = dict(kind="voice", groups=groups, layers=layers, channels=channels)
 
     def forward(self, x, low):
-        """x: batch x frames x 120; low: batch x 2 x frames x 128, the lowest bins divided by their running level."""
+        """x: batch x frames x 121; low: batch x 2 x frames x 128, the lowest bins divided by their running level."""
         import torch.nn.functional as F
         e1 = torch.relu(self.c1(F.pad(low, (2, 2, 1, 0))))   # 64
         e2 = torch.relu(self.c2(e1))                          # 32

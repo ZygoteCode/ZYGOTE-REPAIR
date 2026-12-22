@@ -32,7 +32,8 @@ $\max(0,\,L-(U-U_a))$, con $L$ anticipo richiesto e $U_a$ ritardo dell'analisi.
 
 **Analisi condivisa.** Ogni 5,3 ms: livello in 14 bande, pavimento di rumore per banda (minimo su 1,6 s di medie a
 memoria finita di 8 frame, per un fattore di correzione misurato banda per banda), altezza e sonorità
-dall'autocorrelazione dello spettro compresso, sibilanza, respiro, attacchi. Una media a memoria finita e non ricorsiva:
+dall'autocorrelazione dello spettro compresso, sibilanza, respiro, attacchi. Sotto una nota tenuta il pavimento sale di
+1,2 dB/s al massimo (punto 4). Una media a memoria finita e non ricorsiva:
 quella ricorsiva ricorda una voce per un terzo di secondo dopo la sua fine.
 
 *Numero di armoniche* **[originale]**: con $a_h$ altezza dell'armonica $h$ sopra gli avvallamenti vicini nello spettro
@@ -106,15 +107,34 @@ precedente e si sottrae prima del confronto: un impulso glottidale non è un cli
 
 ## 3. De-Ess
 
-Due domande diverse, due rapporti diversi **[originale]**:
+Due motori. *Leveler* (di fabbrica) e *Adaptive* usano il motore di ZYGOTE DEESS 0.5.0 (`Source/DSP/Zyda`, stesso autore e
+licenza): un test controlla che l'uscita sia la stessa, campione per campione. *Wide*, *Split*, *Spectral* e *Hybrid* sono di
+questo progetto.
 
-- *È una sibilante?* banda alta (passa-alto a $0{,}72f$, 4° ordine) contro corpo (120-3000 Hz) nello stesso istante;
-- *È troppo forte?* banda alta contro il livello **tenuto delle vocali vicine** (sale in 15 ms, scende di 6 dB/s).
+**3.1 Chi è una sibilante.** Banco di 22 filtri a terzi d'ottava, 28 descrittori ogni 0,25 ms, una rete di 16 unità addestrata su
+parlato reale: sei classi (sibilante, altra fricativa, voce, occlusiva, respiro, silenzio). Gli eventi hanno inizio e fine
+con isteresi e durata minima.
 
-Entrambi sono rapporti: il livello della registrazione non conta. La riduzione ha ginocchio di 6 dB, rapporto e limite;
-i primi 20 ms sono protetti, perché lo scoppio di una *t* porta significato. Finché non si è sentita una voce non si
-riduce nulla. Modalità: guadagno a banda intera, filtri dinamici (scaffale, campana e scaffale d'aria, identità esatta a
-0 dB), spettrale (solo i picchi sopra lo spettro lisciato su 1/6 d'ottava), ibrida.
+**3.2 Leveler: un guadagno per sibilante.** Non c'è soglia: si sceglie quanto forti devono essere le S rispetto alla voce.
+
+$$ G=L-L^{*},\qquad L^{*}=T+(1-E)\,(L-\tilde L), $$
+
+$T$ livello chiesto (*S Level*), $E$ uniformità (*S Evenness*), $\tilde L$ mediana delle ultime 20 sibilanti di quella voce. $L$ si
+conosce solo a suono finito, quindi si prevede mentre cresce, a partire dal massimo $m$ raggiunto finora:
+
+$$ L(a)=w\,m+(1-w)\,\tilde L-3{,}2+6{,}4\,e^{-a/27},\qquad w=1-0{,}55\,e^{-a/21}\qquad (a\text{ in ms}). $$
+
+Il riferimento è la **potenza media** dei frame sonori dell'ultimo secondo, non i picchi delle vocali. Il guadagno resta fermo per
+tutta la sibilante e agisce con uno scaffale che comincia sotto la sua energia. *Listen Ahead* (0,3 s di latenza) misura
+la sibilante intera prima di farla uscire.
+
+**3.3 Modalità a soglia di questo progetto.** Due rapporti **[originale]**: *è una sibilante?* banda alta (passa-alto a $0{,}72f$,
+4° ordine) contro corpo (120-3000 Hz) nello stesso istante; *è troppo forte?* banda alta contro il livello **tenuto delle
+vocali vicine** (sale in 15 ms, scende di 6 dB/s). Ginocchio di 6 dB, rapporto e limite; i primi 20 ms sono protetti, perché
+lo scoppio di una *t* porta significato.
+
+**Ipotesi scartata con i dati.** Prevedere la S naturale di una voce dalla brillantezza delle sue vocali: su 198 sibilanti di 48
+parlanti lo scarto scende solo da 7,1 a 6,7 dB. La S naturale varia troppo; nessun de-esser può sapere quanto era forte.
 
 ## 4. De-Noise
 
@@ -122,6 +142,19 @@ riduce nulla. Modalità: guadagno a banda intera, filtri dinamici (scaffale, cam
 (Gerkmann e Hendriks 2012); il secondo il minimo, su 0,9-3,4 s, di medie a memoria finita di circa 70 ms, corretto con una
 tabella misurata per durata e qualità (l'idea del minimo è di Martin 2001). La ricorsione può allontanarsi dal minimo
 solo di un fattore che dipende dal fatto che qualcuno stia parlando.
+
+**Note tenute [originale].** Un minimo cercato per 1,8 s scambia per rumore una nota cantata più lunga. Un tratto sonoro da un capo
+all'altro (oltre il 92 % dei frame con almeno due armoniche) non dice nulla sul fondo: lì la stima può salire solo di 0,25 dB
+ogni 0,2 s, circa 1,2 dB/s. La stessa regola vale per il pavimento dell'analisi condivisa.
+
+**Fischi delle macchine [originale].** La stima è liscia in frequenza, quindi un picco è di solito voce e si taglia. Fa eccezione
+un picco che mantiene la **fase** a distanza di mezzo secondo. Con $X_t$ spettro del bin e $\Delta\approx0{,}51$ s,
+
+$$ R=\left|\left\langle \frac{X_t\,X^{*}_{t-\Delta}}{|X_t|\,|X_{t-\Delta}|}\right\rangle_{2\,s}\right| . $$
+
+Un fischio o un ronzio danno $R\approx1$. Una voce no: una deriva di 1 Hz ruota la fase di $2\pi\Delta\approx3$ rad. La media delle sole
+direzioni fa sì che le parole forti non pesino più delle pause. Resta anche la regola di durata per le bande strette di
+rumore, che non hanno fase.
 
 **Guadagno.** Ampiezza log-spettrale (Ephraim e Malah 1985) con SNR a priori *decision-directed* in due passi (Plapous et
 al. 2006) e peso di presenza; mascheramento simultaneo (12 dB per banda critica verso l'alto, 27 verso il basso): il
@@ -149,11 +182,24 @@ spettro medio.
 
 ## 6. De-Plosive
 
-Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il
+**Trovarla.** Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il
 suo livello medio attuale più la differenza abituale **[originale]**. Un evento comincia quando il livello basso supera
 questo valore di un margine e sale di oltre 7 dB in 25 ms; finisce quando torna vicino, o quando dura troppo (vento,
-musica: da lì in poi non si tocca). Riduzione verso il livello di prima, con passa-alto a fase lineare se c'è anticipo,
-con filtri dinamici altrimenti.
+musica: da lì in poi non si tocca).
+
+**Toglierla [originale].** Quattro bande con bordi a 0,4, 0,85, 1,7 e 3,4 volte la frequenza di fuoco, a fase lineare se c'è almeno 6 ms di
+anticipo, altrimenti una scala di scaffali dinamici.
+
+- *Due bande basse:* la voce vi ha un livello suo, $V_b=\min(U_b+2{,}4,\;M+D_b)$ dB, con $U_b$ livello abituale, $M$ livello attuale fra 0,7 e
+  4 kHz e $D_b$ differenza abituale; fuori dalle parti sonore si abbassa ancora. Ciò che sta sopra $\max(V_b,\text{livello di prima})$ è
+  soffio.
+- *Due bande alte:* contengono la prima formante, il cui livello segue la vocale, quindi $V_b$ non basta. Lì il soffio si
+  **prevede dal basso**: è turbolenza filtrata, perde almeno 12 dB per ottava oltre un angolo che si legge nel rapporto $\tau$ fra
+  le due bande basse. Con $B_1$ potenza del soffio nella seconda banda e $P_b$ potenza misurata,
+
+$$ G_b=1-\frac{B_1\,10^{-(c_b+k_b\tau)/10}}{P_b},\qquad k_2=0{,}65,\;k_3=0{,}8 . $$
+
+La coda del soffio continua nelle bande basse mentre la voce è già cominciata: l'evento si chiude solo quando tacciono anche loro.
 
 ## 7. De-Wind
 
@@ -213,7 +259,7 @@ consonanti passano di proposito.
 
 Tre stadi.
 
-**9.1 Predizione dal proprio passato.** Stesso predittore del punto 8, con $R=Y$ e prima presa dopo oltre 20 ms: ciò che segue
+**9.1 Predizione dal proprio passato.** Stesso predittore del punto 8, con $R=Y$ e prima presa dopo 48 ms: ciò che segue
 linearmente dal passato è riverbero e si sottrae **con la sua fase** (WPE ricorsivo, Nakatani et al. 2010; Yoshioka e
 Nakatani 2012). Peso: potenza del suono diretto stimato all'uscita. Una sottrazione che *aumenta* la potenza di un bin è
 un errore e si annulla.
@@ -233,7 +279,7 @@ costa molto, starne sotto poco. I punteggi si sommano con memoria di alcuni seco
 modelli si pesano come probabilità a posteriori: **nessuna stima unica del $T_{60}$**, ma una media di stanze plausibili.
 
 **9.3 Guadagno.** Log-spettrale contro la potenza tarda; per stereo si può aggiungere la parte diffusa (ciò che i canali non
-condividono). Armoniche della voce e attacchi protetti. *Early Reflections* accorcia $D$ da circa 66 a 22 ms.
+condividono). Armoniche della voce e attacchi protetti. *Early Reflections* accorcia $D$ da circa 79 a 34 ms.
 
 ## 10. Mouth De-Click
 
@@ -245,11 +291,22 @@ Nessuna statistica di curtosi, di proposito.
 
 ## 11. De-Breath
 
-Un respiro è un evento, non un frame: rumoroso, non sonoro, sotto la voce e sopra la stanza, più lungo di una consonante e
-più corto di un passaggio di rumore. La durata richiesta cresce se una voce è finita da meno di 200 ms o se il suono è
-forte. Prima della conferma la riduzione cresce con il quadrato del tempo trascorso. *Natural* porta i respiri forti a un
-livello sotto la voce, *Controlled* li abbassa tutti della stessa quantità, *Remove* li sostituisce con il tono della stanza
-registrato nella stessa ripresa (ultimi 0,35 s di quiete, in un ciclo con dissolvenza).
+**Riconoscerlo: Z-BreathNet.** Una rete piccola (3137 pesi, circa 5000 moltiplicazioni ogni 5,3 ms) legge 37 valori per frame
+dell'analisi condivisa: 12 unità per frame, poi 20 sui frame di 245 ms di passato e, quando la latenza lo consente, 21 ms
+di futuro. È addestrata da questo progetto (`ML/zygote_ml/breath.py`) su voci VCTK e TSP con respiri e altri rumori veri (Freesound,
+CC0). Su parlanti e respiri mai visti:
+
+| Rilevatore | AUC respiro contro consonante | Consonanti prese per respiri |
+|---|---|---|
+| Criterio a regole (resta come *DSP*) | 0,785 | - |
+| Z-BreathNet, senza futuro | 0,995 | 2,4 % |
+| Z-BreathNet, con 21 ms di futuro | 0,996 | 1,9 % |
+
+**Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
+richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
+trascorso. *Natural* porta i respiri forti a un livello sotto la voce, *Controlled* li abbassa tutti della stessa quantità,
+*Remove* li sostituisce con il tono della stanza registrato nella stessa ripresa (ultimi 0,35 s di quiete, in un ciclo con
+dissolvenza).
 
 ## 12. Limiti dichiarati
 

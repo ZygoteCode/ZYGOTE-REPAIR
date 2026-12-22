@@ -2,6 +2,8 @@
 
 #include "DSP/Core/FastMath.h"
 #include "DSP/Core/Tune.h"
+#include "DSP/Modules/MouthModel.h"
+#include "DSP/Neural/TinyNet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -102,6 +104,97 @@ void MouthDeClick::analyse (Channel& c) noexcept
     out[kBands] = sum (bodyLow, bodyHigh);
 }
 
+/** What the network sees of a frame. Levels in dB / 20: the frame itself against the speech; its difference to seven
+    places around it (medians of 18 .. 8 ms and 7.3 .. 3.3 ms before, 2.7 and 1.3 ms before, the same after up to 6 ms) and to
+    one pitch period before; then what the shared analysis says. 117 values. */
+namespace
+{
+constexpr int kMouthInputs = 117;
+}
+
+float MouthDeClick::ask (const Channel& c, std::int64_t frame, const VoiceFrame& v, [[maybe_unused]] double time) const noexcept
+{
+    constexpr int B = kBands + 1;
+    const float* now = levels (c, frame);
+    // Cheap test first: something must have risen within the last few milliseconds and gone down again.
+    {
+        const float* early = levels (c, frame - 5);
+        const float* late = levels (c, frame + 5);
+        float rise = 0.0f, fall = 0.0f;
+        for (int b = 0; b < kBands; ++b)
+        {
+            rise = std::max (rise, now[b] - early[b]);
+            fall = std::max (fall, now[b] - late[b]);
+        }
+        if (std::max (rise, fall) < 4.0f)
+            return -20.0f;
+    }
+    std::array<float, (std::size_t) kMouthInputs> x;
+    std::size_t at = 0;
+    const auto put = [&x, &at] (float dB) { x[at++] = std::clamp (dB, -60.0f, 60.0f) / 20.0f; };
+    for (int b = 0; b < B; ++b)
+        put (now[b] - v.speechLevelDb);
+    const auto median = [&] (int b, int from, int to) {
+        std::array<float, 24> s;
+        int n = 0;
+        for (int j = from; j <= to; ++j)
+            s[(std::size_t) n++] = levels (c, frame + j)[b];
+        std::nth_element (s.begin(), s.begin() + n / 2, s.begin() + n);
+        return s[(std::size_t) (n / 2)];
+    };
+    const int far = std::min (behind, 27);
+    for (int b = 0; b < B; ++b)
+        put (now[b] - median (b, -far, -std::min (12, far)));
+    for (int b = 0; b < B; ++b)
+        put (now[b] - median (b, -std::min (11, far), -5));
+    for (const int j : { -4, -2, 2, 4 })
+        for (int b = 0; b < B; ++b)
+            put (now[b] - levels (c, frame + j)[b]);
+    for (int b = 0; b < B; ++b)
+        put (now[b] - median (b, 5, std::clamp (ahead, 5, 9)));
+    const double step = hop / fs;
+    const int period = v.voicing > 0.3f && v.f0 > 0.0f ? (int) std::lround (1.0 / (v.f0 * step)) : 0;
+    for (int b = 0; b < B; ++b)
+        put (period > 1 && period < behind ? now[b] - std::max (levels (c, frame - period)[b], std::max (levels (c, frame - period - 1)[b], levels (c, frame - period + 1)[b])) : 0.0f);
+    x[at++] = v.voicing;
+    x[at++] = v.sibilance;
+    x[at++] = v.breath;
+    x[at++] = v.partials / 8.0f;
+    x[at++] = period > 0 ? std::log2 (v.f0 / 150.0f) : 0.0f;
+    x[at++] = std::clamp (v.onset, -20.0f, 40.0f) / 10.0f;
+    x[at++] = std::clamp (v.levelDb - v.speechLevelDb, -60.0f, 20.0f) / 20.0f;
+    x[at++] = std::clamp (v.snrDb, 0.0f, 60.0f) / 20.0f;
+    x[at++] = v.flatness;
+#ifdef ZYGOTE_TUNING
+    if (ZR_TUNED (moDump, 0.0) > 0.0)
+    {
+        auto& d = tuning().dump;
+        d.push_back ((float) time);
+        d.insert (d.end(), x.begin(), x.end());
+        return -20.0f;
+    }
+#endif
+    std::array<float, 24> first;
+    std::array<float, 12> second;
+    float odds = 0.0f;
+    tinyLayer (mouthmodel::kFirst, mouthmodel::kFirstBias, kMouthInputs, 24, x.data(), first.data());
+    tinyLayer (mouthmodel::kSecond, mouthmodel::kSecondBias, 24, 12, first.data(), second.data());
+    tinyLayer (mouthmodel::kLast, mouthmodel::kLastBias, 12, 1, second.data(), &odds, false);
+#ifdef ZYGOTE_TUNING
+    if (ZR_TUNED (moDump, 0.0) < 0.0)
+        tuning().dump.push_back (odds); // to compare with Python
+#endif
+    // Two thresholds: a click that is gone 2.7 ms later on both sides, and the longer smacks. The guards ask for more proof
+    // where a mistake costs more.
+    float brief = -60.0f;
+    for (int b = 0; b < kBands; ++b)
+        brief = std::max (brief, now[b] - std::max (levels (c, frame - 4)[b], levels (c, frame + 4)[b]));
+    const float w = (float) smoothstep (brief, 6.0, 14.0);
+    const float asked = (float) (w * thresholdClick + (1.0f - w) * thresholdMouth);
+    const float near = (float) (ZR_TUNED (mnConsonant, 2.0) * (consonant - 0.6) * v.active + ZR_TUNED (mnBreath, 3.0) * (breathing - 0.5) * v.breath);
+    return (float) ZR_TUNED (mnSlope, 1.0) * (odds - asked - near);
+}
+
 /** Score of a frame: dB above both sides, corrected by the guards; above zero it is a click. */
 float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFrame& v) const noexcept
 {
@@ -124,7 +217,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
     std::array<float, kFrames / 2> side;
     for (int scale = 0; scale < 2; ++scale)
     {
-        const int guard = std::max (4, (int) std::lround ((scale == 0 ? ZR_TUNED (moGuard1, 0.0033) : ZR_TUNED (moGuard2, 0.0075)) / step));
+        const int guard = std::max (4, (int) std::lround ((scale == 0 ? ZR_TUNED (moGuard1, 0.002455) : ZR_TUNED (moGuard2, 0.006972)) / step));
         if (guard >= ahead + 1 && scale == 1)
             continue;
         std::array<float, kBands> excess;
@@ -133,7 +226,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
             int n = 0;
             for (int j = from; j <= to; ++j)
                 side[(std::size_t) n++] = levels (c, frame + j)[b];
-            const auto high = side.begin() + std::min (n - 1, (int) (ZR_TUNED (moQuantile, 0.75) * n));
+            const auto high = side.begin() + std::min (n - 1, (int) (ZR_TUNED (moQuantile, 0.51) * n));
             std::nth_element (side.begin(), high, side.begin() + n);
             return *high;
         };
@@ -152,7 +245,7 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
             const float e = now[b] - reference;
             excess[(std::size_t) b] = e;
             const float w = std::max (0.0f, e);
-            iso += w * w / (w + (float) ZR_TUNED (moStep, 1.0) * std::abs (after - before) + 1.0e-3f);
+            iso += w * w / (w + (float) ZR_TUNED (moStep, 1.453) * std::abs (after - before) + 1.0e-3f);
             isoWeight += w;
         }
         // The five most conspicuous bands: a click rings at one or two frequencies.
@@ -171,12 +264,12 @@ float MouthDeClick::judge (const Channel& c, std::int64_t frame, const VoiceFram
         float high = 0.0f;
         for (int b = 0; b < kBands; ++b)
             high = std::max (high, now[b]);
-        s *= 1.0f - (float) (consonant * ZR_TUNED (moIso, 0.6)) * (1.0f - isolation);
-        s -= (float) (consonant * ZR_TUNED (moLoud, 4.0) * smoothstep (high - v.speechLevelDb, ZR_TUNED (moLoud0, -26.0), ZR_TUNED (moLoud0, -26.0) + 16.0));
-        s -= (float) (consonant * ZR_TUNED (moVoiced, 0.0)) * voiced;
-        s -= (float) (consonant * ZR_TUNED (moHiss, 0.0)) * v.sibilance;
-        s -= (float) (consonant * ZR_TUNED (moBody, 8.0) * smoothstep (body - s, -4.0, 4.0) * smoothstep (now[kBands] - high, -6.0, 6.0));
-        s -= (float) (breathing * ZR_TUNED (moBreath, 8.0) * v.breath);
+        s *= 1.0f - (float) (consonant * ZR_TUNED (moIso, 1.003)) * (1.0f - isolation);
+        s -= (float) (consonant * ZR_TUNED (moLoud, 10.88) * smoothstep (high - v.speechLevelDb, ZR_TUNED (moLoud0, -29.22), ZR_TUNED (moLoud0, -29.22) + 16.0));
+        s -= (float) (consonant * ZR_TUNED (moVoiced, 1.367)) * voiced;
+        s -= (float) (consonant * ZR_TUNED (moHiss, 7.734)) * v.sibilance;
+        s -= (float) (consonant * ZR_TUNED (moBody, 4.702) * smoothstep (body - s, -4.0, 4.0) * smoothstep (now[kBands] - high, -6.0, 6.0));
+        s -= (float) (breathing * ZR_TUNED (moBreath, 12.46) * v.breath);
         s -= (float) (scale == 0 ? thresholdClick : thresholdMouth);
         best = std::max (best, s);
     }
@@ -214,8 +307,17 @@ void MouthDeClick::repair (Channel& c, std::int64_t frame, const std::array<floa
 void MouthDeClick::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
-    thresholdClick = ZR_TUNED (moBase1, 14.0) - 14.0 * p.unit (Param::MouthClicks);
-    thresholdMouth = ZR_TUNED (moBase2, 14.0) - 14.0 * p.unit (Param::MouthSensitivity);
+    network = p.choice (Param::MouthEngine) == 0;
+    if (network)
+    {
+        thresholdClick = ZR_TUNED (mnBase1, 0.8) + 12.0 * (0.5 - p.unit (Param::MouthClicks));
+        thresholdMouth = ZR_TUNED (mnBase2, 0.8) + 12.0 * (0.5 - p.unit (Param::MouthSensitivity));
+    }
+    else
+    {
+        thresholdClick = ZR_TUNED (moBase1, 13.99) - 14.0 * p.unit (Param::MouthClicks);
+        thresholdMouth = ZR_TUNED (moBase2, 21.66) - 14.0 * p.unit (Param::MouthSensitivity);
+    }
     consonant = p.unit (Param::MouthConsonant);
     breathing = p.unit (Param::MouthBreath);
     const float deepest = (float) -p.get (Param::MouthReduction), strength = (float) p.unit (Param::MouthRepair);
@@ -264,7 +366,7 @@ void MouthDeClick::process (float* const* x, int channels, int n, const ModuleCo
         for (int c = 0; c < channels; ++c)
         {
             auto& ch = channel[(std::size_t) c];
-            const float s = judge (ch, judged, v);
+            const float s = network ? ask (ch, judged, v, (double) ((judged + 1) * hop - size / 2)) : judge (ch, judged, v);
             // Adaptive: where the score is always restless (creaky voice, crackle) more is asked for.
             const double t = hop / fs;
             ch.usual += s > ch.usual ? 0.05 * std::min (6.0, s - ch.usual) : -t / 0.35 * ch.usual;

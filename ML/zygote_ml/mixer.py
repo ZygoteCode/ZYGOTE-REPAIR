@@ -68,9 +68,6 @@ class Mixer:
         self.singing = Pool(f"singing.{split}", 20 if train else 6, device, seed + 1)
         self.noise = Pool(f"noise.{split}", noise_minutes if train else 20, device, seed + 2)
         self.rooms = torch.from_numpy(np.load(CACHE / f"rooms.{split}.npy")).to(device)
-        if task == "breath":
-            self.breath = Pool("breath.train", 60, device, seed + 3)
-            self.starts = torch.tensor(self.breath.info["starts"], device=device)
 
     # ---- random numbers
     def u(self, lo, hi, *shape):
@@ -178,7 +175,27 @@ class Mixer:
         v = self.sounds(b, n) * loudness(wet)[:, None] * 10 ** (-self.u(18, 45, b, 1) / 20) * self.chance(0.6, b)
         return self.level(wet + v, near + v)
 
+    def bursts(self, s, n):
+        """Air bursts of p, b and t: low-passed turbulence with a fast rise, 15 - 120 ms long, mostly where the voice begins."""
+        b = s.shape[0]
+        t = torch.arange(n, device=self.device) / FS
+        corner, steep = self.u(35, 220, b, 1), self.u(3.0, 6.0, b, 1)
+        y = self.shaped(b, n, lambda f: 1 / (1 + (f[None] / corner) ** steep))
+        y = y + self.u(0, 2, b, 1) * torch.cos(2 * math.pi * (self.u(8, 45, b, 1) * t + self.u(0, 1, b, 1)))
+        e = s.unfold(1, 960, 480).pow(2).mean(2) + 1e-9
+        rise = torch.nn.functional.pad(torch.log10(e[:, 3:] / e[:, :-3]).clamp(0, 3), (0, 3))
+        env = torch.zeros(b, n, device=self.device)
+        for _ in range(5):
+            at = torch.multinomial(rise ** 2 + 0.02, 1, generator=self.g).float() * 480 / FS + self.u(-0.03, 0.03, b, 1)
+            up, down = 10 ** self.u(-3.0, -1.9, b, 1), 10 ** self.u(-1.9, -0.95, b, 1)
+            d = t - at
+            env = torch.maximum(env, torch.where(d < 0, torch.clamp(1 + d / up, min=0), torch.exp(-d / down)) * 10 ** (self.u(-16, 4, b, 1) / 20) * self.chance(0.6, b))
+        y = y * env
+        peak = lambda v: v.abs().amax(1, keepdim=True).clamp(min=1e-6)
+        return y / peak(y) * peak(s) * 10 ** (self.u(-10, 9, b, 1) / 20)
+
     def make_wind(self, b, n):
+        """Turbulence at the microphone: wind, the air bursts of plosives, or both."""
         s = self.voice(b, n)
         h, _ = self.responses(b)
         s = torch.where(self.chance(0.3, b) > 0, convolve(s, h), s)
@@ -188,10 +205,10 @@ class Mixer:
         gust = torch.nn.functional.interpolate(self.u(-28, 6, b, 1, k), n, mode="linear", align_corners=True)[:, 0]
         flutter = torch.nn.functional.interpolate(self.n(b, 1, 64) * 3.0, n, mode="linear", align_corners=True)[:, 0]
         w = w * 10 ** ((gust + flutter) / 20)
-        w = w / loudness(w)[:, None]
-        none = self.chance(0.12, b)
-        back = self.sounds(b, n) * 10 ** (-self.u(20, 40, b, 1) / 20) * self.chance(0.5, b) * loudness(s)[:, None]
-        w = w * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20) * (1 - none)
+        w = w / loudness(w)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20)
+        kind = self.u(0, 1, b, 1)  # a tenth without any defect
+        w = w * ((kind > 0.1) & (kind < 0.75)).float() + self.bursts(s, n) * (kind > 0.55).float()
+        back = self.sounds(b, n) * 10 ** (-self.u(20, 45, b, 1) / 20) * self.chance(0.5, b) * loudness(s)[:, None]
         return self.level(s + w + back, s + back)
 
     def instruments(self, b, n):
@@ -230,27 +247,3 @@ class Mixer:
         v = self.colour(convolve(v, h), 8.0)
         v = v / loudness(v)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(2, 30, b, 1) / 20)
         return self.level(s + v, s)
-
-    def make_breath(self, b, n):
-        """Target: the same voice without the added breaths; the third value marks where they are."""
-        s = self.voice(b, n, 0.25)
-        e = s.unfold(1, 960, 240).pow(2).mean(2)
-        quiet = e < e.amax(1, keepdim=True) * 1e-3
-        v = torch.zeros_like(s)
-        mark = torch.zeros_like(s)
-        for _ in range(3):
-            k = torch.randint(0, len(self.starts) - 1, (b,), device=self.device, generator=self.g)
-            # A place where the voice is silent, if there is one.
-            place = torch.multinomial(quiet.float() + 1e-4, 1, generator=self.g)[:, 0] * 240
-            for i in range(b):
-                a, z = int(self.starts[k[i]]), int(self.starts[k[i] + 1])
-                p = int(place[i])
-                m = min(z - a, n - p)
-                if m > FS // 10 and mark[i, max(0, p - 2400): p + m + 2400].max() == 0:
-                    v[i, p: p + m] = self.breath.data[a: a + m].float() / 32768
-                    mark[i, p: p + m] = 1
-        v = v / 0.05 * loudness(s)[:, None] * 10 ** (-self.u(8, 32, b, 1) / 20)
-        back = self.sounds(b, n) * 10 ** (-self.u(25, 60, b, 1) / 20) * loudness(s)[:, None]
-        mix, target = self.level(s + v + back, s + back)
-        self.mark = mark
-        return mix, target

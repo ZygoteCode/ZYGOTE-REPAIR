@@ -122,7 +122,7 @@ ZR_BOOL   (BleedLearn,        "bleedLearn",       "Learn",                  DeBl
 ZR_CHOICE (NoiseMode,         "noiseMode",        "Mode",                   DeNoise, 1, "Spectral|Voice|Broadband|Adaptive|Neural|Hybrid")
 ZR_FLOAT  (NoiseReduction,    "noiseReduction",   "Reduction",              DeNoise, 0, 48, 14, 0, Db)
 ZR_FLOAT  (NoiseThreshold,    "noiseThreshold",   "Threshold",              DeNoise, -12, 12, 0, 0, Db)
-ZR_FLOAT  (NoiseSensitivity,  "noiseSensitivity", "Sensitivity",            DeNoise, 0, 100, 50, 0, Percent)
+ZR_FLOAT  (NoiseSensitivity,  "noiseSensitivity", "Sensitivity",            DeNoise, 0, 100, 45, 0, Percent)
 ZR_CHOICE (NoiseProfile,      "noiseProfile",     "Noise Profile",          DeNoise, 0, "Automatic|Learned|Learned + Automatic")
 ZR_BOOL   (NoiseLearn,        "noiseLearn",       "Learn",                  DeNoise, 0)
 ZR_FLOAT  (NoiseAdaptive,     "noiseAdaptive",    "Adaptation Speed",       DeNoise, 0, 100, 50, 0, Percent)
@@ -153,6 +153,7 @@ ZR_FLOAT  (ReverbWidth,       "reverbWidth",      "Stereo Width",           DeRe
 ZR_FLOAT  (ReverbArtifact,    "reverbArtifact",   "Artifact Control",       DeReverb, 0, 100, 60, 0, Percent)
 
 // ---- Z-MOUTH DECLICK --------------------------------------------------------------------------------
+ZR_CHOICE (MouthEngine,       "mouthEngine",      "Detector",               MouthDeClick, 0, "Neural|DSP")
 ZR_FLOAT  (MouthSensitivity,  "mouthSensitivity", "Mouth Sensitivity",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthClicks,       "mouthClicks",      "Click Sensitivity",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthSize,         "mouthSize",        "Event Size",             MouthDeClick, 2, 60, 18, 15, Ms)

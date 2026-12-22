@@ -59,6 +59,8 @@ void BreathNet::reset() noexcept
 
 void BreathNet::push (const VoiceFrame& v) noexcept
 {
+    static_assert (kInner == breathmodel::kInner && kAhead == kAheadOffsets[std::size (kAheadOffsets) - 1]);
+    static_assert (kHistory > kAhead - kAheadOffsets[0] && kHistory > -kNowOffsets[0], "the first layer has to remember every frame that is asked for");
     const auto x = describe (v);
     const auto slot = (std::size_t) (count++ % kHistory);
     firstLayer (x, kNowFrame, kNowFrameBias, before[slot]);
@@ -89,12 +91,12 @@ float lastLayers (const History& h, int newest, const int (&offsets)[Offsets], c
 
 float BreathNet::now() const noexcept
 {
-    return count < 30 ? 0.0f : lastLayers (before, (count - 1) % kHistory, kNowOffsets, kNowJoin, kNowJoinBias, kNowLast, kNowLastBias[0]);
+    return count < 52 ? 0.0f : lastLayers (before, (count - 1) % kHistory, kNowOffsets, kNowJoin, kNowJoinBias, kNowLast, kNowLastBias[0]);
 }
 
 float BreathNet::ahead() const noexcept
 {
-    return count < 30 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, kAheadOffsets, kAheadJoin, kAheadJoinBias, kAheadLast, kAheadLastBias[0]);
+    return count < 52 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, kAheadOffsets, kAheadJoin, kAheadJoinBias, kAheadLast, kAheadLastBias[0]);
 }
 
 // ---- the module -------------------------------------------------------------------------------------------
@@ -193,7 +195,13 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
         start = last = frame;
     }
     else if (evidence >= keep)
+    {
+        // A dip of up to 30 ms inside a breath belongs to it.
+        if (confirmed && ! rejected)
+            for (std::int64_t f = last + 1; f < frame; ++f)
+                plan[(std::size_t) (f & (kFrames - 1))] = wantedDb;
         last = frame;
+    }
     else if (voice || (double) (frame - last) * frameSeconds > 0.03)
     {
         finish (last + 1, voice, context);
@@ -204,6 +212,8 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     noiseSum += v.noiseDb;
     sureSum += evidence;
 
+    if (evidence < keep)
+        return; // perhaps its end: the frame keeps its level until the breath is heard again
     const double duration = (double) (frame - start + 1) * frameSeconds;
     if (duration > 0.001 * p.get (Param::BreathMaximum))
     {
@@ -289,6 +299,13 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
         else
         {
             net.push (v);
+#ifdef ZYGOTE_TUNING
+            if (ZR_TUNED (brDump, 0.0) > 0.0)
+            {
+                tuning().dump.push_back (net.now()); // to compare with Python
+                tuning().dump.push_back (net.ahead());
+            }
+#endif
             decide (w, lag == 0 ? net.now() : net.ahead(), centre / hop - lag, context);
         }
         // The same stretch in the module's own signal, when it has already arrived and is still in the line.

@@ -73,7 +73,7 @@ void VoiceAnalyzer::reset() noexcept
     floorPower.fill (1.0e-12);
     for (auto& s : subMin)
         s.fill (1.0e30);
-    subIndex = subCount = warm = 0;
+    subIndex = subCount = warm = voicedFrames = 0;
     speechLevel = -22.0; // assumed until a voice has been heard
     speechHold = 0.0;
     cohXX = cohYY = cohXY = 0.0;
@@ -153,8 +153,17 @@ void VoiceAnalyzer::analyse() noexcept
     if (++subCount >= subLength)
     {
         subCount = 0;
+        // A stretch voiced from end to end shows no floor: a held note would pass for it. The floor may then rise by a
+        // quarter of a decibel only (1.2 dB per second).
+        const bool held = voicedFrames > (int) (0.92 * subLength);
+        voicedFrames = 0;
         for (int b = 0; b < kBands; ++b)
         {
+            double lowest = 1.0e29;
+            for (const double m : subMin[(std::size_t) b])
+                lowest = std::min (lowest, m);
+            if (held && lowest < 1.0e28)
+                currentMin[(std::size_t) b] = std::min (currentMin[(std::size_t) b], 1.0593 * lowest);
             subMin[(std::size_t) b][(std::size_t) subIndex] = currentMin[(std::size_t) b];
             currentMin[(std::size_t) b] = smooth[(std::size_t) b];
         }
@@ -195,6 +204,7 @@ void VoiceAnalyzer::analyse() noexcept
     }
 
     estimatePitch (f, total);
+    voicedFrames += f.voicing > 0.5f && f.partials > 1.5f ? 1 : 0;
 
     // Onset of the voice range against the frames 16 .. 32 ms earlier.
     {

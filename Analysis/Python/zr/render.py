@@ -32,6 +32,7 @@ class Job:
     report: bool = False
     frames: bool = False                    # with report: adds the shared analysis as report["frames"]
     repeat: int = 1
+    dump: int = 0                           # with report: columns of the detector rows returned as report["dump"]
 
 
 def render(jobs: list[Job], threads: int = 5) -> list:
@@ -63,6 +64,8 @@ def render(jobs: list[Job], threads: int = 5) -> list:
                 a += ["--json", str(d / f"o{k}.json")]
             if j.frames:
                 a += ["--frames", str(d / f"f{k}.bin")]
+            if j.dump:
+                a += ["--dump", str(d / f"d{k}.bin")]
             for n, v in j.sets.items():
                 a += ["--set", f"{n}={v}"]
             for n, v in j.tune.items():
@@ -82,6 +85,8 @@ def render(jobs: list[Job], threads: int = 5) -> list:
                 f = np.fromfile(d / f"f{k}.bin", np.float32).reshape(-1, len(FRAME) + 28)
                 r["frames"] = {n: f[:, i] for i, n in enumerate(FRAME)}
                 r["frames"]["band"], r["frames"]["floor"] = f[:, len(FRAME): len(FRAME) + 14], f[:, len(FRAME) + 14:]
+            if j.dump:
+                r["dump"] = np.fromfile(d / f"d{k}.bin", np.float32).reshape(-1, j.dump)
             result.append((y, r))
         return result
 
