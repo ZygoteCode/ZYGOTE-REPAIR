@@ -4,8 +4,10 @@ a minute on the processor, evaluated once per frame (5.3 ms).
     python -m zygote_ml.breath data      frames of voices with real breaths and other noises placed in the pauses
     python -m zygote_ml.breath train     two versions: without future frames, and with 21 ms of them; writes the header
 
-Voices: VCTK (CC BY 4.0). Breaths and other noises: Freesound recordings of the DNS challenge (CC0), one tenth of the
-files kept for tests. Figures on PTDB-TUG speakers come from scripts outside this module."""
+Voices: VCTK (CC BY 4.0) with breaths and other noises placed in their pauses: Freesound recordings of the DNS challenge (CC0), one
+tenth of the files kept for tests. And readers of LibriVox (public domain), who breathe by themselves: in the dry recording the
+present network finds these breaths surely, and the same recording goes on in a measured or computed room, where they have to be
+found again. Figures on PTDB-TUG speakers come from scripts outside this module."""
 from __future__ import annotations
 
 import sys
@@ -118,6 +120,84 @@ def label(frames, events, other, t60=0.0):
     return y
 
 
+def spaces(split):
+    from .mixer import CACHE
+    return np.load(CACHE / f"spaces.{split}.npy", mmap_mode="r")
+
+
+def readers(count, seconds, seed, split):
+    """Cuts of dry, quiet recordings of read books."""
+    import json
+
+    from .mixer import CACHE
+    x, info = np.load(CACHE / f"books.{split}.npy", mmap_mode="r"), json.loads((CACHE / f"books.{split}.json").read_text())
+    rng = np.random.default_rng(seed)
+    dry = [i for i, n in enumerate(info["notes"]) if n["decay"] >= 300 and n["range"] >= 48]
+    out = []
+    for k in range(count):
+        i = dry[k % len(dry)]
+        a = int(rng.integers(info["starts"][i], info["starts"][i + 1] - int(seconds * FS)))
+        out.append((info["notes"][i]["file"], x[a: a + int(seconds * FS)].astype(np.float32) / 32768 * 1.6))
+    return out
+
+
+def natural(job):
+    """One share of the cuts with their own breaths: (features, labels, clip number)."""
+    voices, split, seed, first = job
+    rng, rooms = np.random.default_rng(seed), spaces(split)
+    dry = render([Job(x, sets=dict(breathOn=1, breathMode=1), report=True, frames=True) for _, x in voices], 1)
+    wet, about = [], []
+    for (_, x), (_, r) in zip(voices, dry):
+        events = [(int(e["start"]), int(e["length"])) for e in r["events"] if e["type"] == "Breath" and e.get("confidence", 1) > 0.75]
+        y, t60 = x, 0.0
+        if rng.random() < 0.75:
+            h = np.asarray(rooms[int(rng.integers(len(rooms)))], np.float32)
+            y = fftconvolve(x, h[48:])[: len(x)]
+            d = 10 * np.log10(np.cumsum(h[::-1].astype(float) ** 2)[::-1] / np.sum(h.astype(float) ** 2) + 1e-12)
+            t60 = float(np.argmax(d < -25) - np.argmax(d < -5)) / FS * 3
+        noise = M.coloured(len(x), float(rng.uniform(-6, 0)), int(rng.integers(1 << 30)))
+        y = y + noise / D.rms(noise) * D.active_rms(y) * 10 ** (rng.uniform(-72, -36) / 20)
+        X, f = np.fft.rfft(y), np.maximum(np.fft.rfftfreq(len(y), 1 / FS), 60)
+        y = np.fft.irfft(X * (f / 1000) ** (rng.uniform(-3, 3) / 6.02), len(y))
+        if rng.random() < 0.2:
+            y = D.narrowed(y, 3400 * 5 ** rng.random())
+        wet.append((y * 0.06 / D.active_rms(y) * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32))
+        about.append((r["frames"], events, t60))
+    out = render([Job(y, report=True, frames=True) for y in wet], 1)
+    X = [features(r["frames"]) for _, r in out]
+    Y = [again(r["frames"], *a) for (_, r), a in zip(out, about)]
+    return np.concatenate(X), np.concatenate(Y), np.concatenate([np.full(len(y), first + i) for i, y in enumerate(Y)])
+
+
+def again(frames, dry, events, t60):
+    """Labels as in label(), from what is known of the dry recording. A breath that the room covers is none: nobody hears it."""
+    n = min(len(frames["voicing"]), len(dry["voicing"]))
+    y = np.full(len(frames["voicing"]), -1)
+    k = np.arange(n)
+    voiced = (dry["voicing"][:n] > 0.5) & (dry["active"][:n] > 0.5)
+    before = np.maximum.accumulate(np.where(voiced, k, -10000))
+    after = np.minimum.accumulate(np.where(voiced, k, 10 ** 6)[::-1])[::-1]
+    inside = after - before < 34
+    loud = dry["level"][:n] - dry["speech"][:n]
+    y[:n] = np.where(inside | voiced | (dry["snr"][:n] < 6), 0, -1)
+    y[:n][inside & ~voiced & (loud > -28)] = 2
+    y[:n][(y[:n] == -1) & (((loud > -26) & (dry["flatness"][:n] < 0.2)) | (loud > -13))] = 2
+    if t60:
+        y[:n][(y[:n] == -1) & ((k - before) * HOP / FS < 0.6 * t60)] = 2
+    centre = (k + 1) * HOP - 2 * HOP + HOP // 2
+    band = frames["band"][:n]
+    for a, m in events:
+        y[:n][(centre > a - 512) & (centre < a + m + 512 + 0.5 * t60 * FS)] = -1
+        i = (centre > a + 0.08 * m) & (centre < a + 0.9 * m)
+        # Heard against what the last word left in the room: the level just before the breath, falling on.
+        start = max(0, int(a / HOP) - 2)
+        left = band[start][None] - np.maximum(0, (k - start) * HOP / FS)[:, None] * 60 / max(t60, 0.15)
+        heard = (band - left > 3).mean(1) > 0.25
+        y[:n][i & (heard | (t60 < 0.2))] = 1
+    y[:60] = -1
+    return y
+
+
 def tsp(count, seconds):
     """Sentences of the TSP speakers, joined with pauses."""
     rng = np.random.default_rng(5)
@@ -152,9 +232,12 @@ def make(workers=2):
     with ProcessPoolExecutor(workers) as pool:
         for name, voices in {"train": speakers[:-16] * 8, "valid": speakers[-16:] * 2}.items():
             jobs = [(voices[i:i + 8], name == "valid", 1000 + i, i) for i in range(0, len(voices), 8)]
-            X, Y, C = (np.concatenate(v) for v in zip(*pool.map(part, jobs)))
+            first = len(voices)
+            books = readers(1200 if name == "train" else 120, 9.0, 72, name)
+            more = [(books[i:i + 8], name, 5000 + i, first + i) for i in range(0, len(books), 8)]
+            X, Y, C = (np.concatenate(v) for v in zip(*pool.map(part, jobs), *pool.map(natural, more)))
             store.update({name + "_x": X, name + "_y": Y.astype(np.int8), name + "_c": C.astype(np.int32)})
-            print(f"{name}: {len(voices)} clips, {len(Y)} frames, breath {np.mean(Y == 1):.3f}, consonants and noises {np.mean(Y == 2):.3f}, voice and room {np.mean(Y == 0):.3f}, {time.time() - t:.0f} s", flush=True)
+            print(f"{name}: {len(voices)} + {len(books)} clips, {len(Y)} frames, breath {np.mean(Y == 1):.3f}, consonants and noises {np.mean(Y == 2):.3f}, voice and room {np.mean(Y == 0):.3f}, {time.time() - t:.0f} s", flush=True)
     np.savez_compressed(STORE, **store)
 
 

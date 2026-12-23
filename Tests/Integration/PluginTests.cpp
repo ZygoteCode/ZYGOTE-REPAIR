@@ -12,6 +12,7 @@
 
 using zygote::ZygoteRepairProcessor;
 using zygote::repair::Param;
+namespace params = zygote::params;
 
 namespace
 {
@@ -312,6 +313,63 @@ TEST_CASE ("The assistant hears the input, and its proposal is one step that can
     juce::Thread::sleep (30);
 }
 
+TEST_CASE ("Sessions of version 0.1 keep its networks, new ones take the present ones", "[plugin][models][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteRepairProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 512);
+    CHECK_FALSE (p.wantsClassicNetworks());
+    juce::MemoryBlock now;
+    p.getStateInformation (now);
+
+    // What version 0.1 wrote: the same tree without the new parameter.
+    auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize()));
+    tree.setProperty ("stateVersion", 1, nullptr);
+    const auto id = params::idOf (Param::Networks);
+    for (int i = tree.getNumChildren(); --i >= 0;)
+        if (tree.getChild (i).getProperty ("id").toString() == id)
+            tree.removeChild (i, nullptr);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+    p.setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (p.wantsClassicNetworks());
+    // Saved again it stays as it is, until somebody switches.
+    juce::MemoryBlock again;
+    p.getStateInformation (again);
+    p.setStateInformation (now.getData(), (int) now.getSize());
+    CHECK_FALSE (p.wantsClassicNetworks());
+    p.setStateInformation (again.getData(), (int) again.getSize());
+    CHECK (p.wantsClassicNetworks());
+    // A preset is no session: it leaves the choice alone.
+    CHECK (params::isExcludedFromPresets (id));
+}
+
+TEST_CASE ("A choice that has grown keeps the positions hosts have written into automation", "[plugin][parameters]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteRepairProcessor p;
+    auto* method = p.getValueTreeState().getParameter (params::idOf (Param::ClipMethod));
+    REQUIRE (method != nullptr);
+    const juce::StringArray old { "Smooth", "Autoregressive", "Sparse", "Hybrid" };
+    for (int i = 0; i < old.size(); ++i)
+    {
+        method->setValueNotifyingHost ((float) i / 3.0f);
+        CHECK (method->getCurrentValueAsText() == old[i]);
+        CHECK (juce::roundToInt (method->convertFrom0to1 (method->getValue())) == i);
+    }
+    // The list box steps evenly through the items in the order of their positions.
+    const auto items = params::choicesOf (*method);
+    REQUIRE (items.size() == 5);
+    for (int i = 0; i < items.size(); ++i)
+    {
+        method->setValueNotifyingHost ((float) i / 4.0f);
+        CHECK (method->getCurrentValueAsText() == items[i]);
+        CHECK (params::valueOfChoice (*method, items[i]) == juce::roundToInt (method->convertFrom0to1 (method->getValue())));
+        CHECK (juce::roundToInt (method->getValue() * 4.0f) == i);
+    }
+    CHECK (items[2] == "Neural");
+}
+
 #ifdef ZYGOTE_TEST_MODELS
 TEST_CASE ("Models: built in, installed from a file, refused when damaged, restored", "[plugin][models]")
 {
@@ -330,11 +388,13 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
             CHECK (e.data.isNotEmpty());
         }
         const auto task = store.entries().front().task;
+        const auto place = store.entries().front().place;
         const auto hash = store.entries().front().hash;
+        const auto name = place == zygote::models::Place::Classic ? task + ".zrn" : task + "-" + juce::String (zygote::models::nameOf (place)).toLowerCase() + ".zrn";
         int size = 0;
         const char* data = nullptr;
         for (int i = 0; i < ZygoteRepairModels::namedResourceListSize; ++i)
-            if (juce::String (ZygoteRepairModels::namedResourceList[i]).startsWith (task))
+            if (juce::String (ZygoteRepairModels::originalFilenames[i]) == name)
                 data = ZygoteRepairModels::getNamedResource (ZygoteRepairModels::namedResourceList[i], size);
         REQUIRE (data != nullptr);
 
@@ -347,7 +407,7 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
         file.replaceWithData (data, (size_t) size / 3);
         CHECK (store.install (file).failed());
         CHECK (store.generation() == before);
-        CHECK_FALSE (folder.getChildFile (task + ".zrn").existsAsFile());
+        CHECK_FALSE (folder.getChildFile (name).existsAsFile());
 
         file.replaceWithData (data, (size_t) size);
         CHECK (store.install (file).wasOk());
@@ -355,12 +415,12 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
         CHECK (store.entries().front().installed);
         CHECK (store.entries().front().hash == hash);
         // A file that goes bad on the disk does not take the built-in model away.
-        folder.getChildFile (task + ".zrn").replaceWithData (damaged.getData(), damaged.getSize());
+        folder.getChildFile (name).replaceWithData (damaged.getData(), damaged.getSize());
         zygote::models::ModelStore again;
         CHECK (again.entries().front().isReady());
         CHECK_FALSE (again.entries().front().installed);
         CHECK (again.entries().front().error.isNotEmpty());
-        again.restore (task);
+        again.restore (task, place);
         CHECK (again.entries().front().error.isEmpty());
         file.deleteFile();
     }

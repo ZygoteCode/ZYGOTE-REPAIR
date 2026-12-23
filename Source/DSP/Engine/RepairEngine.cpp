@@ -159,13 +159,22 @@ RepairEngine::~RepairEngine() = default;
 DeBleed& RepairEngine::debleed() noexcept { return static_cast<DeBleed&> (*spectralModules[(std::size_t) ModuleId::DeBleed]); }
 DeNoise& RepairEngine::denoise() noexcept { return static_cast<DeNoise&> (*spectralModules[(std::size_t) ModuleId::DeNoise]); }
 
+void RepairEngine::setNetworks (ModuleId m, const NetworkSet& set)
+{
+    networks[(std::size_t) m] = set;
+    if (auto& t = timeModules[(std::size_t) m])
+        t->setNetworks (set);
+    if (auto& s = spectralModules[(std::size_t) m])
+        s->setNetworks (set);
+    built = false;
+}
+
 void RepairEngine::setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights)
 {
-    if (auto& t = timeModules[(std::size_t) m])
-        t->setNetwork (weights);
-    if (auto& s = spectralModules[(std::size_t) m])
-        s->setNetwork (std::move (weights));
-    built = false;
+    auto set = weights == nullptr ? NetworkSet {} : networks[(std::size_t) m];
+    if (weights != nullptr)
+        set[(std::size_t) weights->quality()] = std::move (weights);
+    setNetworks (m, set);
 }
 
 bool RepairEngine::hasNetwork (ModuleId m) const noexcept

@@ -1,25 +1,31 @@
 #include "UI/Models.h"
 
+#include "Parameters/ParameterHelp.h"
+#include "Parameters/ParameterLayout.h"
+
 namespace zygote::ui
 {
+using models::Place;
 using repair::ModuleId;
 
 namespace
 {
 juce::String amount (int weights)
 {
-    return weights >= 1000000 ? juce::String (weights / 1.0e6, 2) + " M weights" : juce::String (weights) + " weights";
+    return weights >= 100000 ? juce::String (weights / 1.0e6, 2) + " M" : juce::String (weights);
 }
-juce::Colour colourOfTask (const juce::String& task)
+ModuleId moduleOfTask (const juce::String& task)
 {
-    return colourOf (task == "noise" ? ModuleId::DeNoise : (task == "reverb" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : ModuleId::DeBleed)));
+    return task == "noise" ? ModuleId::DeNoise : (task == "reverb" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : (task == "clip" ? ModuleId::DeClip : ModuleId::DeBleed)));
 }
 } // namespace
 
-ModelsView::ModelsView (models::ModelStore& s) : store (s)
+ModelsView::ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeState& state)
+    : store (s), classicAttachment (state, params::idOf (repair::Param::Networks), classic)
 {
     install.setTooltip ("Uses a network from a .zrn file instead of the built-in one. The file is checked first; a damaged or unknown one is refused.");
-    restore.setTooltip ("Removes the installed file of this task and goes back to the version inside the plug-in.");
+    restore.setTooltip ("Removes the installed file of this place and goes back to the version inside the plug-in.");
+    classic.setTooltip (params::helpFor (repair::Param::Networks));
     install.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Install a model", juce::File(), "*.zrn");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) {
@@ -31,60 +37,83 @@ ModelsView::ModelsView (models::ModelStore& s) : store (s)
         });
     };
     restore.onClick = [this] {
-        if (selected < (int) lines.size() && lines[(std::size_t) selected].installed)
+        if (chosen().installed)
         {
-            store.restore (lines[(std::size_t) selected].task);
+            store.restore (rows[(std::size_t) row].task, (Place) place);
             message = "The built-in version is back.";
             rebuild();
         }
     };
-    addAndMakeVisible (install);
-    addAndMakeVisible (restore);
+    for (auto* c : std::initializer_list<juce::Component*> { &install, &restore, &classic })
+        addAndMakeVisible (c);
     rebuild();
 }
 
 void ModelsView::rebuild()
 {
     seen = store.generation();
-    lines.clear();
+    rows.clear();
     for (const auto& e : store.entries())
     {
-        Line l;
-        l.task = e.task;
-        l.colour = colourOfTask (e.task);
-        l.ready = e.isReady();
-        l.installed = e.installed;
-        l.name = e.isReady() ? e.name + "  v" + e.version : e.task;
-        l.use = e.modules;
-        l.state = ! e.isReady() ? "refused" : (e.installed ? "installed" : "built in");
-        l.size = e.isReady() ? amount (e.parameters) + ", " + juce::String (e.bytes / 1048576.0, 1) + " MB" : juce::String();
-        l.trained = e.minutes > 0.0 ? juce::String (juce::roundToInt (e.minutes)) + " min, " + juce::String (e.steps) + " steps" : juce::String();
-        if (e.error.isNotEmpty())
-            l.details << e.error << "\n";
+        if (rows.empty() || rows.back().task != e.task)
+        {
+            Row r;
+            r.task = e.task;
+            r.name = e.modules.isNotEmpty() ? e.modules : juce::String (repair::moduleName (moduleOfTask (e.task)));
+            r.colour = colourOf (moduleOfTask (e.task));
+            rows.push_back (std::move (r));
+        }
+        auto& c = rows.back().cells[(std::size_t) e.place];
+        c.there = true;
+        c.ready = e.isReady();
+        c.installed = e.installed;
+        c.text = ! e.isReady() ? juce::String ("refused") : amount (e.parameters) + (e.installed ? " *" : "");
+        c.details << rows.back().name << ", " << models::nameOf (e.place) << ": ";
         if (e.isReady())
         {
-            l.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << "; rooms: " << e.rooms << ".\nLicence: " << e.licence << "\nHash " << e.hash
-                      << ". Checked when loaded: hash, structure, and 40 test frames that must give the results of the training environment.";
+            c.details << e.name << " v" << e.version << (e.installed ? ", installed from a file" : ", built in") << ", " << amount (e.parameters) << " weights, " << juce::String (e.bytes / 1048576.0, 1) << " MB";
+            if (e.minutes > 0.0)
+                c.details << ", trained for " << juce::roundToInt (e.minutes) << " min (" << e.steps << " steps)";
+            c.details << ".\n";
         }
-        lines.push_back (std::move (l));
+        if (e.error.isNotEmpty())
+            c.details << e.error << "\n";
+        if (e.isReady())
+            c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
+                      << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
     }
-    const auto add = [this] (const char* name, ModuleId m, int weights, const char* text) {
-        Line l;
-        l.name = name;
-        l.use = repair::moduleName (m);
-        l.state = "built in";
-        l.size = amount (weights);
-        l.colour = colourOf (m);
-        l.details = text;
-        lines.push_back (std::move (l));
+    const auto add = [this] (ModuleId m, int weights, const char* text) {
+        Row r;
+        r.name = repair::moduleName (m);
+        r.colour = colourOf (m);
+        for (int p = 0; p < 3; ++p)
+        {
+            auto& c = r.cells[(std::size_t) p];
+            c.there = true;
+            c.text = juce::String (weights);
+            c.details = text;
+        }
+        rows.push_back (std::move (r));
     };
-    add ("Z-BreathNet  v1", ModuleId::DeBreath, 6305,
-         "Tells breaths from S sounds, aspiration and noise. It only decides where; the reduction is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with breaths of the Freesound part of DNS Challenge 5 (CC0).");
-    add ("Z-MouthNet  v1", ModuleId::MouthDeClick, 3145,
-         "Tells tongue and lip clicks from consonants. It only decides where; the repair is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with synthetic mouth clicks.");
-    selected = juce::jlimit (0, juce::jmax (0, (int) lines.size() - 1), selected);
-    restore.setEnabled (selected < (int) lines.size() && lines[(std::size_t) selected].installed);
+    add (ModuleId::DeBreath, 6305,
+         "Z-BreathNet v1, part of the module, the same for every quality. Tells breaths from S sounds, aspiration and noise. It only decides where; the reduction is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with breaths "
+         "of the Freesound part of DNS Challenge 5 (CC0).");
+    add (ModuleId::MouthDeClick, 3145,
+         "Z-MouthNet v1, part of the module, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the repair is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with synthetic mouth "
+         "clicks.");
+    select (juce::jlimit (0, (int) rows.size() - 1, row), place);
     resized();
+}
+
+void ModelsView::select (int r, int p)
+{
+    row = r;
+    if (rows[(std::size_t) r].cells[(std::size_t) p].there)
+        place = p;
+    else
+        for (place = kPlaces - 1; place > 0 && ! chosen().there;)
+            --place;
+    restore.setEnabled (chosen().installed);
     repaint();
 }
 
@@ -92,16 +121,28 @@ void ModelsView::refresh()
 {
     if (store.generation() != seen)
         rebuild();
+    if (classic.getToggleState() != shownClassic)
+        repaint();
+}
+
+juce::Rectangle<int> ModelsView::cellArea (int i, int p) const
+{
+    const auto r = rowArea (i);
+    const int first = r.getWidth() * 34 / 100, width = (r.getWidth() - first) / kPlaces;
+    return { r.getX() + first + p * width, r.getY(), width, r.getHeight() };
 }
 
 void ModelsView::mouseUp (const juce::MouseEvent& e)
 {
-    for (int i = 0; i < (int) lines.size(); ++i)
-        if (lineArea (i).contains (e.getPosition()))
+    for (int i = 0; i < (int) rows.size(); ++i)
+        if (rowArea (i).contains (e.getPosition()))
         {
-            selected = i;
-            restore.setEnabled (lines[(std::size_t) i].installed);
-            repaint();
+            int p = place;
+            for (int k = 0; k < kPlaces; ++k)
+                if (cellArea (i, k).contains (e.getPosition()))
+                    p = k;
+            message.clear();
+            select (i, p);
         }
 }
 
@@ -109,54 +150,67 @@ void ModelsView::resized()
 {
     auto r = getLocalBounds().reduced (14, 10);
     r.removeFromTop (22);
-    lineHeight = juce::jlimit (20, 28, (r.getHeight() - 110) / juce::jmax (1, (int) lines.size()));
-    rows = r.removeFromTop (lineHeight * (int) lines.size());
+    rowHeight = juce::jlimit (20, 28, (r.getHeight() - 130) / juce::jmax (1, (int) rows.size()));
+    table = r.removeFromTop (rowHeight * (int) rows.size());
     r.removeFromTop (8);
     auto keys = r.removeFromBottom (26);
     install.setBounds (keys.removeFromLeft (170));
     keys.removeFromLeft (6);
     restore.setBounds (keys.removeFromLeft (150));
+    keys.removeFromLeft (14);
+    classic.setBounds (keys.removeFromLeft (230));
     r.removeFromBottom (4);
     details = r;
 }
 
 void ModelsView::paint (juce::Graphics& g)
 {
-    const std::array<float, 5> share { 0.24f, 0.22f, 0.12f, 0.22f, 0.20f };
-    const auto cells = [&] (juce::Rectangle<int> r, const std::array<juce::String, 5>& text) {
-        auto line = r.toFloat().withTrimmedLeft (16.0f);
-        const float w = line.getWidth();
-        for (std::size_t i = 0; i < text.size(); ++i)
-            g.drawFittedText (text[i], line.removeFromLeft (w * share[i]).toNearestInt().withTrimmedRight (6), juce::Justification::centredLeft, 1, 0.8f);
-    };
+    shownClassic = classic.getToggleState();
     g.setFont (font (11.0f, true));
     g.setColour (colours::textMuted);
-    cells (rows.withHeight (20).translated (0, -22), { "NETWORK", "USED BY", "SOURCE", "SIZE", "TRAINING" });
-    for (int i = 0; i < (int) lines.size(); ++i)
+    const auto head = [&] (juce::Rectangle<int> r, const juce::String& text) { g.drawFittedText (text, r.withHeight (20).translated (0, -22), juce::Justification::centredLeft, 1, 0.8f); };
+    if (! rows.empty())
     {
-        const auto& l = lines[(std::size_t) i];
-        const auto r = lineArea (i);
-        if (i == selected)
+        head (rowArea (0).withTrimmedLeft (16), "USED BY");
+        for (int p = 0; p < kPlaces; ++p)
+            head (cellArea (0, p), juce::String (models::nameOf ((Place) p)).toUpperCase());
+    }
+    for (int i = 0; i < (int) rows.size(); ++i)
+    {
+        const auto& r = rows[(std::size_t) i];
+        const auto area = rowArea (i);
+        if (i == row)
         {
             g.setColour (colours::panelRaised);
-            g.fillRoundedRectangle (r.toFloat(), 4.0f);
+            g.fillRoundedRectangle (area.toFloat(), 4.0f);
+            g.setColour (r.colour.withAlpha (0.35f));
+            g.fillRoundedRectangle (cellArea (i, place).toFloat().withTrimmedRight (10.0f).translated (-6.0f, 0.0f).reduced (0.0f, 2.0f), 4.0f);
         }
-        g.setColour (l.ready ? l.colour : colours::warning);
-        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) r.getX() + 7.0f, (float) r.getCentreY() }));
-        g.setFont (font (12.5f, i == selected));
-        g.setColour (l.ready ? colours::textPrimary : colours::warning);
-        cells (r, { l.name, l.use, l.state, l.size, l.trained });
+        g.setColour (r.colour);
+        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) area.getX() + 7.0f, (float) area.getCentreY() }));
+        g.setFont (font (12.5f, i == row));
+        g.setColour (colours::textPrimary);
+        g.drawFittedText (r.name, area.withTrimmedLeft (16).withRight (cellArea (i, 0).getX() - 4), juce::Justification::centredLeft, 1, 0.8f);
+        for (int p = 0; p < kPlaces; ++p)
+        {
+            const auto& c = r.cells[(std::size_t) p];
+            const bool used = r.task.isEmpty() || (p == (int) Place::Classic) == shownClassic;
+            g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
+            g.drawFittedText (c.there ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
+        }
     }
     juce::AttributedString words;
     words.setLineSpacing (2.0f);
-    if (selected < (int) lines.size())
-        words.append (lines[(std::size_t) selected].details, font (12.0f), colours::textSecondary);
+    if (shownClassic)
+        words.append ("The networks of version 0.1 are in use: this session was saved with that version, or somebody chose them. Switch them off to use the present ones.\n", font (12.0f, true), colours::warning);
+    if (! rows.empty())
+        words.append (chosen().details, font (12.0f), colours::textSecondary);
     words.draw (g, details.toFloat());
     if (message.isNotEmpty())
     {
         g.setFont (font (12.0f));
         g.setColour (colours::textPrimary);
-        g.drawFittedText (message, juce::Rectangle<int> (restore.getRight() + 12, restore.getY(), getWidth() - restore.getRight() - 24, restore.getHeight()), juce::Justification::centredLeft, 1, 0.8f);
+        g.drawFittedText (message, juce::Rectangle<int> (classic.getRight() + 8, classic.getY(), getWidth() - classic.getRight() - 20, classic.getHeight()), juce::Justification::centredLeft, 1, 0.8f);
     }
 }
 

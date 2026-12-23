@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Modules/Module.h"
 #include "DSP/Analysis/EventLog.h"
 #include "DSP/Engine/Parameters.h"
 
@@ -76,7 +77,7 @@ public:
     using KeepGoing = std::function<bool (float progress)>; // false: stop
 
     /** Networks the proposed chain may use (null: none). */
-    std::array<std::shared_ptr<const NetworkModel>, kNumModules> networks {};
+    std::array<NetworkSet, kNumModules> networks {};
     int threads = 3; // of the second measurement
 
     /** x: 1 or 2 channels of n samples; side: two channels of reference for De-Bleed, or null. base: present settings;

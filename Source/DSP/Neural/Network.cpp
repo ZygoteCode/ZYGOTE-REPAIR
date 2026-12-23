@@ -194,6 +194,7 @@ struct Reader
         m.channels = whole (3, NetworkModel::kMaxLowChannels);
         m.order = whole (1, GridModel::kMaxOrder);
         m.aid = whole (0, 1);
+        m.pace = whole (1, GridModel::kMaxPace);
         good = good && m.width % 8 == 0 && m.across % 8 == 0 && m.parts % 8 == 0 && m.lowParts <= m.parts && m.delay() <= NetworkModel::kMaxDelay;
         if (! good)
             return;
@@ -239,16 +240,17 @@ struct Reader
             part.bin = whole (0, GridModel::kLow - 1);
             part.bins = whole (4, 8);
             good = good && part.bins % 4 == 0 && part.bin + part.bins <= GridModel::kLow;
-            const auto rows = (std::size_t) (2 * (m.order + m.aid) * part.bins);
+            const auto rows = (std::size_t) (m.pace * 2 * (m.order + m.aid) * part.bins);
             read (part.w, rows * 2 * d);
             read (part.b, rows);
         }
         read (m.near, 2 * GridModel::kBands, m.parts - 1);
-        read (m.gains, GridModel::kBands * 4 * d);
-        read (m.level, GridModel::kBands);
+        const auto bands = (std::size_t) (m.pace * GridModel::kBands);
+        read (m.gains, bands * 4 * d);
+        read (m.level, bands);
         read (m.presence, 2 * d + 1);
-        read (m.shares, m.aid > 0 ? GridModel::kBands * 4 * d : 0);
-        read (m.even, m.aid > 0 ? GridModel::kBands : 0);
+        read (m.shares, m.aid > 0 ? bands * 4 * d : 0);
+        read (m.even, m.aid > 0 ? bands : 0);
         good = good && (m.aid == 0) == (m.channels == 3);
     }
     void read (Dense& d, int in, int out)
@@ -290,6 +292,7 @@ std::shared_ptr<const NetworkModel> check (const std::shared_ptr<NetworkModel>& 
     r.take (&frames, 4);
     if (! r.good || frames < 8 || frames > 2000)
         return fail ("no check data");
+    const int first = m->kind == Kind::Grid ? m->grid.pace - 1 : 0; // before it a stream has no answer
     NetworkState s;
     s.prepare (m);
     const std::size_t extra = (std::size_t) (m->lowChannels() * kLow), filters = (std::size_t) ((m->taps() + (m->hasAid() ? 1 : 0)) * 2 * kLow);
@@ -308,6 +311,8 @@ std::shared_ptr<const NetworkModel> check (const std::shared_ptr<NetworkModel>& 
         if (! r.good)
             return fail ("check data is incomplete");
         s.run (in.data(), lowIn.data());
+        if (f < first)
+            continue;
         for (int b = 0; b < kBands; ++b)
             worst = std::max (worst, std::abs (s.bandGains()[b] - want[(std::size_t) b]));
         worst = std::max (worst, std::abs (s.presence() - want[(std::size_t) kBands]));
@@ -419,8 +424,11 @@ void NetworkState::prepare (std::shared_ptr<const NetworkModel> m)
     if (model->kind == NetworkModel::Kind::Grid)
     {
         grid.prepare (model->grid);
-        outFilter.assign ((std::size_t) ((model->grid.order + model->grid.aid) * 2 * NetworkModel::kLow), 0.0f);
-        outShares.assign ((std::size_t) NetworkModel::kBands, 1.0f);
+        const auto pace = (std::size_t) model->grid.pace;
+        filterSize = (model->grid.order + model->grid.aid) * 2 * NetworkModel::kLow;
+        outFilter.assign (pace * (std::size_t) filterSize, 0.0f);
+        outShares.assign (pace * (std::size_t) NetworkModel::kBands, 1.0f);
+        outGains.assign (pace * (std::size_t) NetworkModel::kBands, 1.0f);
         reset();
         return;
     }
@@ -453,6 +461,7 @@ void NetworkState::reset() noexcept
 {
     if (model != nullptr && model->kind == NetworkModel::Kind::Grid)
         grid.reset();
+    turn = 0;
     std::fill (coreState.begin(), coreState.end(), 0.0f);
     std::fill (fineState.begin(), fineState.end(), 0.0f);
     std::fill (previousLow.begin(), previousLow.end(), 0.0f);
@@ -488,7 +497,7 @@ void NetworkState::run (const float* features, const float* low) noexcept
     const auto& m = *model;
     if (m.kind == NetworkModel::Kind::Grid)
     {
-        grid.run (m.grid, features, low, outGains.data(), outPresence, outFilter.data(), outShares.data());
+        turn = grid.run (m.grid, features, low, outGains.data(), outPresence, outFilter.data(), outShares.data()) ? 0 : std::min (turn + 1, m.grid.pace - 1);
         outAmount = 1.0f;
         return;
     }

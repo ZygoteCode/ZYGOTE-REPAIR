@@ -32,10 +32,11 @@ constexpr Entry kHelp[] = {
     { Param::CeilingOn, "Peak limiter at the output: rebuilt peaks can exceed the original level." },
     { Param::Ceiling, "Highest output level when the ceiling is on." },
     { Param::Content, "What is being repaired. The networks know voices only: with Music or Mixed the signal processing works in their place. Voice allows faster noise tracking. With Music and Mixed held notes count neither as noise nor as reverberation. De-Wind, De-Plosive and De-Breath listen for a voice: they take a kick drum for wind." },
+    { Param::Networks, "Current: a network of its own for every quality. Version 0.1: the networks of that version, for sessions that have to sound exactly as they did. Sessions saved with it keep them until you switch." },
 
     // ---- De-Clip
     { Param::ClipShape, "Flat Peaks: cut off at one level (converters, digital overload). Rounded Peaks: pressed together by tape, tubes or a soft limiter; the curve is undone without latency." },
-    { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: best balance. Sparse: long frames, more latency. Hybrid: both check each other, best on heavy clipping, 0.1 s of latency." },
+    { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: best balance. Sparse: long frames, more latency. Hybrid: both check each other, 0.1 s of latency. Neural: a network corrects the autoregressive result, best on voices, 40 ms; in Live, and for music, Autoregressive works in its place." },
     { Param::ClipAuto, "Finds the clipping level by itself, separately for both halves of the wave." },
     { Param::ClipThreshold, "Level above which samples count as clipped when Auto Threshold is off." },
     { Param::ClipSeverity, "Flat peaks: how far below the clipping level samples are still rebuilt. Rounded peaks: how far the loudest samples are spread again." },

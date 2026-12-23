@@ -30,7 +30,7 @@ ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
       ceiling (p.getValueTreeState(), Param::Ceiling, c::accent, "Ceiling"),
       routing (p.getValueTreeState(), feed),
       assistant (p),
-      models (p.getModels())
+      models (p.getModels(), p.getValueTreeState())
 {
     auto& s = p.getValueTreeState();
 

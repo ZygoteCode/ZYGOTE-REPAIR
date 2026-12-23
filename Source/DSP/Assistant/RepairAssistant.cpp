@@ -555,8 +555,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
     const auto equip = [this, fs] (RepairEngine& engine) {
         engine.prepare (fs, kBlock);
         for (int m = 0; m < kNumModules; ++m)
-            if (networks[(std::size_t) m] != nullptr)
-                engine.setNetwork ((ModuleId) m, networks[(std::size_t) m]);
+            engine.setNetworks ((ModuleId) m, networks[(std::size_t) m]);
     };
     {
         RepairEngine engine;
@@ -586,7 +585,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (music && m == ModuleId::DeNoise)
                     report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
-                auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (settings), music);
+                auto s = decide (m, e.reading, networks[i][1] != nullptr && networksKnow (settings), music);
                 // Gusts of wind stand up to 16 dB above its median, the blast of a P 23 dB and more above whatever rumbles under it.
                 // Then the blasts are looked for first, before anything has been taken away, and the wind once more in what is left.
                 if (m == ModuleId::DeWind && s.use && e.reading.crest > 18.0f && ! bursts)

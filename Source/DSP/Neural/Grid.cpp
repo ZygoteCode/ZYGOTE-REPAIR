@@ -21,15 +21,16 @@ void GridState::prepare (const GridModel& m)
     e.assign (2 * d * k, 0.0f);
     time.assign (n * d * k, 0.0f);
     past.assign (n * (std::size_t) m.look * d * k, 0.0f);
-    before.assign ((std::size_t) (m.channels * GridModel::kLow), 0.0f);
+    before.assign ((std::size_t) (m.pace * m.channels * GridModel::kLow), 0.0f);
+    measured.assign ((std::size_t) ((m.pace - 1) * 3 * GridModel::kBands), 0.0f);
     reset();
 }
 
 void GridState::reset() noexcept
 {
-    for (auto* v : { &time, &past, &before })
+    for (auto* v : { &time, &past, &before, &measured })
         std::fill (v->begin(), v->end(), 0.0f);
-    at = 0;
+    at = waiting = 0;
 }
 
 /** Every part to mean 0 and variance 1 over its channels, then the learnt scale and shift of each channel. x[channel][part]. */
@@ -65,16 +66,31 @@ void GridState::normalise (const float* x, const std::vector<float>& scale, cons
     }
 }
 
-void GridState::run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
+bool GridState::run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
 {
     const auto& f = kernels();
     const int d = m.width, k = m.parts, s = m.across, l = m.channels * GridModel::kLow, whole = d * k;
 
-    // What the parts hear
-    std::copy (low, low + l, input.begin());
-    std::copy (before.begin(), before.end(), input.begin() + l);
-    std::copy (features, features + 3 * GridModel::kBands + 1, input.begin() + 2 * l);
+    // What the parts hear: this frame, and those that are kept from before it
+    constexpr int kMeasures = 3 * GridModel::kBands;
+    const bool complete = ++waiting >= m.pace;
+    if (complete)
+    {
+        waiting = 0;
+        auto to = std::copy (low, low + l, input.begin());
+        to = std::copy (before.begin(), before.end(), to);
+        to = std::copy (features, features + kMeasures, to);
+        to = std::copy (measured.begin(), measured.end(), to);
+        *to = features[kMeasures];
+    }
+    if (m.pace > 1)
+    {
+        std::copy_backward (before.begin(), before.end() - l, before.end());
+        std::copy (features, features + kMeasures, measured.begin()); // kMaxPace is 2: one frame of them
+    }
     std::copy (low, low + l, before.begin());
+    if (! complete)
+        return false;
     std::copy (m.offset.begin(), m.offset.end(), turned.begin());
     for (int p = 0; p < k; ++p)
     {
@@ -167,8 +183,8 @@ void GridState::run (const GridModel& m, const float* features, const float* low
     f.tanh (a.data(), 2 * whole);
     f.transpose (a.data(), 2 * d, k, e.data()); // [part][2 width]
 
-    const int taps = m.order + m.aid;
-    alignas (32) float values[2 * (GridModel::kMaxOrder + 1) * 8];
+    const int taps = m.pace * (m.order + m.aid);
+    alignas (32) float values[2 * GridModel::kMaxPace * (GridModel::kMaxOrder + 1) * 8];
     for (int p = 0; p < m.lowParts; ++p)
     {
         const auto& part = m.low[(std::size_t) p];
@@ -178,14 +194,15 @@ void GridState::run (const GridModel& m, const float* features, const float* low
             std::copy (values + o * part.bins, values + (o + 1) * part.bins, outFilter + (std::ptrdiff_t) o * GridModel::kLow + part.bin);
     }
     const auto perBand = [&] (const std::vector<float>& weights, const std::vector<float>& offsets, float* to) {
-        for (int i = 0; i < GridModel::kBands; ++i)
+        const int n = m.pace * GridModel::kBands;
+        for (int i = 0; i < n; ++i)
         {
             const float* w = weights.data() + (std::ptrdiff_t) i * 4 * d;
             to[i] = offsets[(std::size_t) i];
             for (int j = 0; j < 2; ++j)
-                to[i] += f.dot (w + (std::ptrdiff_t) j * 2 * d, e.data() + (std::ptrdiff_t) m.near[(std::size_t) (2 * i + j)] * 2 * d, 2 * d);
+                to[i] += f.dot (w + (std::ptrdiff_t) j * 2 * d, e.data() + (std::ptrdiff_t) m.near[(std::size_t) (2 * (i % GridModel::kBands) + j)] * 2 * d, 2 * d);
         }
-        f.sigmoid (to, GridModel::kBands);
+        f.sigmoid (to, n);
     };
     perBand (m.gains, m.level, outGains);
     if (m.aid > 0)
@@ -195,5 +212,6 @@ void GridState::run (const GridModel& m, const float* features, const float* low
         sum += f.dot (m.presence.data(), e.data() + (std::ptrdiff_t) p * 2 * d, 2 * d);
     outPresence = sum / (float) k + m.presence[(std::size_t) (2 * d)];
     f.sigmoid (&outPresence, 1);
+    return true;
 }
 } // namespace zygote::repair

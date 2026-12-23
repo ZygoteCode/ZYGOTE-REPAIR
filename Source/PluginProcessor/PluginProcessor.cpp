@@ -36,6 +36,7 @@ ZygoteRepairProcessor::ZygoteRepairProcessor()
                [] (const juce::String& pid) { return params::isExcludedFromPresets (pid); }),
       reader (state)
 {
+    networksWanted = state.getRawParameterValue (params::idOf (repair::Param::Networks));
     bypassParameter = dynamic_cast<juce::AudioParameterBool*> (state.getParameter (params::idOf (repair::Param::Bypass)));
     jassert (bypassParameter != nullptr);
     history.getContext = [this] { return getPresetManager().getCurrentName(); };
@@ -218,24 +219,28 @@ void ZygoteRepairProcessor::timerCallback()
     const int now = engineLatency.load (std::memory_order_relaxed);
     if (now != getLatencySamples())
         setLatencySamples (now);
-    if (modelsSeen >= 0 && models->generation() != modelsSeen)
+    exchangeNetworks();
+}
+
+/** Another model was installed, or those of another version are wanted: the engine takes them while the host gets silence for a moment. */
+void ZygoteRepairProcessor::exchangeNetworks()
+{
+    if (modelsSeen < 0 || (models->generation() == modelsSeen && classicGiven == wantsClassicNetworks()))
+        return;
+    suspendProcessing (true);
     {
-        // Another model was installed: the engine takes it while the host gets silence for a moment.
-        suspendProcessing (true);
-        {
-            const juce::ScopedLock guard (getCallbackLock());
-            giveNetworks();
-        }
-        suspendProcessing (false);
+        const juce::ScopedLock guard (getCallbackLock());
+        giveNetworks();
     }
+    suspendProcessing (false);
 }
 
 void ZygoteRepairProcessor::giveNetworks()
 {
-    const auto weights = models->networks();
+    classicGiven = wantsClassicNetworks();
+    const auto weights = models->networks (classicGiven);
     for (int m = 0; m < repair::kNumModules; ++m)
-        if (weights[(std::size_t) m] != nullptr || engine.hasNetwork ((repair::ModuleId) m))
-            engine.setNetwork ((repair::ModuleId) m, weights[(std::size_t) m]);
+        engine.setNetworks ((repair::ModuleId) m, weights[(std::size_t) m]);
     engine.applyNow(); // a module with a network may have another latency
     engineLatency.store (engine.latency(), std::memory_order_relaxed);
     modelsSeen = models->generation();
@@ -358,11 +363,16 @@ void ZygoteRepairProcessor::setStateInformation (const void* data, int sizeInByt
     for (const auto& child : tree)
         present.add (child.getProperty ("id").toString());
     state.replaceState (tree);
-    // Parameters a session does not contain (saved by an older version) take their defaults.
+    // Parameters a session does not contain (saved by an older version) take their defaults. Only the networks stay those it was
+    // made with, so that it sounds the same until somebody decides otherwise (Models page).
+    const auto networks = params::idOf (repair::Param::Networks);
+    const bool old = (int) tree.getProperty ("stateVersion", 1) < 2;
     for (auto* p : getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (! present.contains (ranged->getParameterID()))
-                ranged->setValueNotifyingHost (ranged->getDefaultValue());
+                ranged->setValueNotifyingHost (old && ranged->getParameterID() == networks ? 1.0f : ranged->getDefaultValue());
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        exchangeNetworks(); // at once: a host may render before the timer comes round
     history.restoreCompareState (compare);
 
     const std::scoped_lock guard (learnedLock);

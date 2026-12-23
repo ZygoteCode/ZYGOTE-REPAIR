@@ -4,6 +4,7 @@
 #include "DSP/Analysis/VoiceAnalyzer.h"
 #include "DSP/Engine/Parameters.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -13,6 +14,8 @@ namespace zygote::repair
 inline constexpr int kMaxChannels = 2;
 
 struct NetworkModel;
+/** The networks of one module, one place for each quality (Live, Balanced, Studio). */
+using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 3>;
 
 /** Shared state handed to every module. Pointers stay valid for the duration of the call. */
 struct ModuleContext
@@ -50,7 +53,7 @@ public:
     /** In place; the output is the input delayed by the configured latency plus the repair. */
     virtual void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept = 0;
     /** As in SpectralModule. */
-    virtual void setNetwork (std::shared_ptr<const NetworkModel>) {}
+    virtual void setNetworks (const NetworkSet&) {}
     [[nodiscard]] virtual bool hasNetwork (Quality) const noexcept { return false; }
 
     ModuleMeter meter;
@@ -99,9 +102,8 @@ public:
     /** Replaces the frame by its repaired version. A module that works with its network (usesNetwork) gives back the frame
         networkDelay() before it. */
     virtual void processFrame (SpectralFrame& frame) noexcept = 0;
-    /** Weights for the modules that have a network. Every network says itself which quality it was made for; null takes all of
-        them away. Allocates, never while the engine may process. */
-    virtual void setNetwork (std::shared_ptr<const NetworkModel>) {}
+    /** Weights for the modules that have a network. Allocates, never while the engine may process. */
+    virtual void setNetworks (const NetworkSet&) {}
     [[nodiscard]] virtual bool hasNetwork (Quality) const noexcept { return false; }
     /** Frames by which the answer of the network lies behind the newest one. */
     [[nodiscard]] virtual int networkDelay (Quality) const noexcept { return 0; }

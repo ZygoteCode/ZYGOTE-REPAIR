@@ -23,6 +23,7 @@ ZR_FLOAT  (LaneBlend,        "laneBlend",      "Lane Blend",       Global, 0, 10
 ZR_BOOL   (CeilingOn,        "ceilingOn",      "Ceiling",          Global, 0)
 ZR_FLOAT  (Ceiling,          "ceiling",        "Ceiling Level",    Global, -12, 0, -0.3, 0, Db)
 ZR_CHOICE (Content,          "content",        "Content",          Global, 0, "Voice|Music|Mixed")
+ZR_CHOICE (Networks,         "networks",       "Networks",         Global, 0, "Current|Version 0.1")
 
 // ---- Shared controls of the twelve modules ------------------------------------------------------------
 ZR_COMMON (Clip,     "clip",     DeClip,       1)

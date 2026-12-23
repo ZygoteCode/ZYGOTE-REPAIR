@@ -110,14 +110,14 @@ public:
         before it (Voice); low: 128 values for each of model->lowChannels(). */
     void run (const float* features, const float* low) noexcept;
 
-    /** Results of the last frame. */
-    [[nodiscard]] const float* bandGains() const noexcept { return outGains.data(); }
+    /** Results for the last frame. */
+    [[nodiscard]] const float* bandGains() const noexcept { return outGains.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }
     [[nodiscard]] float presence() const noexcept { return outPresence; }
     /** Voice: filter coefficients [frame][re, im][bin], frame 0 = newest, and how much of the filter to use. */
-    [[nodiscard]] const float* filter() const noexcept { return outFilter.data(); }
+    [[nodiscard]] const float* filter() const noexcept { return outFilter.data() + (std::ptrdiff_t) turn * filterSize; }
     [[nodiscard]] float amount() const noexcept { return outAmount; }
     /** With an aid: share of the first version of the recording in each of 40 bands. */
-    [[nodiscard]] const float* shares() const noexcept { return outShares.data(); }
+    [[nodiscard]] const float* shares() const noexcept { return outShares.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }
 
 private:
     void runGroups (const std::vector<Gru>& cells, int groups, std::vector<float>& state, float* x) noexcept;
@@ -125,6 +125,7 @@ private:
     std::vector<float> h, coreState, fineState, scratch, shuffled, previousLow, e1, e2, e3, narrow, q0, q1, q2, outFilter;
     std::vector<float> outGains, outShares;
     GridState grid;
+    int turn = 0, filterSize = 0; // which of the frames of a step the results are for
     float outPresence = 0.0f, outAmount = 0.0f;
 };
 } // namespace zygote::repair

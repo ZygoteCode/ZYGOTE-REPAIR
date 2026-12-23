@@ -17,6 +17,7 @@ class Resolutions:
     SIZES = (512, 1024, 2048)
 
     def __init__(self, device):
+        self.turn = 0
         self.windows = [torch.hann_window(n, device=device) for n in self.SIZES]
         # Fifteen third-octave bands from 150 Hz, as in the measure of intelligibility (Jensen & Taal 2016), on frames of 1024 / 256.
         f = torch.arange(513, device=device) * FS / 1024
@@ -26,14 +27,22 @@ class Resolutions:
     def __call__(self, y, s, scale, usual):
         """y, s: batch x samples. scale: brings the recording to a common level (batch x 1). usual: power of a sample of the voice
         in the whole scene. Returns (spectral loss, loss of intelligibility, logarithm of the error)."""
+        grad = y.requires_grad
         whole, clear = 0.0, 0.0
+        # In training the short and the long window take turns.
+        if grad:
+            self.turn = 2 - self.turn
         for n, w in zip(self.SIZES, self.windows):
+            if grad and n == self.SIZES[self.turn]:
+                continue
             k = scale / math.sqrt(n * 0.375)
-            Y, S = (torch.fft.rfft((v * k).unfold(1, n, n // 4) * w) for v in (y, s))
+            hop = n // 4 if n == 1024 else n // 2
+            Y, S = (torch.fft.rfft((v * k).unfold(1, n, hop) * w) for v in (y, s))
             ym, yc = compressed(Y)
             sm, sc = compressed(S)
             over = torch.relu(sm - ym)  # losing voice is worse than leaving noise
-            whole = whole + (((ym - sm) ** 2).mean() + 0.35 * (yc - sc).abs().pow(2).mean() + 0.6 * (over ** 2).mean()) / len(self.SIZES)
+            part = 2 / 3 if grad and n != 1024 else 1 / 3
+            whole = whole + part * (((ym - sm) ** 2).mean() + 0.35 * (yc - sc).abs().pow(2).mean() + 0.6 * (over ** 2).mean())
             if n == 1024:
                 clear = self.clarity(Y, S)
         e = (y - s).pow(2).sum(1)

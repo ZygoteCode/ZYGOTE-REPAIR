@@ -4,10 +4,11 @@
     python -m zygote_ml.train noise --live --minutes 90 --init noise-grid        starts from the weights of another run
     python -m zygote_ml.train noise --width 96 --blocks 6 --across 48 --look 2 --tag=-studio
 
-A run ends by itself when it is trained enough: it learns at full rate until the validation gains less than 1.5 % in a quarter
-of the time spent so far, then the rate falls to nothing during half of that time, which is where a network gains its last
-part. --minutes is the most it may take, whatever happens. The clock counts training time only and continues with the state:
-after an interruption start the same command again.
+A run ends by itself when it is trained enough: it learns at full rate until the validation of the last sixth of the time is
+less than 1.5 % better than that of the time around the middle (medians: single values swing by more than that), but at least for
+a third of --minutes. Then the rate falls to nothing during half of the time spent, which is where a network gains its last part.
+--minutes is the most it may take, whatever happens. The clock counts training time only and continues with the state: after an
+interruption start the same command again.
 
 A run lives in ML/runs/<task>-<net><tag>: configuration, log, last state and the best averaged weights by validation. A file
 ML/runs/stop ends it at the next step, with everything saved; with --yield 1 it also makes room as soon as somebody uses the
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import statistics
 import sys
 import time
 
@@ -78,8 +80,9 @@ class Scene:
     """Sounds of 16 s, read piece by piece. In the plug-in a network runs for hours: with separate clips of 4 s it met its own
     memory, and the running loudness and floor of its input, only as they are in the first seconds, and got worse after those."""
 
-    def __init__(self, mixer, chain, batch, delay):
-        self.chain, self.delay, self.at, self.state, self.again = chain, delay, 0, None, 1
+    def __init__(self, mixer, chain, batch, delay, pace=1):
+        self.offset = pace - 1  # the first answer for a piece holds from its second frame on, when the network has heard two
+        self.chain, self.delay, self.at, self.state, self.again = chain, delay, 0, None, 2
         n = FRAMES * ROUNDS * HOP
         parts = [mixer.make(b, n) for b in ([batch] if batch < 16 else [batch // 2, batch - batch // 2])]
         signals = [torch.cat(v) for v in zip(*parts)]  # what is heard, the target, further signals of the same recordings
@@ -110,14 +113,14 @@ class Scene:
         f = self.features[:, a:b]
         low = torch.nn.functional.pad(self.low, (0, 0, 1, 0))[:, :, a: b + 1].float()
         flag = torch.full_like(f[:, :, :1], 0.0 if self.chain.live else 1.0)
-        frames = lambda x: self.chain.frames(x.float() / 32767, a, FRAMES, before)
+        frames = lambda x: self.chain.frames(x.float() / 32767, a + self.offset, FRAMES, before)
         return torch.cat([f, flag], 2), low, frames(self.mix), None if self.other is None else frames(self.other), frames
 
     def sound(self):
         """The target where the overlap-add of this piece is complete, the samples of the piece that is, and what is known already."""
-        o = (self.at * FRAMES + 1 - self.delay) * HOP - SIZE
+        o = (self.at * FRAMES + self.offset + 1 - self.delay) * HOP - SIZE
         lo = SIZE if self.at else max(SIZE, (WARM + self.delay) * HOP)
-        hi = FRAMES * HOP
+        hi = min(FRAMES * HOP, self.target.shape[1] - o)
         cut = lambda v: v[:, o + lo: o + hi].float() / 32767
         return cut(self.target), slice(lo, hi), (cut(self.mix), cut(self.other)) if self.partly else None
 
@@ -133,7 +136,7 @@ class Trainer:
         torch.manual_seed(a.seed)
         self.chain = Chain(self.dev, a.live)
         extra = 2 * Mixer.MORE.get(a.task, 0)
-        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD).to(self.dev)
+        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace).to(self.dev)
         self.delay = self.net.delay
         self.before = first_tap(self.delay, self.net.ORDER) + self.net.ORDER - 1
         self.mean = nets.build(self.net.config).to(self.dev)
@@ -154,7 +157,7 @@ class Trainer:
         self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step)
         valid_mix = Mixer(a.task, "valid", self.dev, 1234)
         with torch.no_grad():
-            self.valid = [Scene(valid_mix, self.chain, 8, self.delay).to("cpu") for _ in range(4)]
+            self.valid = [Scene(valid_mix, self.chain, 8, self.delay, a.pace).to("cpu") for _ in range(4)]
         del valid_mix
         torch.cuda.empty_cache()
         self.measure = Resolutions(self.dev)
@@ -167,13 +170,13 @@ class Trainer:
         g = self.turn
         self.turn = (g + 1) % GROUPS
         if self.groups[g] is not None and self.groups[g].at == ROUNDS and self.groups[g].again > 0:
-            self.groups[g].again -= 1  # once more from the start: making a scene takes as long as learning from it
+            self.groups[g].again -= 1  # once more from the start: making a scene takes longer than learning from it
             self.groups[g].at, self.groups[g].state = 0, None
         if self.groups[g] is None or self.groups[g].at == ROUNDS:
             new = self.groups[g] is None
             self.groups[g] = None
             with torch.no_grad():
-                self.groups[g] = Scene(self.train_mix, self.chain, self.a.batch, self.delay)
+                self.groups[g] = Scene(self.train_mix, self.chain, self.a.batch, self.delay, self.a.pace)
             if new:
                 self.groups[g].at = g  # so that they do not all end together
         return self.groups[g]
@@ -203,7 +206,7 @@ class Trainer:
         there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
-        total = 0.6 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + 0.05 * seen
+        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + 0.05 * seen
         return (total, bands, spectrum, clear, seen, 10 * error) if details else total
 
     @torch.no_grad()
@@ -239,16 +242,17 @@ class Trainer:
         return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * x)))
 
     def settle(self, value):
-        """Decides after a validation whether the rate is to fall from now on."""
-        self.history.append((self.spent, value))
+        """Decides after a validation whether the rate is to fall from now on. The logarithm of the error counts from its lowest
+        possible value, -40 dB: the sum of all losses may come close to zero, and percentages of it mean nothing."""
+        self.history.append((self.spent, value + 4 * self.a.ratio))
         if self.cool is not None:
             return
         late = self.spent >= self.a.minutes * 60 / 1.5
-        if self.spent > 20 * 60:
-            now = [v for t, v in self.history if t > 0.9 * self.spent]
-            then = [v for t, v in self.history if 0.65 * self.spent < t <= 0.75 * self.spent]
-            if now and then:
-                late = late or sum(now) / len(now) > 0.985 * sum(then) / len(then)
+        if self.spent > self.a.minutes * 60 / 3:
+            now = [v for t, v in self.history if t > 5 / 6 * self.spent]
+            then = [v for t, v in self.history if 0.4 * self.spent < t <= 0.6 * self.spent]
+            if len(now) > 2 and len(then) > 2:
+                late = late or statistics.median(now) > 0.985 * statistics.median(then)
         if late:
             self.cool = self.spent
             print(f"trained at full rate for {self.spent / 60:.0f} min; the rate falls until {self.end() / 60:.0f} min", flush=True)
@@ -256,7 +260,7 @@ class Trainer:
     def run(self):
         """True when the budget is spent, False when the run made room for the user."""
         a, name = self.a, self.dir.name
-        print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per frame, delay {self.delay}, at most {(a.minutes * 60 - self.spent) / 60:.1f} min", flush=True)
+        print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per step of {self.net.pace} frames, delay {self.delay}, at most {(a.minutes * 60 - self.spent) / 60:.1f} min", flush=True)
         log = open(self.dir / "log.txt", "a", encoding="utf-8")
         tick, saved = time.time(), time.time()
         start, first = self.spent, self.step
@@ -279,7 +283,7 @@ class Trainer:
             self.step += 1
             total += l.detach()
             count += 1
-            keep = min(0.998, (1 + self.step) / (20 + self.step))
+            keep = min(0.999, (1 + self.step) / (20 + self.step))
             with torch.no_grad():
                 torch._foreach_lerp_(list(self.mean.parameters()), list(self.net.parameters()), 1 - keep)
             if self.step % 20 == 0:
@@ -320,6 +324,7 @@ def arguments():
     p.add_argument("--blocks", type=int, default=4)
     p.add_argument("--across", type=int, default=32)
     p.add_argument("--look", type=int, default=0)
+    p.add_argument("--pace", type=int, default=1, help="frames per step of the network")
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--steps", type=int, default=10 ** 9)
     p.add_argument("--batch", type=int, default=16)

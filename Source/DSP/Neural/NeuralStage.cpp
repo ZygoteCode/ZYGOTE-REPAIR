@@ -25,12 +25,12 @@ void NeuralStage::prepare (int maxBinsIn, bool second)
     reset();
 }
 
-void NeuralStage::setModel (std::shared_ptr<const NetworkModel> m)
+void NeuralStage::setModels (const NetworkSet& set)
 {
     for (std::size_t q = 0; q < nets.size(); ++q)
-        if (m == nullptr || (int) q == m->quality())
+        if (nets[q][0].get() != set[q].get())
             for (auto& n : nets[q])
-                n.prepare (m);
+                n.prepare (set[q]);
     used = nullptr; // until configure()
 }
 

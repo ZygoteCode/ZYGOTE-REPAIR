@@ -44,10 +44,10 @@ def body(net) -> bytes:
     """Structure and weights in the order in which Source/DSP/Neural/Network.cpp reads them."""
     s = net.state_dict()
     d, a, k = net.enter.shape[1], net.over[0].hidden_size, net.count
-    out = bytearray(whole(d, len(net.along), a, net.look, net.delay - net.look * len(net.along), k, len(net.parts), net.channels, net.ORDER, net.aid))
+    out = bytearray(whole(d, len(net.along), a, net.look, net.delay - net.look * len(net.along) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace))
     for i in range(k):
-        n = torch.nonzero(net.mask[i])[:, 0]
-        out += whole(len(n)) + n.numpy().astype("<u2").tobytes() + half(net.enter[i][:, n].T)
+        n = net.heard[i]
+        out += whole(len(n)) + np.array(n, "<u2").tobytes() + half(net.enter[i][:, : len(n)].T)
     out += half(net.offset)
     for i in range(len(net.along)):
         if net.look:
@@ -61,7 +61,7 @@ def body(net) -> bytes:
         out += half(s[o + "weight_hh_l0"].T) + half(s[o + "bias_hh_l0"]) + half(s[o + "weight_hh_l0_reverse"].T) + half(s[o + "bias_hh_l0_reverse"])
         out += half(s[f"join.{i}.weight"]) + half(s[f"join.{i}.bias"])
     out += half(net.last.weight) + half(net.last.bias) + half(net.wide.weight) + half(net.wide.bias)
-    taps = net.ORDER + net.aid
+    taps = (net.ORDER + net.aid) * net.pace
     most = net.coefficients.shape[1] // (2 * taps)
     for i, (at, w) in enumerate(net.parts):
         rows = torch.arange(2 * taps)[:, None] * most + torch.arange(w)[None]
@@ -84,7 +84,7 @@ def pack(name, count=48, to=None):
     net, s = load(name)
     run = json.loads((RUNS / name / "config.json").read_text())
     task, live = run["task"], bool(s.get("live"))
-    signals = Mixer(task, "valid", torch.device("cpu"), 77).make(1, FS)
+    signals = Mixer(task, "valid", torch.device("cpu"), 77).make(1, 192 * HOP)
     chain = Chain("cpu", live)
     f, low = hear(chain.front, signals[0], *signals[2:])
     f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if live else 1.0)], 2)
@@ -96,6 +96,8 @@ def pack(name, count=48, to=None):
                     "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
     out = bytearray(b"ZRN2" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net))
     weights = len(out)
+    # Result t of the network is for the moment in which frame t + pace - 1 has come. The first frames of a stream have no answer yet.
+    g, p, q, share = (torch.nn.functional.pad(v, (0, 0, net.pace - 1, 0)) for v in (g, p, q, share))
     out += whole(count)
     for t in range(count):
         for v in (f[0, t], low[0, :, t], g[0, t], p[0, t], q[0, :, :, t], *([share[0, t]] if net.aid else [])):
@@ -104,9 +106,9 @@ def pack(name, count=48, to=None):
     MODELS.mkdir(exist_ok=True)
     path = Path(to) if to else MODELS / f"{name}.zrn"
     path.write_bytes(out)
-    print(f"{path.name}: {weights / 2 ** 20:.2f} MB of weights, {len(out) / 2 ** 20:.2f} MB, {nets.operations(net) / 1e6:.2f} M operations per frame, sha256 {hashlib.sha256(out).hexdigest()[:16]}")
+    print(f"{path.name}: {weights / 2 ** 20:.2f} MB of weights, {len(out) / 2 ** 20:.2f} MB, {nets.operations(net) / 1e6:.2f} M operations per step of {net.pace} frames, sha256 {hashlib.sha256(out).hexdigest()[:16]}")
     exact, _ = load(name, False)
-    e = (exact(f, low)[2] - q).abs()
+    e = (exact(f, low)[2] - q[:, :, :, net.pace - 1:]).abs()
     print(f"16-bit weights against 32-bit: difference of a coefficient {float(e.mean()):.6f} in the mean, {float(e.max()):.5f} at most")
 
 

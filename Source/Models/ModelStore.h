@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Engine/Parameters.h"
+#include "DSP/Modules/Module.h"
 #include "DSP/Neural/Network.h"
 
 #include <juce_core/juce_core.h>
@@ -10,9 +11,20 @@
 
 namespace zygote::models
 {
+/** What a network is for within its task: a quality of the plug-in, or the network of version 0.1, which served all of them. */
+enum class Place
+{
+    Live = 0,
+    Balanced,
+    Studio,
+    Classic
+};
+[[nodiscard]] const char* nameOf (Place p) noexcept;
+
 /** One network and where it comes from. */
 struct Entry
 {
+    Place place = Place::Balanced;
     juce::String task, name, version, licence, data, rooms, hash, benchmark, error; // error: why a file was refused
     juce::String modules;                                                            // who uses it
     int parameters = 0, bytes = 0, steps = 0;
@@ -23,7 +35,8 @@ struct Entry
 };
 
 /** The networks of the plug-in (ZAME): built into the binary, and optionally newer versions from files. Read once per process and
-    shared by all instances. A model is used only after its hash, its structure and its own test frames have been checked;
+    shared by all instances. Every task has a network for each quality, and the one of version 0.1, so that sessions saved with
+    that version sound the same. A model is used only after its hash, its structure and its own test frames have been checked;
     a refused file never replaces a working model, and the built-in version can be restored at any time.
 
     Message thread only; the audio thread sees weights through RepairEngine::setNetwork. */
@@ -33,13 +46,13 @@ public:
     ModelStore();
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return list; }
-    /** Weights for every module that has a network. */
-    [[nodiscard]] std::array<std::shared_ptr<const repair::NetworkModel>, repair::kNumModules> networks() const;
+    /** Weights for every module that has a network. classic: those of version 0.1. */
+    [[nodiscard]] std::array<repair::NetworkSet, repair::kNumModules> networks (bool classic) const;
 
-    /** Checks a file and, if it is sound, uses it from now on instead of the built-in version of the same task. */
+    /** Checks a file and, if it is sound, uses it from now on instead of the built-in version of the same task and place. */
     juce::Result install (const juce::File& file);
     /** Back to the built-in version. */
-    void restore (const juce::String& task);
+    void restore (const juce::String& task, Place place);
     /** Raised by every change: the instances compare it and take the new weights. */
     [[nodiscard]] int generation() const noexcept { return changes.load (std::memory_order_relaxed); }
 
@@ -49,6 +62,7 @@ public:
 
 private:
     static Entry read (const void* data, std::size_t size);
+    [[nodiscard]] static juce::File fileOf (const juce::String& task, Place place);
     void refresh();
 
     std::vector<Entry> builtIn, list;

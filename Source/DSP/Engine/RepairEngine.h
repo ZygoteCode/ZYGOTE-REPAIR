@@ -123,8 +123,9 @@ public:
     [[nodiscard]] const Telemetry& telemetry() const noexcept { return tele; }
     [[nodiscard]] const EventLog& events() const noexcept { return log; }
     [[nodiscard]] const VoiceAnalyzer& voice() const noexcept { return analyzer; }
-    /** Gives a module the weights of its network (null: none). Allocates and starts the plan again: only while process()
-        cannot run. */
+    /** Gives a module the weights of its networks. Allocates and starts the plan again: only while process() cannot run. */
+    void setNetworks (ModuleId m, const NetworkSet& set);
+    /** One network, in the place of the quality it was made for; null takes all of them away. */
     void setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights);
     /** In the quality that is set now. */
     [[nodiscard]] bool hasNetwork (ModuleId m) const noexcept;
@@ -205,6 +206,7 @@ private:
 
     std::array<StftWindow, 3> windows;
     std::array<RealFft, 3> ffts;
+    std::array<NetworkSet, kNumModules> networks {};
     static constexpr int kMaxBanks = 6;
     std::array<StftBank, kMaxBanks> banks;
     std::array<std::array<SampleDelay, kMaxChannels>, kMaxBanks> sideDelay;

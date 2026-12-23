@@ -19,14 +19,14 @@ namespace zygote::repair
     frames. Both are applied to each channel, so the stereo image stays. In Balanced the answer belongs to the frame two steps
     before the newest one, 10.7 ms of look-ahead; in Studio it may lie further back; in Live it belongs to the newest frame and
     holds for the three after it. Every quality can have a network of its own. Everything runs on the audio thread; nothing is
-    allocated after prepare() and setModel(). */
+    allocated after prepare() and setModels(). */
 class NeuralStage
 {
 public:
     /** second: room for a second version of the recording. */
     void prepare (int maxBinsIn, bool second = false);
-    /** Puts a network in the place of the quality it was made for (null: takes all away). Allocates; never while process() may run. */
-    void setModel (std::shared_ptr<const NetworkModel> m);
+    /** The networks of the three qualities (null: none). Allocates; never while process() may run. */
+    void setModels (const NetworkSet& set);
     /** The network that works in a quality: its own; without one that of Balanced, if it can. */
     [[nodiscard]] const NetworkModel* model (Quality q) const noexcept { return place (q) < 0 ? nullptr : nets[(std::size_t) place (q)][0].get(); }
     /** In the layout given to configure(). */
@@ -97,7 +97,7 @@ private:
 class NetworkModule : public SpectralModule
 {
 public:
-    void setNetwork (std::shared_ptr<const NetworkModel> m) override { stage.setModel (std::move (m)); }
+    void setNetworks (const NetworkSet& set) override { stage.setModels (set); }
     [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return stage.model (q) != nullptr; }
     [[nodiscard]] int networkDelay (Quality q) const noexcept override { return stage.delayFrames (q); }
     [[nodiscard]] bool networkListens (Quality q) const noexcept override { return stage.listens (q); }

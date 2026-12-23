@@ -94,6 +94,12 @@ class VoiceNet(nn.Module):
         return (*out, (first, second)) if keep else out
 
 
+def normal(layer, x):
+    """Layer normalisation in the precision of x: automatic mixed precision would go through 32 bits and back every time."""
+    with torch.autocast(x.device.type, enabled=False):
+        return torch.nn.functional.layer_norm(x, layer.normalized_shape, layer.weight.to(x.dtype), layer.bias.to(x.dtype), layer.eps)
+
+
 def tokens(low, edges=(64, 96, 128), widths=(4, 8, 8), high=8):
     """The frame is read in parts of the frequency axis: four bins wide up to 3 kHz, eight up to 6 kHz, and above it groups of
     the 40 bands. Returns (first bin, width) of the low parts and the bands of the high ones."""
@@ -119,43 +125,54 @@ class Grid(nn.Module):
     of the signal processing also hears the recording as it was, and may take from both: one more coefficient per bin for the
     second version, and a share for every band.
 
-    look: frames every block looks ahead (a weighted sum over the coming frames at its entrance); what the network says then
-    belongs to the frame blocks x look before the newest one, and `still` more."""
+    pace: frames per step. With 2 the network thinks once for two frames, which are 10.7 ms, and answers for both: half the
+    operations, or a larger network for the same.
+
+    look: steps every block looks ahead (a weighted sum over the coming ones at its entrance); what the network says then belongs
+    to the frame blocks x look x pace before the newest one, and `still` more."""
     LOW, ORDER = 128, 5
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
-        rows = 2 * (order + self.aid)
+        rows = 2 * (order + self.aid) * pace
+        self.pace = pace
         self.parts, self.groups = tokens(self.LOW, high=high)
         k = len(self.parts) + len(self.groups)
-        self.count, self.look, self.delay = k, look, still + blocks * look
-        # What a part hears: real part, imaginary part and level of its bins and one neighbour on each side, now and one frame before, and the three measures of the bands nearby.
+        self.count, self.look, self.delay = k, look, still + blocks * look * pace
+        # What a part hears: real part, imaginary part and level of its bins and one neighbour on each side, in the frames of this step
+        # (the newest first) and in the one before them, and the three measures of the bands nearby in the frames of the step.
         self.channels = 3 + extra
-        n = self.LOW * self.channels * 2 + FEATURES
+        times = pace + 1
+        base = self.LOW * self.channels * times
+        n = base + pace * 3 * BANDS + 1
         mask = torch.zeros(k, n)
         from .features import centres
         c = centres()
         for i, (a, w) in enumerate(self.parts):
-            for t in range(2):
+            for t in range(times):
                 for q in range(self.channels):
                     o = (t * self.channels + q) * self.LOW
                     mask[i, o + max(0, a - 1): o + min(self.LOW, a + w + 1)] = 1
             near = [b for b in range(BANDS) if (a - 2) * 46.875 <= c[b] <= (a + w + 1) * 46.875] or [min(range(BANDS), key=lambda b: abs(c[b] - (a + w / 2) * 46.875))]
             for b in near:
-                mask[i, [2 * self.channels * self.LOW + m * BANDS + b for m in range(3)]] = 1
+                mask[i, [base + m * BANDS + b for m in range(3 * pace)]] = 1
         for i, g in enumerate(self.groups):
             for b in range(max(0, g[0] - 1), min(BANDS, g[-1] + 2)):
-                mask[len(self.parts) + i, [2 * self.channels * self.LOW + m * BANDS + b for m in range(3)]] = 1
+                mask[len(self.parts) + i, [base + m * BANDS + b for m in range(3 * pace)]] = 1
         mask[:, -1] = 1
-        self.register_buffer("mask", mask, persistent=False)
-        self.enter = nn.Parameter(torch.randn(k, d, n) * mask[:, None] / mask.sum(1)[:, None, None].sqrt())
+        # Only the inputs a part hears have weights; shorter lists are filled up with places that stay at zero.
+        self.heard = [torch.nonzero(m)[:, 0].tolist() for m in mask]
+        most = max(map(len, self.heard))
+        self.register_buffer("source", torch.tensor([h + [0] * (most - len(h)) for h in self.heard]), persistent=False)
+        self.register_buffer("mask", torch.tensor([[1.0] * len(h) + [0.0] * (most - len(h)) for h in self.heard]), persistent=False)
+        self.enter = nn.Parameter(torch.randn(k, d, most) * self.mask[:, None] / self.mask.sum(1)[:, None, None].sqrt())
         self.offset = nn.Parameter(torch.zeros(k, d))
         self.norms = nn.ModuleList(nn.LayerNorm(d) for _ in range(2 * blocks))
-        self.along = nn.ModuleList(nn.GRU(d, d, batch_first=True) for _ in range(blocks))
+        self.along = nn.ModuleList(nn.GRU(d, d) for _ in range(blocks))
         self.after = nn.ModuleList(nn.Linear(d, d) for _ in range(blocks))
-        self.over = nn.ModuleList(nn.GRU(d, across, batch_first=True, bidirectional=True) for _ in range(blocks))
+        self.over = nn.ModuleList(nn.GRU(d, across, bidirectional=True) for _ in range(blocks))
         self.join = nn.ModuleList(nn.Linear(2 * across, d) for _ in range(blocks))
         if look:
             self.ahead = nn.ParameterList(nn.Parameter(torch.cat([torch.ones(1, d), torch.zeros(look, d)]) + 0.02 * torch.randn(look + 1, d)) for _ in range(blocks))
@@ -171,50 +188,56 @@ class Grid(nn.Module):
             for b in g:
                 near[b, 0], near[b, 1] = len(self.parts) + i, near[b, 1] if near[b, 0] == len(self.parts) + i else near[b, 0]
         self.register_buffer("near", near, persistent=False)
-        self.gains = nn.Parameter(torch.randn(BANDS, 2, 2 * d) * 0.05)
-        self.level = nn.Parameter(torch.ones(BANDS))
+        self.gains = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.05)
+        self.level = nn.Parameter(torch.ones(BANDS * pace))
         if self.aid:
-            self.shares = nn.Parameter(torch.randn(BANDS, 2, 2 * d) * 0.02)
-            self.even = nn.Parameter(torch.full((BANDS,), 1.5))
+            self.shares = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
+            self.even = nn.Parameter(torch.full((BANDS * pace,), 1.5))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace)
 
     def forward(self, x, low, state=None, keep=False):
-        """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128."""
-        b, t = x.shape[:2]
-        if low.shape[2] == t:
+        """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
+        for the moment in which the second frame has come, and so on: the last one for the moment after the frames of x."""
+        b, whole, r = *x.shape[:2], self.pace
+        t = whole // r
+        if low.shape[2] == whole:
             low = torch.nn.functional.pad(low, (0, 0, 1, 0))
-        flat = low.permute(0, 2, 1, 3).flatten(2)
-        v = torch.cat([flat[:, 1:], flat[:, :-1], x], 2)
+        # Frames come first, then recordings and parts: the GRUs along time then read the memory as it lies.
+        flat = low.permute(2, 0, 1, 3).flatten(2)
+        y, m = x.transpose(0, 1), 3 * BANDS
+        # The newest frame of a step first.
+        v = torch.cat([*(flat[r - i:: r][:t] for i in range(r + 1)), *(y[r - 1 - i:: r, :, :m] for i in range(r)), y[::r, :, m:]], 2)
         k, d, n = self.enter.shape
-        h = torch.nn.functional.linear(v, (self.enter * self.mask[:, None]).reshape(k * d, n), self.offset.reshape(-1)).reshape(b, t, k, d)
+        v = v.reshape(t * b, -1)[:, self.source.reshape(-1)].reshape(t * b, k, n).transpose(0, 1)
+        h = (torch.bmm(v, (self.enter * self.mask[:, None]).transpose(1, 2)) + self.offset[:, None]).transpose(0, 1).reshape(t, b * k, d)
         out = []
         for i, (along, after, over, join) in enumerate(zip(self.along, self.after, self.over, self.join)):
             f, kept = self.look, None
             z = h
             if f:  # the coming frames are here already: this block answers f frames later than the one before it
-                past = h.new_zeros(b, f, k, d) if state is None else state[i][1]
-                long = torch.cat([past.to(h.dtype), h], 1)
-                kept = long[:, -f:]
-                z = sum(long[:, j: j + t] * self.ahead[i][j] for j in range(f + 1))
-                h = long[:, :t]
-            y = self.norms[2 * i](z).transpose(1, 2).reshape(b * k, t, d)
-            y, s = along(y, None if state is None else state[i][0])
+                past = h.new_zeros(f, b * k, d) if state is None else state[i][1]
+                long = torch.cat([past.to(h.dtype), h])
+                kept = long[-f:]
+                z = sum(long[j: j + t] * self.ahead[i][j] for j in range(f + 1))
+                h = long[:t]
+            y, s = along(normal(self.norms[2 * i], z), None if state is None else state[i][0])
             out.append([s, kept] if f else [s])
-            h = h + after(y).reshape(b, k, t, d).transpose(1, 2)
-            y, _ = over(self.norms[2 * i + 1](h).reshape(b * t, k, d))
-            h = h + join(y).reshape(b, t, k, d)
-        h = torch.tanh(self.wide(self.last(h)))
-        q = torch.einsum("btkd,kod->btko", h[:, :, : len(self.parts)], self.coefficients) + self.shift
-        order = self.ORDER + self.aid
-        w = q.shape[-1] // (2 * order)
-        q = q.reshape(b, t, len(self.parts), 2 * order, w)
-        q = torch.cat([q[:, :, i, :, :size] for i, (_, size) in enumerate(self.parts)], 3)  # batch x frames x 2 order x 128
-        near = h[:, :, self.near]
-        g = torch.sigmoid(torch.einsum("btjnd,jnd->btj", near, self.gains) + self.level)
-        p = torch.sigmoid(self.presence(h.mean(2)))
-        q = q.reshape(b, t, order, 2, self.LOW).permute(0, 2, 3, 1, 4)
-        one = torch.sigmoid(torch.einsum("btjnd,jnd->btj", near, self.shares) + self.even) if self.aid else torch.ones_like(p)
+            h = h + after(y)
+            y, _ = over(normal(self.norms[2 * i + 1], h).reshape(t * b, k, d).transpose(0, 1).contiguous())
+            h = h + join(y).transpose(0, 1).reshape(t, b * k, d)
+        h = torch.tanh(self.wide(normal(self.last, h))).reshape(t * b, k, 2 * d).transpose(0, 1)  # parts x (frames, recordings) x 2 d
+        low_parts, order = len(self.parts), self.ORDER + self.aid
+        q = torch.baddbmm(self.shift[:, None], h[:low_parts], self.coefficients.transpose(1, 2))
+        w = q.shape[-1] // (2 * order * r)
+        q = q.reshape(low_parts, t, b, r, order, 2, w)
+        q = torch.cat([q[i, ..., :size] for i, (_, size) in enumerate(self.parts)], 5)  # steps x recordings x frames of a step x order x 2 x 128
+        q = q.permute(1, 3, 4, 0, 2, 5).reshape(b, order, 2, whole, self.LOW)
+        near = h[self.near.reshape(-1)].reshape(BANDS, 2, t * b, 2 * d)
+        value = lambda weights, offset: (torch.einsum("jnfd,rjnd->frj", near, weights.reshape(r, BANDS, 2, -1)) + offset.reshape(r, BANDS)).reshape(t, b, r, BANDS).transpose(0, 1).reshape(b, whole, BANDS)
+        g = torch.sigmoid(value(self.gains, self.level))
+        p = torch.sigmoid(self.presence(h.mean(0))).reshape(t, b, 1).transpose(0, 1).repeat_interleave(r, 1)
+        one = torch.sigmoid(value(self.shares, self.even)) if self.aid else torch.ones_like(p)
         return (g, p, q, one, out) if keep else (g, p, q, one)
 
 
@@ -234,24 +257,38 @@ def adopt(net, weights):
         elif w.shape == v.shape:
             v.copy_(w)
         elif k == "enter" and w.shape[:2] == v.shape[:2]:
-            a, b = (w.shape[2] - FEATURES) // (2 * net.LOW), net.channels
+            # The network before had other channels: the weights go to the inputs they were for.
+            for other in (0, 1, 2):
+                before = Grid(net.config["width"], 1, 8, high=net.config["high"], extra=2 * other, pace=net.pace)
+                if before.enter.shape[2] == w.shape[2]:
+                    break
+            else:
+                raise ValueError("enter: unknown inputs")
+
+            def name(channels, i):  # (frame, channel, bin) or (measure,)
+                first = (net.pace + 1) * channels * net.LOW
+                return (i - first,) if i >= first else (i // net.LOW // channels, i // net.LOW % channels, i % net.LOW)
+
             v.zero_()
-            for t in range(2):
-                v[:, :, t * b * net.LOW: (t * b + min(a, b)) * net.LOW] = w[:, :, t * a * net.LOW: (t * a + min(a, b)) * net.LOW]
-            v[:, :, -FEATURES:] = w[:, :, -FEATURES:]
+            for part, (new, old) in enumerate(zip(net.heard, before.heard)):
+                place = {name(before.channels, i): j for j, i in enumerate(old)}
+                for j, i in enumerate(new):
+                    if (at := place.get(name(net.channels, i))) is not None:
+                        v[part, :, j] = w[part, :, at]
         elif k in ("coefficients", "shift") and w.shape[1] < v.shape[1]:
             v.zero_()
-            v[:, : w.shape[1]] = w
+            a, b = (q.reshape(q.shape[0], net.pace, -1, *q.shape[2:]) for q in (w, v))
+            b[:, :, : a.shape[2]] = a
         else:
             raise ValueError(f"{k}: {tuple(w.shape)} does not fit {tuple(v.shape)}")
     net.load_state_dict(own)
 
 
 def operations(net):
-    """Multiplications per frame of a Grid in the plug-in."""
+    """Multiplications per step of a Grid in the plug-in."""
     d, k, a = net.enter.shape[1], net.count, net.over[0].hidden_size
     block = k * (3 * d * 2 * d + d * d + 2 * 3 * a * (a + d) + 2 * a * d)
-    return int(len(net.along) * block + net.mask.sum().item() * d + k * 2 * d * d + net.LOW * (net.ORDER + net.aid) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid))
+    return int(len(net.along) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid)))
 
 
 def count(net):

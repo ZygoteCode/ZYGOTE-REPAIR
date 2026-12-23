@@ -169,10 +169,10 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
         const auto value = params[juce::Identifier (pid)];
         if (! value.isVoid())
         {
-            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (ranged); choice != nullptr && value.isString())
+            if (value.isString() && ! params::choicesOf (*ranged).isEmpty())
             {
                 // Choices (mode, detectors, characters...) are stored by name, robust to reordering.
-                const int index = choice->choices.indexOf (value.toString(), true);
+                const int index = params::valueOfChoice (*ranged, value.toString());
                 normalised = index >= 0 ? ranged->convertTo0to1 ((float) index) : ranged->getDefaultValue();
             }
             else if (value.isBool())
@@ -243,8 +243,8 @@ juce::String PresetManager::captureCurrent (const juce::String& name, const juce
             continue;
         const auto pid = ranged->getParameterID();
         const float value = ranged->convertFrom0to1 (ranged->getValue());
-        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (ranged))
-            parameters->setProperty (pid, choice->getCurrentChoiceName());
+        if (! params::choicesOf (*ranged).isEmpty())
+            parameters->setProperty (pid, ranged->getCurrentValueAsText());
         else if (dynamic_cast<juce::AudioParameterBool*> (ranged) != nullptr)
             parameters->setProperty (pid, value >= 0.5f);
         else

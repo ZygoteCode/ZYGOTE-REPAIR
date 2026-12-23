@@ -16,7 +16,7 @@ class AssistantSession final : private juce::Thread
 {
 public:
     static constexpr double kSeconds = 12.0, kLeast = 5.0; // kept, and needed at least
-    using Networks = std::array<std::shared_ptr<const repair::NetworkModel>, repair::kNumModules>;
+    using Networks = std::array<repair::NetworkSet, repair::kNumModules>;
 
     AssistantSession() : juce::Thread ("ZYGOTE REPAIR assistant") {}
     ~AssistantSession() override { cancel(); }

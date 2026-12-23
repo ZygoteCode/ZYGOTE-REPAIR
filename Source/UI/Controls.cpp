@@ -87,8 +87,8 @@ ChoiceBox::ChoiceBox (State& state, Param parameter, const juce::String& name)
     const auto help = juce::String (params::helpFor (parameter)), id = params::idOf (parameter);
     setUpLabel (label, name.isNotEmpty() ? name : juce::String (info.name), juce::Justification::centred);
     addAndMakeVisible (label);
-    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (id)))
-        box.addItemList (choice->choices, 1);
+    if (const auto* p = state.getParameter (id))
+        box.addItemList (params::choicesOf (*p), 1);
     box.setTooltip (help);
     box.setTitle (params::hostName (parameter));
     box.setDescription (help);

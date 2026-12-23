@@ -3,14 +3,16 @@
 #include "Models/ModelStore.h"
 #include "UI/Theme.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
+
 namespace zygote::ui
 {
-/** The networks of the plug-in: what each one is for, where it comes from, how it was checked. A newer version can be
-    installed from a file, and the built-in one restored. */
+/** The networks of the plug-in: one row per task, with a network for each quality and the one of version 0.1; where each comes from
+    and how it was checked. A newer version can be installed from a file, and the built-in one restored. */
 class ModelsView final : public juce::Component
 {
 public:
-    explicit ModelsView (models::ModelStore& s);
+    ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeState& state);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -19,20 +21,31 @@ public:
     void refresh();
 
 private:
-    struct Line
+    static constexpr int kPlaces = 4;
+    struct Cell
     {
-        juce::String name, use, state, size, trained, details;
+        juce::String text, details;
+        bool there = false, ready = true, installed = false;
+    };
+    struct Row
+    {
+        juce::String name, task; // no task: compiled into the module
         juce::Colour colour;
-        juce::String task; // empty: compiled into the module
-        bool ready = true, installed = false;
+        std::array<Cell, (std::size_t) kPlaces> cells;
     };
     void rebuild();
-    [[nodiscard]] juce::Rectangle<int> lineArea (int i) const { return rows.withHeight (lineHeight).translated (0, i * lineHeight); }
+    void select (int row, int place);
+    [[nodiscard]] juce::Rectangle<int> rowArea (int i) const { return table.withHeight (rowHeight).translated (0, i * rowHeight); }
+    [[nodiscard]] juce::Rectangle<int> cellArea (int i, int place) const;
+    [[nodiscard]] const Cell& chosen() const { return rows[(std::size_t) row].cells[(std::size_t) place]; }
 
     models::ModelStore& store;
-    std::vector<Line> lines;
-    int selected = 0, seen = -1, lineHeight = 24;
-    juce::Rectangle<int> rows, details;
+    std::vector<Row> rows;
+    int row = 0, place = 1, seen = -1, rowHeight = 26;
+    bool shownClassic = false;
+    juce::Rectangle<int> table, details;
+    juce::ToggleButton classic { "NETWORKS OF VERSION 0.1" };
+    juce::AudioProcessorValueTreeState::ButtonAttachment classicAttachment;
     juce::TextButton install { "INSTALL A MODEL..." }, restore { "BUILT-IN VERSION" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String message;

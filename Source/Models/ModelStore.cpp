@@ -24,7 +24,8 @@ struct Task
     const char* name;
     std::initializer_list<ModuleId> modules;
 };
-const Task kTasks[] = { { "noise", { ModuleId::DeNoise } }, { "reverb", { ModuleId::DeReverb } }, { "wind", { ModuleId::DeWind, ModuleId::DePlosive } }, { "bleed", { ModuleId::DeBleed } } };
+const Task kTasks[] = { { "noise", { ModuleId::DeNoise } }, { "reverb", { ModuleId::DeReverb } }, { "wind", { ModuleId::DeWind, ModuleId::DePlosive } }, { "bleed", { ModuleId::DeBleed } }, { "clip", { ModuleId::DeClip } } };
+constexpr Place kPlaces[] = { Place::Live, Place::Balanced, Place::Studio, Place::Classic };
 
 const Task* find (const juce::String& name)
 {
@@ -34,6 +35,24 @@ const Task* find (const juce::String& name)
     return nullptr;
 }
 } // namespace
+
+const char* nameOf (Place p) noexcept
+{
+    switch (p)
+    {
+        case Place::Live: return "Live";
+        case Place::Balanced: return "Balanced";
+        case Place::Studio: return "Studio";
+        case Place::Classic: break;
+    }
+    return "Version 0.1";
+}
+
+/** Version 0.1 had one file per task. */
+juce::File ModelStore::fileOf (const juce::String& task, Place place)
+{
+    return folder().getChildFile (place == Place::Classic ? task + ".zrn" : task + "-" + juce::String (nameOf (place)).toLowerCase() + ".zrn");
+}
 
 juce::File ModelStore::folder()
 {
@@ -55,6 +74,7 @@ Entry ModelStore::read (const void* data, std::size_t size)
         return e;
     }
     e.task = juce::String (e.weights->task);
+    e.place = e.weights->kind == repair::NetworkModel::Kind::Grid ? (Place) e.weights->quality() : Place::Classic;
     const auto info = juce::JSON::parse (juce::String::fromUTF8 (e.weights->description.data(), (int) e.weights->description.size()));
     e.name = info.getProperty ("id", e.task).toString();
     e.version = info.getProperty ("version", "1").toString();
@@ -105,43 +125,58 @@ void ModelStore::refresh()
 {
     list.clear();
     for (const auto& t : kTasks)
-    {
-        const Entry* own = nullptr;
-        for (const auto& b : builtIn)
-            if (b.task == t.name)
-                own = &b;
-        Entry chosen;
-        if (own != nullptr)
-            chosen = *own;
-        const auto file = folder().getChildFile (juce::String (t.name) + ".zrn");
-        if (file.existsAsFile())
+        for (const auto place : kPlaces)
         {
-            juce::MemoryBlock data;
-            auto e = file.loadFileAsData (data) ? read (data.getData(), data.getSize()) : Entry();
-            if (e.isReady() && e.task == t.name)
+            Entry chosen;
+            for (const auto& b : builtIn)
+                if (b.task == t.name && b.place == place)
+                    chosen = b;
+            const auto file = fileOf (t.name, place);
+            if (file.existsAsFile())
             {
-                e.installed = true;
-                chosen = std::move (e);
+                juce::MemoryBlock data;
+                auto e = file.loadFileAsData (data) ? read (data.getData(), data.getSize()) : Entry();
+                if (e.isReady() && e.task == t.name && e.place == place)
+                {
+                    e.installed = true;
+                    chosen = std::move (e);
+                }
+                else
+                    chosen.error = "The installed file was refused: " + (e.error.isEmpty() ? juce::String (e.isReady() ? "it belongs to another place" : "it cannot be read") : e.error);
             }
-            else
-                chosen.error = "The installed file was refused: " + (e.error.isEmpty() ? juce::String ("it cannot be read") : e.error);
+            if (chosen.isReady() || chosen.error.isNotEmpty())
+            {
+                chosen.task = t.name;
+                chosen.place = place;
+                list.push_back (std::move (chosen));
+            }
         }
-        if (chosen.isReady() || chosen.error.isNotEmpty())
-        {
-            chosen.task = t.name;
-            list.push_back (std::move (chosen));
-        }
-    }
     changes.fetch_add (1, std::memory_order_relaxed);
 }
 
-std::array<std::shared_ptr<const repair::NetworkModel>, repair::kNumModules> ModelStore::networks() const
+std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (bool classic) const
 {
-    std::array<std::shared_ptr<const repair::NetworkModel>, repair::kNumModules> n {};
-    for (const auto& e : list)
-        if (const auto* t = find (e.task))
-            for (const auto m : t->modules)
-                n[(std::size_t) m] = e.weights;
+    std::array<repair::NetworkSet, repair::kNumModules> n {};
+    for (const auto& t : kTasks)
+    {
+        repair::NetworkSet set;
+        std::shared_ptr<const repair::NetworkModel> old;
+        for (const auto& e : list)
+            if (e.task == t.name)
+                (e.place == Place::Classic ? old : set[(std::size_t) e.place]) = e.weights;
+        // The network of version 0.1 served every quality from the place of Balanced. A quality without a network of its own keeps it.
+        if (classic)
+            set = { nullptr, old, nullptr };
+        else
+        {
+            if (set[0] == nullptr)
+                set[0] = old;
+            if (set[1] == nullptr)
+                set[1] = old;
+        }
+        for (const auto m : t.modules)
+            n[(std::size_t) m] = set;
+    }
     return n;
 }
 
@@ -155,7 +190,7 @@ juce::Result ModelStore::install (const juce::File& file)
         return juce::Result::fail ("This model was refused: " + e.error + ".");
     if (const auto r = folder().createDirectory(); r.failed())
         return r;
-    const auto target = folder().getChildFile (e.task + ".zrn");
+    const auto target = fileOf (e.task, e.place);
     juce::TemporaryFile temporary (target); // the old file stays until the new one is complete
     if (! temporary.getFile().replaceWithData (data.getData(), data.getSize()) || ! temporary.overwriteTargetFileWithTemporary())
         return juce::Result::fail ("The model cannot be written to " + folder().getFullPathName() + ".");
@@ -163,10 +198,10 @@ juce::Result ModelStore::install (const juce::File& file)
     return juce::Result::ok();
 }
 
-void ModelStore::restore (const juce::String& task)
+void ModelStore::restore (const juce::String& task, Place place)
 {
     if (find (task) != nullptr)
-        folder().getChildFile (task + ".zrn").deleteFile();
+        fileOf (task, place).deleteFile();
     refresh();
 }
 

@@ -51,25 +51,26 @@ def answer(run, mix, more, dev):
     net.load_state_dict(s["mean"])
     grid = s["config"]["kind"] == "grid"
     chain = Chain(dev, s.get("live", False))
-    delay = net.delay if grid else nets.AHEAD
+    delay, pace = (net.delay, net.pace) if grid else (nets.AHEAD, 1)
     order = net.ORDER
     before = first_tap(delay, order) + order - 1
     out = []
+    longer = (delay + 5) * HOP + -(mix.shape[1] // HOP + delay + 5) % pace * HOP + -mix.shape[1] % HOP  # whole steps
     for k in range(0, len(mix), 4):
-        x = torch.nn.functional.pad(mix[k: k + 4], (0, (delay + 5) * HOP))
-        m = [torch.nn.functional.pad(v[k: k + 4], (0, (delay + 5) * HOP)) for v in more]
+        x = torch.nn.functional.pad(mix[k: k + 4], (0, longer))
+        m = [torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in more]
         f, low = hear(chain.front, x, *m)
         f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if chain.live else 1.0)], 2)
         g, _, q, a = net(f, low if grid else low[:, :2])[:4]
         steps = f.shape[1]
-        X = chain.frames(x, 0, steps, before)
-        other = chain.frames(m[0], 0, steps, before) if m else None
+        X = chain.frames(x, pace - 1, steps, before)
+        other = chain.frames(m[0], pace - 1, steps, before) if m else None
         if not grid:
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
         y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None))
-        o = SIZE - (1 - delay) * HOP
+        o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
     y = torch.cat(out)
     return unclipped(y, mix, more[0]) if run.startswith("clip") else y

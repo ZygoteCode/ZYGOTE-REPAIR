@@ -11,20 +11,21 @@ namespace zygote::repair
     wide layers. */
 struct GridModel
 {
-    static constexpr int kLow = 128, kBands = 40, kMaxParts = 64, kMaxOrder = 9;
+    static constexpr int kLow = 128, kBands = 40, kMaxParts = 64, kMaxOrder = 9, kMaxPace = 2;
 
     int width = 0, blocks = 0, across = 0, look = 0, still = 0, parts = 0, lowParts = 0, channels = 3, order = 5;
+    int pace = 1; // frames per step: with 2 the network thinks once for two frames and answers for both
     int aid = 0; // 1: takes from a second version of the recording as well: one more coefficient per bin, a share for every band
 
     struct Entrance // of one part: some of the inputs
     {
-        std::vector<int> from;     // positions in (low channels now, low channels one frame before, measures)
+        std::vector<int> from;     // positions in (low channels of the newest frame, of the one before .., measures likewise, flag)
         std::vector<float> w;      // [input][width]
     };
     struct Part // of the lowest bins
     {
         int bin = 0, bins = 0;
-        std::vector<float> w, b; // [2 width][2 (order + aid) bins], and its offset
+        std::vector<float> w, b; // [2 width][pace 2 (order + aid) bins], and its offset
     };
     struct Block
     {
@@ -43,15 +44,15 @@ struct GridModel
     std::vector<float> lastScale, lastShift, wide, wideB; // [2 width][width]
     std::vector<Part> low;
     std::vector<int> near;      // [40][2]
-    std::vector<float> gains;   // [40][2][2 width]
-    std::vector<float> level;   // [40]
+    std::vector<float> gains;   // [pace][40][2][2 width]
+    std::vector<float> level;   // [pace][40]
     std::vector<float> presence; // 2 width and an offset
-    std::vector<float> shares;   // [40][2][2 width]
-    std::vector<float> even;     // [40]
+    std::vector<float> shares;   // as gains
+    std::vector<float> even;     // as level
 
-    [[nodiscard]] int inputs() const noexcept { return 2 * channels * kLow + 3 * kBands + 1; }
+    [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + 1; }
     /** Frames between the newest one and the one the answer belongs to. */
-    [[nodiscard]] int delay() const noexcept { return still + blocks * look; }
+    [[nodiscard]] int delay() const noexcept { return still + blocks * look * pace; }
 };
 
 /** State of one stream. prepare() allocates, run() does not. */
@@ -60,9 +61,10 @@ class GridState
 public:
     void prepare (const GridModel& m);
     void reset() noexcept;
-    /** features: 121 values; low: channels x 128. Results: 40 gains, a presence, [order + aid][re, im][128] coefficients, and with an
-        aid 40 shares of the first version. */
-    void run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
+    /** One frame. features: 121 values; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
+        the first for this moment and the others for those that follow: 40 gains each, [order + aid][re, im][128] coefficients each, with
+        an aid 40 shares of the first version each, and a presence for all of them. */
+    bool run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
 
 private:
     void normalise (const float* x, const std::vector<float>& scale, const std::vector<float>& shift, int width, int parts, float* y) noexcept;
@@ -70,7 +72,7 @@ private:
     std::vector<float> input, picked, h, turned, y, a, b, side, joined, e; // work
     std::vector<float> time;   // [block][width][parts]
     std::vector<float> past;   // [block][look][width][parts]
-    std::vector<float> before; // low channels one frame before
-    int at = 0;
+    std::vector<float> before, measured; // low channels and measures of the frames before, the newest first
+    int at = 0, waiting = 0;
 };
 } // namespace zygote::repair

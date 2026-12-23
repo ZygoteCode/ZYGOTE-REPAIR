@@ -33,7 +33,7 @@ public:
     void reset() noexcept override;
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
-    void setNetwork (std::shared_ptr<const NetworkModel> m) override { stage.setModel (std::move (m)); }
+    void setNetworks (const NetworkSet& set) override { stage.setModels (set); }
     /** In Live the autoregressive solution stays alone: the network needs 32 ms more. */
     [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return q != Quality::Live && stage.model (q) != nullptr; }
 

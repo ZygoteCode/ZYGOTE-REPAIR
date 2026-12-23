@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 
 using namespace zygote::repair;
@@ -179,8 +180,9 @@ TEST_CASE ("How long a frame of a network takes", "[.speed]")
             s.run (x.data() + (i % 64) * NetworkModel::kFeatures, low.data() + (i % 64) * m->lowChannels() * NetworkModel::kLow);
             times.push_back (std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t).count());
         }
+        const double mean = std::accumulate (times.begin(), times.end(), 0.0) / (double) times.size(); // some frames complete a step, others only wait for it
         std::sort (times.begin(), times.end());
-        std::printf ("%s: %d weights, %.0f us per frame in the middle, %.0f at best, %.0f in the slowest hundredth = %.1f %% of a core\n", name.c_str(), m->parameters, times[750], times[0], times[1485], times[750] / 53.333);
+        std::printf ("%s: %d weights, %.0f us per frame in the mean = %.1f %% of a core, %.0f in the slowest hundredth\n", name.c_str(), m->parameters, mean, mean / 53.333, times[1485]);
     }
 }
 

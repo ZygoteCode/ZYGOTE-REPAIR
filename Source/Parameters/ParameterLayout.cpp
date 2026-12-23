@@ -1,5 +1,8 @@
 #include "Parameters/ParameterLayout.h"
 
+#include <algorithm>
+#include <numeric>
+
 namespace zygote::params
 {
 using namespace juce;
@@ -45,7 +48,75 @@ namespace
     }
 } // namespace
 
+namespace
+{
+    /** A choice that got more items after it had been published. Hosts store automation as a position from 0 to 1, so every old item
+        keeps its position, and each new one takes the middle between two of them. */
+    class GrownChoice final : public RangedAudioParameter
+    {
+    public:
+        GrownChoice (const ParameterID& id, const String& nameIn, StringArray items, int defaultIndex, int published)
+            : RangedAudioParameter (id, nameIn), labels (std::move (items)), range (0.0f, (float) (labels.size() - 1), [this] (float, float, float x) { return (float) indexAt (x); }, [this] (float, float, float v) { return positions[(std::size_t) jlimit (0, labels.size() - 1, roundToInt (v))]; }, [] (float low, float high, float v) { return jlimit (low, high, (float) roundToInt (v)); }), start (defaultIndex), value ((float) defaultIndex)
+        {
+            jassert (published > 1 && labels.size() <= 2 * published - 1);
+            for (int i = 0; i < labels.size(); ++i) // from the middle outwards: the best place is the one hosts step through first
+                positions.push_back (i < published ? (float) i / (float) (published - 1) : ((float) ((published - 1) / 2 + (i - published)) + 0.5f) / (float) (published - 1));
+        }
+        const NormalisableRange<float>& getNormalisableRange() const override { return range; }
+        [[nodiscard]] const StringArray& getLabels() const noexcept { return labels; }
+        [[nodiscard]] StringArray getOrdered() const
+        {
+            std::vector<int> order (positions.size());
+            std::iota (order.begin(), order.end(), 0);
+            std::sort (order.begin(), order.end(), [this] (int a, int b) { return positions[(std::size_t) a] < positions[(std::size_t) b]; });
+            StringArray s;
+            for (const int i : order)
+                s.add (labels[i]);
+            return s;
+        }
+
+    private:
+        [[nodiscard]] int indexAt (float x) const
+        {
+            int best = 0;
+            for (int i = 1; i < (int) positions.size(); ++i)
+                if (std::abs (positions[(std::size_t) i] - x) < std::abs (positions[(std::size_t) best] - x))
+                    best = i;
+            return best;
+        }
+        float getValue() const override { return convertTo0to1 (value.load()); }
+        void setValue (float x) override { value = convertFrom0to1 (x); }
+        float getDefaultValue() const override { return convertTo0to1 ((float) start); }
+        int getNumSteps() const override { return labels.size(); }
+        bool isDiscrete() const override { return true; }
+        String getText (float x, int) const override { return labels[indexAt (x)]; }
+        float getValueForText (const String& text) const override { return convertTo0to1 ((float) jmax (0, labels.indexOf (text, true))); }
+
+        StringArray labels;
+        std::vector<float> positions;
+        NormalisableRange<float> range;
+        int start;
+        std::atomic<float> value;
+    };
+} // namespace
+
 String idOf (Param p) { return repair::paramInfo (p).id; }
+
+StringArray choicesOf (const RangedAudioParameter& p)
+{
+    if (const auto* c = dynamic_cast<const AudioParameterChoice*> (&p))
+        return c->choices;
+    if (const auto* g = dynamic_cast<const GrownChoice*> (&p))
+        return g->getOrdered();
+    return {};
+}
+
+int valueOfChoice (const RangedAudioParameter& p, const String& name)
+{
+    if (const auto* g = dynamic_cast<const GrownChoice*> (&p))
+        return g->getLabels().indexOf (name, true);
+    return choicesOf (p).indexOf (name, true);
+}
 
 String hostName (Param p)
 {
@@ -76,7 +147,7 @@ bool isMonitoringParameter (const String& parameterId)
     const auto p = repair::findParam (parameterId.toStdString());
     if (p == Param::Count)
         return false;
-    return p == Param::Bypass || p == Param::Delta || p == Param::GainMatch || p == Param::NoiseLearn || p == Param::BleedLearn
+    return p == Param::Bypass || p == Param::Delta || p == Param::GainMatch || p == Param::Networks || p == Param::NoiseLearn || p == Param::BleedLearn
            || isShared (p, repair::Common::Solo) || isShared (p, repair::Common::Listen) || isShared (p, repair::Common::Bypass);
 }
 
@@ -92,7 +163,13 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         switch (info.unit)
         {
             case Unit::Choice:
-                return std::make_unique<AudioParameterChoice> (pid, name, StringArray::fromTokens (String (info.labels), "|", {}), roundToInt (info.defaultValue));
+            {
+                const auto labels = StringArray::fromTokens (String (info.labels), "|", {});
+                if (p == Param::ClipMethod) // version 0.1 had four of the five
+                    return std::make_unique<GrownChoice> (pid, name, labels, roundToInt (info.defaultValue), 4);
+                // Other networks cannot be exchanged while the sound runs.
+                return std::make_unique<AudioParameterChoice> (pid, name, labels, roundToInt (info.defaultValue), AudioParameterChoiceAttributes().withAutomatable (p != Param::Networks));
+            }
             case Unit::Toggle: return std::make_unique<AudioParameterBool> (pid, name, info.defaultValue >= 0.5f);
             case Unit::Count: return std::make_unique<AudioParameterInt> (pid, name, roundToInt (info.minimum), roundToInt (info.maximum), roundToInt (info.defaultValue));
             default: break;
