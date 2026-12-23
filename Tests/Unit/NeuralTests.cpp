@@ -179,6 +179,57 @@ std::shared_ptr<const NetworkModel> constantNetwork (float gain)
 }
 }
 
+TEST_CASE ("Network features: what was known before a cut is known after it", "[neural][silence]")
+{
+    SpectralLayout l;
+    l.size = 1024;
+    l.hop = 256;
+    l.bins = 513;
+    const int from = 256 * 500, gap = 256 * 400, n = 256 * 1000;
+    const auto speech = voice (n, 48000.0), hiss = gaussian (n, 3, 0.003f), dither = gaussian (gap, 4, 0.00002f);
+    // The same recording as it is, with two seconds of zeros in the middle, and with two seconds of dither.
+    const auto run = [&] (int kind) {
+        std::vector<float> x;
+        for (int i = 0; i < n; ++i)
+        {
+            if (i == from && kind > 0)
+                for (int j = 0; j < gap; ++j)
+                    x.push_back (kind == 1 ? 0.0f : dither[(size_t) j]);
+            x.push_back (speech[(size_t) i] + hiss[(size_t) i]);
+        }
+        NetworkFeatures f;
+        f.prepare (513);
+        f.configure (l);
+        RealFft fft;
+        fft.prepare (l.size);
+        std::vector<float> w ((size_t) l.size), re ((size_t) l.bins), im ((size_t) l.bins);
+        std::vector<std::vector<float>> all;
+        int steps = 0;
+        for (int at = 0; at + l.size <= (int) x.size(); at += l.hop)
+        {
+            for (int i = 0; i < l.size; ++i)
+                w[(size_t) i] = x[(size_t) (at + i)] * (float) std::sin (3.14159265358979 * (i + 0.5) / l.size);
+            fft.forward (w.data(), re.data(), im.data());
+            steps += f.push (re.data(), im.data()) ? 1 : 0;
+            all.emplace_back (f.get(), f.get() + NetworkFeatures::kCount);
+        }
+        CHECK (steps > n / 256 - 8);
+        CHECK (steps < n / 256 + 4); // none during the silence
+        return all;
+    };
+    const auto plain = run (0);
+    for (const int kind : { 1, 2 })
+    {
+        const auto cut = run (kind);
+        float worst = 0.0f;
+        for (size_t t = from / 256 + 60; t < plain.size(); ++t)
+            for (size_t i = 0; i < (size_t) (2 * NetworkFeatures::kBands); ++i)
+                worst = std::max (worst, std::abs (plain[t][i] - cut[t + (size_t) (gap / 256)][i]));
+        INFO ((kind == 1 ? "zeros" : "dither") << ": largest difference of a level or a height above the floor, 0.3 s after the cut: " << 15.0f * worst << " dB");
+        CHECK (worst < 0.2f);
+    }
+}
+
 TEST_CASE ("Neural and hybrid: the answer belongs to the frame the latency says", "[neural][engine]")
 {
     const double fs = 48000.0;

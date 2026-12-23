@@ -3,6 +3,9 @@
 #include "DSP/Modules/Module.h"
 #include "DSP/Spectral/BandMap.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <vector>
 
 namespace zygote::repair
@@ -46,11 +49,13 @@ public:
         std::fill (values.begin(), values.end() - 1, 0.0f);
         lowest.fill (0.0f);
         lowPower.fill (0.0f);
-        steps = phase = at = 0;
+        steps = phase = at = kept = gone = 0;
+        since = kEdge;
         loudness = average = 0.0f;
     }
 
-    /** Feeds one frame of the group transform; true when a step is complete and values() is new. */
+    /** Feeds one frame of the group transform; true when a step is complete and values() is new. A cut or a gate is no floor and
+        nothing to learn from: there is no step while it lasts, and what was known before it is known after it. */
     bool push (const float* re, const float* im) noexcept
     {
         if (++phase < spacing)
@@ -86,6 +91,20 @@ public:
             level[n] = std::log10 (e[n] * reference + 1.0e-12f);
             sum += e[n] * reference + 1.0e-12f;
         }
+        const bool cut = *std::max_element (e.begin(), e.end()) * reference < 1.0e-14f; // below -107 dBFS
+        if (cut || (below (level) && gone * stepSeconds < 3.0)) // a gate, unless it lasts
+        {
+            // The window had been sliding into it for some steps: the floor from before them is the true one.
+            if (gone++ == 0 && kept > 0)
+                floor = snapshots[(std::size_t) ((kept - 1 - std::min (kept - 1, kEdge)) % (kEdge + 1))];
+            kept = 0;
+            since = 0;
+            return false;
+        }
+        gone = 0;
+        const bool edge = steps > 0 && since < kEdge; // it still reaches into it
+        since = std::min (since + 1, kEdge);
+
         // Loudness: a short average that falls by no more than 2.5 dB per second.
         const float s = std::exp (-(float) stepSeconds / 0.150f);
         average = s * average + (1.0f - s) * sum / (float) kBands;
@@ -97,7 +116,7 @@ public:
         for (int i = 0; i < kBands; ++i)
         {
             const auto n = (std::size_t) i;
-            floor[n] = steps == 0 ? level[n] : std::min (level[n], floor[n] + drift);
+            floor[n] = steps == 0 ? level[n] : (edge ? floor[n] : std::min (level[n], floor[n] + drift));
             values[n] = (level[n] - loudness) / 1.5f;
             values[n + kBands] = std::clamp ((level[n] - floor[n]) / 1.5f, 0.0f, 4.0f);
             values[n + 2 * kBands] = 2.0f * std::clamp (c[n] / (e[n] + 1.0e-16f), 0.0f, 1.0f) - 1.0f;
@@ -112,7 +131,9 @@ public:
             lowest[i] = re[k] * g;
             lowest[i + kLow] = im[k] * g;
         }
-        ++steps;
+        snapshots[(std::size_t) (kept % (kEdge + 1))] = floor;
+        kept = kept < 1 << 20 ? kept + 1 : kEdge + 1 + (kept + 1) % (kEdge + 1);
+        steps = std::min (steps + 1, 1 << 20);
         return true;
     }
 
@@ -123,13 +144,31 @@ public:
     [[nodiscard]] const BandMap& bands() const noexcept { return map; }
 
 private:
+    static constexpr int kEdge = 3; // steps whose window is partly silent, before and after a cut
+
+    /** 25 dB below the known floor, over all bands that carry sound. */
+    [[nodiscard]] bool below (const std::array<float, (std::size_t) kBands>& level) const noexcept
+    {
+        float drop = 0.0f, count = 0.0f;
+        if (steps > 0)
+            for (std::size_t n = 0; n < level.size(); ++n)
+                if (floor[n] > -11.0f)
+                {
+                    drop += floor[n] - level[n];
+                    count += 1.0f;
+                }
+        return drop > 2.5f * count;
+    }
+
     SpectralLayout layout;
     BandMap map;
     int maxBins = 0, spacing = 1, lag = 4, phase = 0, at = 0, steps = 0;
+    int kept = 0, gone = 0, since = kEdge; // snapshots of the floor since the last cut; steps of the cut; steps after it
     double stepSeconds = 0.00533;
     float reference = 1.0f, loudness = 0.0f, average = 0.0f;
     std::vector<float> crossRe, crossIm, now, before, power, work, pastRe, pastIm;
     std::array<float, (std::size_t) kBands> floor {};
+    std::array<std::array<float, (std::size_t) kBands>, (std::size_t) (kEdge + 1)> snapshots {};
     std::array<float, (std::size_t) kCount> values {};
     std::array<float, (std::size_t) (2 * kLow)> lowest {};
     std::array<float, (std::size_t) kLow> lowPower {};
