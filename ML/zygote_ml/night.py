@@ -1,6 +1,6 @@
 """Trains the networks one after the other. The later ones begin with the weights of an earlier one.
 
-    python -m zygote_ml.night balanced             the five networks of Balanced
+    python -m zygote_ml.night balanced             the six networks of Balanced
     python -m zygote_ml.night balanced live studio
     ML/runs/stop (an empty file)                   ends everything at the next step, with everything saved
 
@@ -19,15 +19,24 @@ from .mixer import CACHE
 RUNS = guard.RUNS
 B = ["--width", "96", "--blocks", "4", "--across", "48", "--pace", "2", "--batch", "16", "--tag=-b"]
 L = ["--live", "--batch", "12"]
-S = ["--width", "128", "--blocks", "6", "--across", "64", "--pace", "2", "--look", "1", "--batch", "12", "--tag=-s"]
-# run, task, arguments, most minutes, first weights, network of version 0.1 to compare with
+S = ["--width", "96", "--blocks", "8", "--across", "48", "--pace", "2", "--look", "1", "--plain", "4", "--batch", "12", "--tag=-s"]  # begins as Balanced, and learns to look ahead
+# run, task, arguments, minutes, first weights, network of version 0.1 to compare with
+# Eight hours in all. In Studio wind, plosives, and mouth noises use the networks of Balanced.
 PLAN = {
-    "balanced": [("noise-grid-b", "noise", B, 210, "", "noise-voice-whisper"), ("reverb-grid-b", "reverb", B, 180, "noise-grid-b", "reverb-voice"), ("wind-grid-b", "wind", B, 90, "noise-grid-b", "wind-voice"),
-                 ("bleed-grid-b", "bleed", B, 90, "noise-grid-b", "bleed-voice"), ("clip-grid-b", "clip", B, 120, "noise-grid-b", "")],
-    "live": [("noise-grid-live", "noise", L, 90, "noise-grid", "noise-voice-whisper"), ("wind-grid-live", "wind", L, 45, "noise-grid-live", "wind-voice"), ("bleed-grid-live", "bleed", L, 45, "noise-grid-live", "bleed-voice"),
-             ("reverb-grid-live", "reverb", L, 60, "noise-grid-live", "reverb-voice")],
-    "studio": [("noise-grid-s", "noise", S, 360, "", "noise-voice-whisper"), ("reverb-grid-s", "reverb", S, 240, "noise-grid-s", "reverb-voice"), ("wind-grid-s", "wind", S, 120, "noise-grid-s", "wind-voice"),
-               ("bleed-grid-s", "bleed", S, 120, "noise-grid-s", "bleed-voice"), ("clip-grid-s", "clip", S, 150, "noise-grid-s", "")],
+    "balanced": [("noise-grid-b", "noise", B, 150, "", "noise-voice-whisper"),
+                 ("reverb-grid-b", "reverb", B, 60, "noise-grid-b", "reverb-voice"),
+                 ("clip-grid-b", "clip", B, 40, "noise-grid-b", ""),
+                 ("bleed-grid-b", "bleed", B, 40, "noise-grid-b", "bleed-voice"),
+                 ("wind-grid-b", "wind", B, 30, "noise-grid-b", "wind-voice"),
+                 ("mouth-grid-b", "mouth", B, 25, "noise-grid-b", "")],
+    "live": [("noise-grid-live", "noise", L, 40, "noise-grid", "noise-voice-whisper"),
+             ("reverb-grid-live", "reverb", L, 25, "noise-grid-live", "reverb-voice"),
+             ("wind-grid-live", "wind", L, 15, "noise-grid-live", "wind-voice"),
+             ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
+    "studio": [("noise-grid-s", "noise", S, 30, "noise-grid-b", "noise-voice-whisper"),
+               ("reverb-grid-s", "reverb", S, 25, "reverb-grid-b", "reverb-voice"),
+               ("clip-grid-s", "clip", S, 10, "clip-grid-b", ""),
+               ("bleed-grid-s", "bleed", S, 10, "bleed-grid-b", "bleed-voice")],
 }
 
 
@@ -54,7 +63,7 @@ def main():
             continue
         run, task, arguments, minutes, init, before = ready[0]
         fresh = ["--init", init] if init and not (RUNS / run / "last.pt").exists() else []
-        say(f"{run}, at most {minutes} min")
+        say(f"{run}, {minutes} min")
         with open(RUNS / f"{run}.txt", "a", encoding="utf-8") as log:
             r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(minutes), "--every", "500", "--ratio", "0.12", "--lr", "1.5e-3" if not init else "1.2e-3", *arguments, *fresh], stdout=log, stderr=log)
         if r.returncode == guard.PAUSED:

@@ -128,11 +128,12 @@ class Grid(nn.Module):
     pace: frames per step. With 2 the network thinks once for two frames, which are 10.7 ms, and answers for both: half the
     operations, or a larger network for the same.
 
-    look: steps every block looks ahead (a weighted sum over the coming ones at its entrance); what the network says then belongs
-    to the frame blocks x look x pace before the newest one, and `still` more."""
+    look: steps every block looks ahead (a weighted sum over the coming ones at its entrance), but the first `plain` blocks. What the
+    network says then belongs to the frame (blocks - plain) x look x pace before the newest one, and `still` more. A network that got
+    its first blocks from another one (adopt) and new ones that look ahead begins with exactly what that one knew."""
     LOW, ORDER = 128, 5
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
@@ -140,7 +141,7 @@ class Grid(nn.Module):
         self.pace = pace
         self.parts, self.groups = tokens(self.LOW, high=high)
         k = len(self.parts) + len(self.groups)
-        self.count, self.look, self.delay = k, look, still + blocks * look * pace
+        self.count, self.look, self.plain, self.delay = k, look, plain, still + (blocks - plain) * look * pace
         # What a part hears: real part, imaginary part and level of its bins and one neighbour on each side, in the frames of this step
         # (the newest first) and in the one before them, and the three measures of the bands nearby in the frames of the step.
         self.channels = 3 + extra
@@ -175,7 +176,7 @@ class Grid(nn.Module):
         self.over = nn.ModuleList(nn.GRU(d, across, bidirectional=True) for _ in range(blocks))
         self.join = nn.ModuleList(nn.Linear(2 * across, d) for _ in range(blocks))
         if look:
-            self.ahead = nn.ParameterList(nn.Parameter(torch.cat([torch.ones(1, d), torch.zeros(look, d)]) + 0.02 * torch.randn(look + 1, d)) for _ in range(blocks))
+            self.ahead = nn.ParameterList(nn.Parameter(torch.cat([torch.ones(1, d), torch.zeros(look, d)]) + 0.02 * torch.randn(look + 1, d)) for _ in range(blocks - plain))
         self.last = nn.LayerNorm(d)
         self.wide = nn.Linear(d, 2 * d)
         w = max(q for _, q in self.parts)
@@ -194,7 +195,7 @@ class Grid(nn.Module):
             self.shares = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
             self.even = nn.Parameter(torch.full((BANDS * pace,), 1.5))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
@@ -213,13 +214,13 @@ class Grid(nn.Module):
         h = (torch.bmm(v, (self.enter * self.mask[:, None]).transpose(1, 2)) + self.offset[:, None]).transpose(0, 1).reshape(t, b * k, d)
         out = []
         for i, (along, after, over, join) in enumerate(zip(self.along, self.after, self.over, self.join)):
-            f, kept = self.look, None
+            f, kept = self.look if i >= self.plain else 0, None
             z = h
             if f:  # the coming frames are here already: this block answers f frames later than the one before it
                 past = h.new_zeros(f, b * k, d) if state is None else state[i][1]
                 long = torch.cat([past.to(h.dtype), h])
                 kept = long[-f:]
-                z = sum(long[j: j + t] * self.ahead[i][j] for j in range(f + 1))
+                z = sum(long[j: j + t] * self.ahead[i - self.plain][j] for j in range(f + 1))
                 h = long[:t]
             y, s = along(normal(self.norms[2 * i], z), None if state is None else state[i][0])
             out.append([s, kept] if f else [s])
@@ -252,7 +253,7 @@ def adopt(net, weights):
     for k, v in own.items():
         w = weights.get(k)
         if w is None:
-            if k.startswith(("after.", "join.")):
+            if k.startswith(("after.", "join.")):  # a new block adds nothing at first
                 v.zero_()
         elif w.shape == v.shape:
             v.copy_(w)

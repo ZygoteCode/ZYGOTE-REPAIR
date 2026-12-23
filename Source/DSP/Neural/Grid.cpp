@@ -106,7 +106,7 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
     {
         const auto& q = m.block[(std::size_t) i];
         const float* z = h.data();
-        if (m.look > 0)
+        if (m.lookOf (i) > 0)
         {
             // This block answers `look` frames later than the one before it, and hears a weighted sum of what came meanwhile.
             float* ring = past.data() + (std::ptrdiff_t) i * m.look * whole;

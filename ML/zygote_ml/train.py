@@ -2,13 +2,11 @@
 
     python -m zygote_ml.train noise --minutes 180                                 three hours at most
     python -m zygote_ml.train noise --live --minutes 90 --init noise-grid        starts from the weights of another run
-    python -m zygote_ml.train noise --width 96 --blocks 6 --across 48 --look 2 --tag=-studio
+    python -m zygote_ml.train noise --width 96 --blocks 8 --across 48 --pace 2 --look 1 --plain 4 --tag=-s --init noise-grid-b
 
-A run ends by itself when it is trained enough: it learns at full rate until the validation of the last sixth of the time is
-less than 1.5 % better than that of the time around the middle (medians: single values swing by more than that), but at least for
-a third of --minutes. Then the rate falls to nothing during half of the time spent, which is where a network gains its last part.
---minutes is the most it may take, whatever happens. The clock counts training time only and continues with the state: after an
-interruption start the same command again.
+A run takes exactly --minutes: a third of them at full rate, then the rate falls along half a cosine, which is where a network
+gains its last part. The clock counts training time only and continues with the state: after an interruption start the same
+command again.
 
 A run lives in ML/runs/<task>-<net><tag>: configuration, log, last state and the best averaged weights by validation. A file
 ML/runs/stop ends it at the next step, with everything saved; with --yield 1 it also makes room as soon as somebody uses the
@@ -18,7 +16,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import statistics
 import sys
 import time
 
@@ -136,7 +133,7 @@ class Trainer:
         torch.manual_seed(a.seed)
         self.chain = Chain(self.dev, a.live)
         extra = 2 * Mixer.MORE.get(a.task, 0)
-        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace).to(self.dev)
+        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain).to(self.dev)
         self.delay = self.net.delay
         self.before = first_tap(self.delay, self.net.ORDER) + self.net.ORDER - 1
         self.mean = nets.build(self.net.config).to(self.dev)
@@ -146,13 +143,12 @@ class Trainer:
         self.opt = torch.optim.AdamW(self.net.parameters(), a.lr, (0.9, 0.98), weight_decay=0.01)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.dev.type == "cuda")
         self.step, self.spent, self.best = 0, 0.0, 1e9
-        self.history, self.cool = [], None  # (seconds, validation); seconds at which the rate began to fall
         state = self.dir / "last.pt"
         if state.exists() and not a.fresh:
             s = torch.load(state, map_location=self.dev, weights_only=True)
             for k in ("net", "mean", "opt", "scaler"):
                 getattr(self, k).load_state_dict(s[k])
-            self.step, self.spent, self.best, self.history, self.cool = (s[k] for k in ("step", "spent", "best", "history", "cool"))
+            self.step, self.spent, self.best = (s[k] for k in ("step", "spent", "best"))
             print(f"continuing at step {self.step}, {self.spent / 60:.1f} min spent", flush=True)
         self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step)
         valid_mix = Mixer(a.task, "valid", self.dev, 1234)
@@ -232,44 +228,23 @@ class Trainer:
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": self.opt.state_dict(), "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "history": self.history, "cool": self.cool, "config": self.net.config, "live": self.a.live}, t)
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": self.opt.state_dict(), "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "config": self.net.config, "live": self.a.live}, t)
         t.replace(self.dir / name)
 
-    def end(self):
-        """Seconds at which this run is over."""
-        limit = self.a.minutes * 60
-        return limit if self.cool is None else min(limit, 1.5 * self.cool)
-
     def rate(self):
-        """Warm-up, full rate, and half a cosine once the network has learnt what it can at that rate."""
-        x = 0.0 if self.cool is None else min(1.0, (self.spent - self.cool) / max(1.0, self.end() - self.cool))
+        """Warm-up, full rate for a third of the time, then half a cosine (the clock decides, not a number of steps)."""
+        x = min(1.0, max(0.0, 1.5 * self.spent / (self.a.minutes * 60) - 0.5))
         return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * x)))
-
-    def settle(self, value):
-        """Decides after a validation whether the rate is to fall from now on. The logarithm of the error counts from its lowest
-        possible value, -40 dB: the sum of all losses may come close to zero, and percentages of it mean nothing."""
-        self.history.append((self.spent, value + 4 * self.a.ratio))
-        if self.cool is not None:
-            return
-        late = self.spent >= self.a.minutes * 60 / 1.5
-        if self.spent > self.a.minutes * 60 / 3:
-            now = [v for t, v in self.history if t > 5 / 6 * self.spent]
-            then = [v for t, v in self.history if 0.4 * self.spent < t <= 0.6 * self.spent]
-            if len(now) > 2 and len(then) > 2:
-                late = late or statistics.median(now) > 0.985 * statistics.median(then)
-        if late:
-            self.cool = self.spent
-            print(f"trained at full rate for {self.spent / 60:.0f} min; the rate falls until {self.end() / 60:.0f} min", flush=True)
 
     def run(self):
         """True when the budget is spent, False when the run made room for the user."""
         a, name = self.a, self.dir.name
-        print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per step of {self.net.pace} frames, delay {self.delay}, at most {(a.minutes * 60 - self.spent) / 60:.1f} min", flush=True)
+        print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per step of {self.net.pace} frames, delay {self.delay}, {(a.minutes * 60 - self.spent) / 60:.1f} min to go", flush=True)
         log = open(self.dir / "log.txt", "a", encoding="utf-8")
         tick, saved = time.time(), time.time()
         start, first = self.spent, self.step
         total, count = torch.zeros((), device=self.dev), 0
-        while self.spent < self.end() and self.step < a.steps:
+        while self.spent < a.minutes * 60 and self.step < a.steps:
             if guard.stopped() or (a.yield_ and guard.touched()):
                 self.save()
                 clock(name, self.spent)
@@ -295,9 +270,8 @@ class Trainer:
                 self.spent += time.time() - tick
                 tick = time.time()
                 self.train_mix.renew()
-            if self.step % a.every == 0 or self.step == a.steps or self.spent >= self.end():
+            if self.step % a.every == 0 or self.step == a.steps or self.spent >= a.minutes * 60:
                 v = self.check()
-                self.settle(v[0])
                 line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB) {(self.spent - start) / max(1, self.step - first) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
@@ -328,6 +302,7 @@ def arguments():
     p.add_argument("--blocks", type=int, default=4)
     p.add_argument("--across", type=int, default=32)
     p.add_argument("--look", type=int, default=0)
+    p.add_argument("--plain", type=int, default=0, help="first blocks that do not look ahead")
     p.add_argument("--pace", type=int, default=1, help="frames per step of the network")
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--steps", type=int, default=10 ** 9)

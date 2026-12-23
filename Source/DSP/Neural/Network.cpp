@@ -188,6 +188,7 @@ struct Reader
         m.blocks = whole (1, 12);
         m.across = whole (8, 128);
         m.look = whole (0, 8);
+        m.plain = whole (0, m.blocks);
         m.still = whole (0, 8);
         m.parts = whole (8, GridModel::kMaxParts);
         m.lowParts = whole (1, GridModel::kMaxParts);
@@ -208,9 +209,10 @@ struct Reader
         }
         read (m.offset, (std::size_t) m.parts * d);
         m.block.resize ((std::size_t) m.blocks);
-        for (auto& b : m.block)
+        for (int i = 0; i < m.blocks; ++i)
         {
-            read (b.ahead, m.look > 0 ? (std::size_t) (m.look + 1) * d : 0);
+            auto& b = m.block[(std::size_t) i];
+            read (b.ahead, m.lookOf (i) > 0 ? (std::size_t) (m.look + 1) * d : 0);
             for (auto* v : { &b.scale1, &b.shift1 })
                 read (*v, d);
             for (auto* v : { &b.timeIn, &b.timeOn })

@@ -13,7 +13,7 @@ struct GridModel
 {
     static constexpr int kLow = 128, kBands = 40, kMaxParts = 64, kMaxOrder = 9, kMaxPace = 2;
 
-    int width = 0, blocks = 0, across = 0, look = 0, still = 0, parts = 0, lowParts = 0, channels = 3, order = 5;
+    int width = 0, blocks = 0, across = 0, look = 0, plain = 0, still = 0, parts = 0, lowParts = 0, channels = 3, order = 5;
     int pace = 1; // frames per step: with 2 the network thinks once for two frames and answers for both
     int aid = 0; // 1: takes from a second version of the recording as well: one more coefficient per bin, a share for every band
 
@@ -52,7 +52,9 @@ struct GridModel
 
     [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + 1; }
     /** Frames between the newest one and the one the answer belongs to. */
-    [[nodiscard]] int delay() const noexcept { return still + blocks * look * pace; }
+    [[nodiscard]] int delay() const noexcept { return still + (blocks - plain) * look * pace; }
+    /** Steps a block looks ahead: the first `plain` ones do not. */
+    [[nodiscard]] int lookOf (int index) const noexcept { return index < plain ? 0 : look; }
 };
 
 /** State of one stream. prepare() allocates, run() does not. */

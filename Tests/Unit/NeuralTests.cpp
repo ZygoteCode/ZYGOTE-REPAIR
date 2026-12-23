@@ -288,6 +288,7 @@ std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pac
     g.width = g.across = 8;
     g.blocks = 2;
     g.look = look;
+    g.plain = look > 1 ? 1 : 0; // the first block looks at nothing but the present
     g.still = live ? 0 : 2;
     g.pace = pace;
     g.aid = aid ? 1 : 0;
@@ -469,7 +470,7 @@ TEST_CASE ("Every kind of network answers for the frame the latency says", "[neu
         int quality, look, pace, latency;
     };
     // Balanced: the window and two frames. Studio: four more, or eight. Live: its own short window.
-    for (const auto& k : { Kind { 0, 0, 1, 256 }, Kind { 1, 0, 1, 1536 }, Kind { 1, 0, 2, 1536 }, Kind { 2, 1, 1, 2048 }, Kind { 2, 1, 2, 2560 } })
+    for (const auto& k : { Kind { 0, 0, 1, 256 }, Kind { 1, 0, 1, 1536 }, Kind { 1, 0, 2, 1536 }, Kind { 2, 1, 1, 2048 }, Kind { 2, 1, 2, 2560 }, Kind { 2, 2, 2, 2560 } })
         for (const int module : { 0, 1, 2 }) // De-Noise; De-Reverb, which hears two versions: the prediction's and its input
         {
             RepairEngine engine;

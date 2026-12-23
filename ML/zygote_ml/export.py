@@ -44,14 +44,14 @@ def body(net) -> bytes:
     """Structure and weights in the order in which Source/DSP/Neural/Network.cpp reads them."""
     s = net.state_dict()
     d, a, k = net.enter.shape[1], net.over[0].hidden_size, net.count
-    out = bytearray(whole(d, len(net.along), a, net.look, net.delay - net.look * len(net.along) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace))
+    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace))
     for i in range(k):
         n = net.heard[i]
         out += whole(len(n)) + np.array(n, "<u2").tobytes() + half(net.enter[i][:, : len(n)].T)
     out += half(net.offset)
     for i in range(len(net.along)):
-        if net.look:
-            out += half(net.ahead[i])
+        if net.look and i >= net.plain:
+            out += half(net.ahead[i - net.plain])
         g, o = f"along.{i}.", f"over.{i}."
         out += half(s[f"norms.{2 * i}.weight"]) + half(s[f"norms.{2 * i}.bias"])
         out += half(s[g + "weight_ih_l0"]) + half(s[g + "weight_hh_l0"]) + half(s[g + "bias_ih_l0"]) + half(s[g + "bias_hh_l0"])
