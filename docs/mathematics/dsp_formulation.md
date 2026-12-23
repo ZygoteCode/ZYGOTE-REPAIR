@@ -383,11 +383,11 @@ CC0). Su parlanti e respiri mai visti:
 | Rilevatore | AUC respiro contro consonante | Consonanti prese per respiri |
 |---|---|---|
 | Criterio a regole (resta come *DSP*) | 0,785 | - |
-| Z-BreathNet, senza futuro | 0,995 | 2,1 % |
-| Z-BreathNet, con 21 ms di futuro | 0,995 | 1,8 % |
+| Z-BreathNet, senza futuro | 0,993 | 1,9 % |
+| Z-BreathNet, con 21 ms di futuro | 0,995 | 1,0 % |
 
-Nel modulo completo, con le impostazioni di fabbrica: 26 respiri su 28 abbassati di oltre 3 dB; frame di consonante dentro le
-parole abbassati di oltre 3 dB: 1,2 % (24 % con il criterio a regole).
+Nel modulo completo, voci e respiri mai visti, riduzione 18 dB: abbassati di oltre 3 dB 16 respiri su 16 in voci asciutte, 16 su 16 in una stanza da 0,4 s, 10 su 16 in
+una da 1 s.
 
 **Sussurro.** Per questo modulo ogni parola sussurrata è un respiro. L'analisi condivisa misura quanta parte del tempo *attivo* ha un'altezza (memoria di 8 s di
 attività: le pause non contano): zero in un sussurro, da 0,2 a 0,9 in ogni altra voce provata, anche con rumore a 16 dB. Sotto 0,04-0,15 De-Breath resta fermo e De-Ess accetta S più forti di 9 dB, perché
