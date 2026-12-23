@@ -34,7 +34,7 @@ void GridState::reset() noexcept
     at = heldAt = waiting = 0;
 }
 
-bool GridState::run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
+bool GridState::run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
 {
     const auto& f = kernels();
     const int d = m.width, s = m.across, l = m.channels * GridModel::kLow, most = d * m.parts;
@@ -50,6 +50,8 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
         to = std::copy (before.begin(), before.end(), to);
         to = std::copy (features, features + kMeasures, to);
         to = std::copy (measured.begin(), measured.end(), to);
+        if (m.pitch > 0)
+            to = pictureOfPitch != nullptr ? std::copy (pictureOfPitch, pictureOfPitch + GridModel::kPitches, to) : std::fill_n (to, GridModel::kPitches, 0.0f);
         *to = features[kMeasures];
     }
     if (m.pace > 1)
@@ -177,8 +179,8 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
     f.tanh (a.data(), 2 * whole);
     f.transpose (a.data(), 2 * d, k, e.data()); // [part][2 width]
 
-    const int taps = m.pace * (m.order + m.aid);
-    alignas (32) float values[2 * GridModel::kMaxPace * (GridModel::kMaxOrder + 1) * 8];
+    const int taps = m.pace * m.coefficients();
+    alignas (32) float values[2 * GridModel::kMaxPace * (GridModel::kMaxOrder + 2) * 8];
     for (int p = 0; p < m.lowParts; ++p)
     {
         const auto& part = m.low[(std::size_t) p];

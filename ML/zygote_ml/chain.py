@@ -17,31 +17,27 @@ def first_tap(delay, order):
     return max(0, delay - order // 2)
 
 
-REACH = 0.0  # samples over which the error of a network against clipping stays about the same; 0: the seams stay as they are
-
-
-def seams(y, came, cut, reach=REACH):
-    """The error of the network inside the pieces that were cut off, estimated from what is known of it. Right before and right after such
-    a piece the recording is whole: there the error of the answer is known exactly, and errors of neighbouring samples are alike, the more
-    so the nearer they are: r(d) = (1 + d / reach) exp(-d / reach). The best linear estimate from the two known values (Krige, Kolmogorov) takes
-    [r(a), r(b)] times the inverse of [[1, r(a + b)], [r(a + b), 1]] at the distances a and b from the two ends. It leaves no step at the seams."""
-    n = torch.arange(y.shape[1], device=y.device)[None].expand(y.shape)
-    last = torch.cummax(torch.where(cut, torch.full_like(n, -1), n), 1).values
-    after = torch.flip(torch.cummin(torch.flip(torch.where(cut, torch.full_like(n, y.shape[1]), n), (1,)), 1).values, (1,))
-    error = came - y
-    r = lambda d: (1 + d / reach) * torch.exp(-d / reach)
-    a, b, c = r((n - last).float()), r((after - n).float()), r((after - last).float())
-    known = lambda i: torch.where((i >= 0) & (i < y.shape[1]), torch.gather(error, 1, i.clamp(0, y.shape[1] - 1)), torch.zeros_like(error))
-    return ((a - b * c) * known(last) + (b - a * c) * known(after)) / (1.01 - c * c)
-
-
-def unclipped(y, first, came, reach=REACH):
-    """What De-Clip makes of the answer of its network: only samples that were cut off change, their ends fit to what is whole, and none
-    falls below its level. first: after the signal processing, which changes just those samples; came: the clipped recording."""
+def cut_off(first, came):
+    """The samples De-Clip takes for cut off: those the signal processing changed, and those it left where they were because its solution did
+    not reach the level. (Only the first ones were given to the network at the beginning: in heavily clipped recordings a sixth to a third of what was
+    missing could not be repaired by anybody.) first: after the signal processing; came: the clipped recordings, batch x samples."""
     cut = first != came
-    if reach:
-        y = y + seams(y, came, cut, reach)
+    for row, a, b in zip(cut, first, came):
+        for side in (1, -1):
+            raised = row & (b * side > 0) & ((a - b) * side > 0)
+            if bool(raised.any()):
+                # The level is where most of them lie; not all do, since some scenes were played faster or slower.
+                v = (b * side)[raised]
+                row |= b * side >= 0.98 * (torch.histc(v, 256, 0, float(v.max())).argmax() + 0.5) / 256 * v.max()
+    return cut
+
+
+def unclipped(y, cut, came):
+    """What De-Clip makes of the answer of its network: only samples that were cut off change, and none falls below its level."""
     beyond = torch.where(came >= 0, torch.maximum(y, came), torch.minimum(y, came))
+    if y.requires_grad:
+        # The level holds the result, not the learning: a sample that the network puts below it has to feel that it is too small.
+        beyond = y + (beyond - y).detach()
     return torch.where(cut, beyond, came)
 
 
@@ -66,7 +62,7 @@ class Chain:
         x = torch.nn.functional.pad(x, (max(0, -a), max(0, need - max(0, a) - x.shape[1])))
         return torch.fft.rfft(x.unfold(1, SIZE, self.hop) * self.front.window)
 
-    def apply(self, X, gains, q, before, delay, other=None, share=None, rotor=0):
+    def apply(self, X, gains, q, before, delay, other=None, share=None, rotor=0, add=0):
         """X: frames(...) with `before` steps of context; gains: batch x steps x 40; q: batch x order x 2 x steps x LOW: a filter over
         `order` frames with the answered one in the middle, or beginning with the newest frame if that is nearer. other: the same
         frames of a second version of the recording; the last coefficient is for its answered frame, and share (batch x steps x
@@ -75,29 +71,46 @@ class Chain:
 
         rotor: the filter turns with the voice. A partial of a voice goes on turning from frame to frame, by an angle that depends on
         its exact frequency; the frames of the filter only add up when each of them is turned back by it. The angle comes from the
-        frames themselves: the phase of the sum of all products of a frame with the one before it, which is the best estimate for one
-        partial in noise (one bin holds no more than one). What the network has to say is then how much of every frame it wants, and
+        frames themselves (turns): the phase of the sum of all products of a frame with the one before it, which is the best estimate for
+        one partial in noise (one bin holds no more than one). It may be given, when the same filter is to work on another signal. What the network has to say is then how much of every frame it wants, and
         no longer where the voice will be. Needs one more step of context."""
         e, t = self.every, gains.shape[1]
         hold = (lambda v, d: v.repeat_interleave(e, d)) if e > 1 else (lambda v, d: v)
         at = lambda i, V=X: V[:, (before - i) * e: (before - i + t) * e]
         above = at(delay)[:, :, LOW:]
-        order = q.shape[1] if other is None else q.shape[1] - 1
+        order = q.shape[1] - (other is not None) - add
         if other is not None:
             w = hold(share @ self.front.spread.T[:, LOW:], 1)
             above = w * above + (1 - w) * at(delay, other)[:, :, LOW:]
         high = above * hold(gains @ self.front.spread.T[:, LOW:], 1)
         low, first = 0, first_tap(delay, order)
-        if rotor:
-            u = sum(at(i)[:, :, :LOW] * at(i + 1)[:, :, :LOW].conj() for i in range(first, first + order))
-            u = u / u.abs().clamp(min=1e-9)
-        for i in range(q.shape[1]):
+        turning = torch.is_tensor(rotor) or rotor > 0
+        if turning:
+            u = rotor if torch.is_tensor(rotor) else self.turns(X, t, before, delay, order)
+        together = 0
+        for i in range(q.shape[1] - add):
             frame = (at(first + i) if i < order else at(delay, other))[:, :, :LOW]
-            if rotor and i < order:
+            if turning and i < order:
                 for _ in range(abs(first + i - delay)):
                     frame = frame * (u if first + i > delay else u.conj())
             low = low + torch.complex(hold(q[:, i, 0], 1), hold(q[:, i, 1], 1)) * frame
+            if add and turning and i < order:
+                together = together + frame
+        if add:
+            # What no filter can make of the frames: a part that is new, on the scale of the frames the filter hears. A network that knows
+            # phases only against each other gives it against the phase of these frames, turned to the answered one and added up.
+            size = torch.sqrt(sum(at(first + i)[:, :, :LOW].abs().pow(2) for i in range(order)) / order + 1e-9)
+            if turning:
+                size = size * together / together.abs().clamp(min=1e-9)
+            low = low + torch.complex(hold(q[:, -1, 0], 1), hold(q[:, -1, 1], 1)) * size
         return torch.cat([low, high], 2)
+
+    def turns(self, X, t, before, delay, order):
+        """How far the partial in every low bin turns from step to step, as a number of size one: batch x steps * every x LOW."""
+        e, first = self.every, first_tap(delay, order)
+        at = lambda i: X[:, (before - i) * e: (before - i + t) * e, :LOW]
+        u = sum(at(i) * at(i + 1).conj() for i in range(first, first + order))
+        return u / u.abs().clamp(min=1e-9)
 
     def sound(self, Y):
         """Overlap-add. Sample j of the result is sample j + (first + 1 - delay) * 256 - 1024 of the scene; the first 1024 - hop

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Neural/PitchPicture.h"
 #include "DSP/Modules/Module.h"
 #include "DSP/Spectral/BandMap.h"
 
@@ -27,6 +28,7 @@ public:
             v->assign (n, 0.0f);
         for (auto* v : { &pastRe, &pastIm })
             v->assign (n * kMaxLag, 0.0f);
+        picture.prepare();
     }
 
     void configure (const SpectralLayout& l) noexcept
@@ -48,6 +50,8 @@ public:
             std::fill (v->begin(), v->end(), 0.0f);
         std::fill (values.begin(), values.end() - 1, 0.0f);
         lowest.fill (0.0f);
+        picture.reset();
+        pitches.fill (0.0f);
         lowPower.fill (0.0f);
         root.fill (0.0f);
         calm.fill (0.0f);
@@ -119,6 +123,11 @@ public:
             return false;
         }
         gone = 0;
+        if (pitch)
+        {
+            picture.push (re, im, bins);
+            picture.compute (pitches.data());
+        }
         const bool edge = steps > 0 && since < kEdge; // it still reaches into it
         since = std::min (since + 1, kEdge);
 
@@ -203,6 +212,10 @@ public:
     void setHeights (bool yes) noexcept { heights = yes; }
     /** It hears how far the lowest bins turn instead of their real and imaginary parts. Before reset(). */
     void setTurns (bool yes) noexcept { turns = yes; }
+    /** The network hears a picture of the pitch as well. Before reset(). */
+    void setPitch (bool yes) noexcept { pitch = yes; }
+    /** 64 values (PitchPicture.h), null if nobody wants them. */
+    [[nodiscard]] const float* pitchPicture() const noexcept { return pitch ? pitches.data() : nullptr; }
     /** Channels of the recording itself in low(). */
     [[nodiscard]] int own() const noexcept { return 3 + (turns ? 2 : 0) + (heights ? 1 : 0); }
     /** 128 values each: real part, imaginary part, level (with turns: the turn since the step before, the level, the turn against the bin
@@ -259,6 +272,8 @@ private:
     Low lowPower {}, root {}, calm {}, lowFloor {}, lastRe {}, lastIm {}, unitRe {}, unitIm {};
     std::array<std::array<Low, 2>, (std::size_t) (kEdge + 1)> lowSnapshots {};
     float unsettled = 1.0f;
-    bool heights = false, turns = false;
+    bool heights = false, turns = false, pitch = false;
+    PitchPicture picture;
+    std::array<float, (std::size_t) PitchPicture::kValues> pitches {};
 };
 } // namespace zygote::repair

@@ -136,11 +136,12 @@ class Grid(nn.Module):
     highs hold cannot disturb the later decisions about the voice. Where the later blocks look ahead, the highs wait for them."""
     LOW, ORDER = 128, 5
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
-        rows = 2 * (order + self.aid) * pace
+        self.add = add  # beside filtering the frames it may add something of its own to every low bin (chain.py)
+        rows = 2 * (order + self.aid + add) * pace
         self.pace = pace
         self.parts, self.groups = tokens(self.LOW, high=high)
         k = len(self.parts) + len(self.groups)
@@ -203,9 +204,9 @@ class Grid(nn.Module):
         self.level = nn.Parameter(torch.ones(BANDS * pace))
         if self.aid:
             self.shares = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
-            self.even = nn.Parameter(torch.full((BANDS * pace,), 1.5))
+            self.even = nn.Parameter(torch.full((BANDS * pace,), 2.5))  # at first nearly everything from the first version, which the signal processing has been through
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
@@ -251,7 +252,7 @@ class Grid(nn.Module):
             k = self.count
             h = torch.cat([h.reshape(t, b, len(self.parts), d), above], 2).reshape(t, b * k, d)
         h = torch.tanh(self.wide(normal(self.last, h))).reshape(t * b, k, 2 * d).transpose(0, 1)  # parts x (frames, recordings) x 2 d
-        low_parts, order = len(self.parts), self.ORDER + self.aid
+        low_parts, order = len(self.parts), self.ORDER + self.aid + self.add
         q = torch.baddbmm(self.shift[:, None], h[:low_parts], self.coefficients.transpose(1, 2))
         w = q.shape[-1] // (2 * order * r)
         q = q.reshape(low_parts, t, b, r, order, 2, w)
@@ -317,7 +318,7 @@ def operations(net):
     """Multiplications per step of a Grid in the plug-in."""
     d, k, a = net.enter.shape[1], net.count, net.over[0].hidden_size
     block = 3 * d * 2 * d + d * d + 2 * 3 * a * (a + d) + 2 * a * d
-    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid)))
+    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid + net.add) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid)))
 
 
 def count(net):

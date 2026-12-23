@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from . import nets
-from .chain import LOW, Chain, first_tap, unclipped
+from .chain import LOW, Chain, cut_off, first_tap, unclipped
 from .features import BANDS, HOP, SIZE
 from .guard import RUNS
 
@@ -48,7 +48,7 @@ def answer(run, mix, more, dev):
     net = nets.build(s["config"]).to(dev).eval()
     net.load_state_dict(nets.finished(s["mean"]))
     y = respond(net, Chain(dev, s.get("live", False)), mix, more)
-    return unclipped(y, mix, more[0]) if run.startswith("clip") else y
+    return unclipped(y, cut_off(mix, more[0]), more[0]) if run.startswith("clip") else y
 
 
 @torch.no_grad()
@@ -75,7 +75,7 @@ def respond(net, chain, mix, more=()):
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None, rotor))
+        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None, rotor, net.add if grid else 0))
         o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
     return torch.cat(out)

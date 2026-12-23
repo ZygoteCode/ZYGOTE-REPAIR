@@ -431,6 +431,11 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
     const int span = (int) (end - from);
     int count = 0, firstUnknown = -1;
     choose (c, x, span);
+    // A network may change everything that was cut off, also where the solution here does not reach the level and leaves the sample at it: in
+    // heavily clipped recordings that is a sixth to a third of what is missing.
+    if (method == kNeural)
+        for (int i = 0; i < (int) (until - from); ++i)
+            c.sparse[(std::size_t) ((from + i) % lineSize)] = (float) mark[(std::size_t) i];
     for (int i = 0; i < span; ++i)
     {
         const int s = mark[(std::size_t) i];

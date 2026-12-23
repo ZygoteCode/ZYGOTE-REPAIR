@@ -200,6 +200,8 @@ struct Reader
         m.heights = whole (0, 1);
         m.phases = whole (0, 1);
         m.rotor = whole (0, 1);
+        m.pitch = whole (0, 1);
+        m.add = whole (0, 1);
         good = good && m.width % 8 == 0 && m.across % 8 == 0 && m.parts % 8 == 0 && m.lowParts <= m.parts && m.delay() <= NetworkModel::kMaxDelay;
         good = good && (m.tops == 0 || m.lowParts % 8 == 0);
         if (! good)
@@ -247,7 +249,7 @@ struct Reader
             part.bin = whole (0, GridModel::kLow - 1);
             part.bins = whole (4, 8);
             good = good && part.bins % 4 == 0 && part.bin + part.bins <= GridModel::kLow;
-            const auto rows = (std::size_t) (m.pace * 2 * (m.order + m.aid) * part.bins);
+            const auto rows = (std::size_t) (m.pace * 2 * m.coefficients() * part.bins);
             read (part.w, rows * 2 * d);
             read (part.b, rows);
         }
@@ -302,14 +304,17 @@ std::shared_ptr<const NetworkModel> check (const std::shared_ptr<NetworkModel>& 
     const int first = m->kind == Kind::Grid ? m->grid.pace - 1 : 0; // before it a stream has no answer
     NetworkState s;
     s.prepare (m);
-    const std::size_t extra = (std::size_t) (m->lowChannels() * kLow), filters = (std::size_t) ((m->taps() + (m->hasAid() ? 1 : 0)) * 2 * kLow);
+    const std::size_t extra = (std::size_t) (m->lowChannels() * kLow), filters = (std::size_t) ((m->kind == Kind::Grid ? m->grid.coefficients() : m->taps()) * 2 * kLow);
     // Behind the filter: how much of it to use, or the shares of the two versions.
     const std::size_t behind = m->hasAid() ? kBands : (m->kind == Kind::Voice ? 1 : 0);
-    std::vector<float> in ((std::size_t) kFeatures), lowIn (extra), want ((std::size_t) kBands + 1), wantFilter (filters + behind);
+    std::vector<float> in ((std::size_t) kFeatures), pitch (m->hearsPitch() ? (std::size_t) GridModel::kPitches : 0), lowIn (extra), want ((std::size_t) kBands + 1), wantFilter (filters + behind);
     float worst = 0.0f;
     for (int f = 0; f < frames; ++f)
     {
-        r.take (in.data(), in.size() * 4);
+        r.take (in.data(), (in.size() - 1) * 4);
+        if (! pitch.empty())
+            r.take (pitch.data(), pitch.size() * 4);
+        r.take (&in.back(), 4);
         if (extra > 0)
             r.take (lowIn.data(), extra * 4);
         r.take (want.data(), want.size() * 4);
@@ -317,7 +322,7 @@ std::shared_ptr<const NetworkModel> check (const std::shared_ptr<NetworkModel>& 
             r.take (wantFilter.data(), wantFilter.size() * 4);
         if (! r.good)
             return fail ("check data is incomplete");
-        s.run (in.data(), lowIn.data());
+        s.run (in.data(), lowIn.data(), pitch.data());
         if (f < first)
             continue;
         for (int b = 0; b < kBands; ++b)
@@ -432,7 +437,7 @@ void NetworkState::prepare (std::shared_ptr<const NetworkModel> m)
     {
         grid.prepare (model->grid);
         const auto pace = (std::size_t) model->grid.pace;
-        filterSize = (model->grid.order + model->grid.aid) * 2 * NetworkModel::kLow;
+        filterSize = model->grid.coefficients() * 2 * NetworkModel::kLow;
         outFilter.assign (pace * (std::size_t) filterSize, 0.0f);
         outShares.assign (pace * (std::size_t) NetworkModel::kBands, 1.0f);
         outGains.assign (pace * (std::size_t) NetworkModel::kBands, 1.0f);
@@ -497,14 +502,14 @@ void NetworkState::runGroups (const std::vector<Gru>& cells, int groups, std::ve
     }
 }
 
-void NetworkState::run (const float* features, const float* low) noexcept
+void NetworkState::run (const float* features, const float* low, const float* pitch) noexcept
 {
     if (model == nullptr)
         return;
     const auto& m = *model;
     if (m.kind == NetworkModel::Kind::Grid)
     {
-        turn = grid.run (m.grid, features, low, outGains.data(), outPresence, outFilter.data(), outShares.data()) ? 0 : std::min (turn + 1, m.grid.pace - 1);
+        turn = grid.run (m.grid, features, pitch, low, outGains.data(), outPresence, outFilter.data(), outShares.data()) ? 0 : std::min (turn + 1, m.grid.pace - 1);
         outAmount = 1.0f;
         return;
     }

@@ -11,24 +11,26 @@ namespace zygote::repair
     wide layers. */
 struct GridModel
 {
-    static constexpr int kLow = 128, kBands = 40, kMaxParts = 64, kMaxOrder = 9, kMaxPace = 2;
+    static constexpr int kLow = 128, kBands = 40, kMaxParts = 64, kMaxOrder = 9, kMaxPace = 2, kPitches = 64;
 
     int width = 0, blocks = 0, across = 0, look = 0, plain = 0, still = 0, parts = 0, lowParts = 0, channels = 3, order = 5;
     int pace = 1; // frames per step: with 2 the network thinks once for two frames and answers for both
     int aid = 0; // 1: takes from a second version of the recording as well: one more coefficient per bin, a share for every band
     int heights = 0, phases = 0; // what else it hears of the lowest bins, or instead (Features.h)
+    int pitch = 0; // 1: every part also hears the picture of the pitch (PitchPicture.h)
+    int add = 0; // 1: beside filtering the frames it may add something of its own to every low bin: one more coefficient
     int rotor = 0; // 1: its filter turns with the voice (NeuralStage::apply)
     int tops = 0; // so many blocks work on all parts, those after them on the lowest ones alone; 0: every block on all of them
 
     struct Entrance // of one part: some of the inputs
     {
-        std::vector<int> from;     // positions in (low channels of the newest frame, of the one before .., measures likewise, flag)
+        std::vector<int> from;     // positions in (low channels of the newest frame, of the one before .., measures likewise, pitch, flag)
         std::vector<float> w;      // [input][width]
     };
     struct Part // of the lowest bins
     {
         int bin = 0, bins = 0;
-        std::vector<float> w, b; // [2 width][pace 2 (order + aid) bins], and its offset
+        std::vector<float> w, b; // [2 width][pace 2 coefficients() bins], and its offset
     };
     struct Block
     {
@@ -53,7 +55,9 @@ struct GridModel
     std::vector<float> shares;   // as gains
     std::vector<float> even;     // as level
 
-    [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + 1; }
+    [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + pitch * kPitches + 1; }
+    /** Complex coefficients for every low bin: the frames of the filter, the second version of the recording, the added part. */
+    [[nodiscard]] int coefficients() const noexcept { return order + aid + add; }
     /** Frames between the newest one and the one the answer belongs to. */
     [[nodiscard]] int delay() const noexcept { return still + (blocks - plain) * look * pace; }
     /** Parts a block works on. */
@@ -70,10 +74,10 @@ class GridState
 public:
     void prepare (const GridModel& m);
     void reset() noexcept;
-    /** One frame. features: 121 values; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
-        the first for this moment and the others for those that follow: 40 gains each, [order + aid][re, im][128] coefficients each, with
+    /** One frame. features: 121 values; pictureOfPitch: 64, if the network hears them; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
+        the first for this moment and the others for those that follow: 40 gains each, [coefficients()][re, im][128] coefficients each, with
         an aid 40 shares of the first version each, and a presence for all of them. */
-    bool run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
+    bool run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
 
 private:
     std::vector<float> input, picked, h, turned, y, a, b, side, joined, e, aside; // work

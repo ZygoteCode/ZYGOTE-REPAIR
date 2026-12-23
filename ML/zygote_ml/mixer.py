@@ -231,6 +231,10 @@ class Mixer:
     # ---- material
     def voice(self, b, n, singing=0.15, pairs=0.08):
         x = self.spoken(b, n, singing)
+        if self.more:  # and sometimes nobody says a word: laughing, coughing, sighing are all there is
+            some = (self.chance(0.05, b)[:, 0] > 0).nonzero()[:, 0]
+            if len(some):
+                x = x.index_copy(0, some, self.speakers.varied(len(some), n, self.g))
         # Whispering, breathy and robot voices. No collection has them, and to a network that never heard them they are noise.
         kind = self.u(0, 1, b, 1)
         some = (kind[:, 0] < 0.17).nonzero()[:, 0]
@@ -479,9 +483,9 @@ class Mixer:
         s = self.voice(b, n)
         h, _ = self.responses(b)
         s = torch.where(self.chance(0.35, b) > 0, convolve(s, h), s)  # a room is not noise: it stays
-        # One in twelve is almost clean: the network has to learn to leave a good recording alone.
+        # One in ten is almost clean: the network has to learn to leave a good recording alone.
         # Half of the others are hard cases: that is where a network can still learn something about being understood.
-        snr = torch.where(self.chance(0.08, b) > 0, self.u(40, 70, b, 1), torch.where(self.chance(0.5, b) > 0, self.u(-6, 14, b, 1), self.u(-5, 32, b, 1)))
+        snr = torch.where(self.chance(0.1, b) > 0, self.u(32, 70, b, 1), torch.where(self.chance(0.5, b) > 0, self.u(-6, 14, b, 1), self.u(-5, 32, b, 1)))
         v = self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-snr / 20)
         return self.level(s + v, s)
 

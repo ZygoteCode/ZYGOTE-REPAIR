@@ -367,7 +367,7 @@ std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pac
     zeros (g.lastShift, d);
     zeros (g.wide, 2 * d * d);
     zeros (g.wideB, 2 * d);
-    const int taps = g.order + g.aid, answered = second ? g.order : g.delay() - m->firstTap();
+    const int taps = g.coefficients(), answered = second ? g.order : g.delay() - m->firstTap();
     for (int p = 0; p < g.lowParts; ++p)
     {
         GridModel::Part part;
@@ -686,6 +686,60 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
     }
     CHECK (changed > 0.05);
     CHECK (worst < 2.0e-4);
+}
+
+TEST_CASE ("De-Clip: a network may raise every sample that was cut off, and no other one", "[neural][engine][declip]")
+{
+    const int n = 96000;
+    const auto clean = voice (n, 48000.0);
+    float top = 0.0f;
+    for (const float v : clean)
+        top = std::max (top, std::abs (v));
+    const float level = 0.08f * top; // so deep that the autoregressive solution leaves many samples at the level
+    auto cut = clean;
+    for (auto& v : cut)
+        v = std::clamp (v, -level, level);
+    // Twice everything below 6 kHz.
+    const auto loud = std::make_shared<NetworkModel> (*passingNetwork (false, 0, 2, true));
+    for (auto& part : loud->grid.low)
+        for (auto& v : part.b)
+            v *= 2.0f;
+    const auto run = [&] (int method, int& latency) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, 1 } }));
+        engine.prepare (48000.0, 512);
+        engine.setNetwork (ModuleId::DeClip, loud);
+        engine.applyNow();
+        engine.reset();
+        latency = engine.latency();
+        auto left = cut, right = cut;
+        for (int at = 0; at + 512 <= n; at += 512)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 512);
+        }
+        return left;
+    };
+    int plain = 0, late = 0;
+    const auto solved = run (1, plain), raised = run (4, late);
+    int off = 0, resting = 0, higher = 0, touched = 0;
+    for (int i = 24000; i < 90000; ++i)
+    {
+        const float x = cut[(size_t) i], a = solved[(size_t) (i + plain)], b = raised[(size_t) (i + late)];
+        if (std::abs (x) < 0.97f * level) // what comes so near counts as cut off
+            touched += b != x ? 1 : 0;
+        else if (std::abs (x) >= level)
+        {
+            ++off;
+            resting += a == x ? 1 : 0;
+            higher += std::abs (b) > 1.05f * std::abs (x) ? 1 : 0;
+        }
+    }
+    INFO (off << " samples cut off, " << resting << " of them left at the level by the autoregressive solution, " << higher << " raised by the network, " << touched << " others touched");
+    CHECK (off > 10000);
+    CHECK (resting > off / 50);
+    CHECK (higher > off * 97 / 100);
+    CHECK (touched == 0);
 }
 
 TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, and what it is sure of goes", "[neural][engine][mouth]")

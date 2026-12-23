@@ -87,8 +87,12 @@ struct NetworkModel
     [[nodiscard]] bool hasAid() const noexcept { return kind == Kind::Grid && grid.aid > 0; }
     /** It hears how far every one of the lowest bins stands above its floor. */
     [[nodiscard]] bool hearsHeights() const noexcept { return kind == Kind::Grid && grid.heights > 0; }
+    /** It hears a picture of the pitch. */
+    [[nodiscard]] bool hearsPitch() const noexcept { return kind == Kind::Grid && grid.pitch > 0; }
     /** It hears how far the lowest bins turn, not where they stand. */
     [[nodiscard]] bool hearsTurns() const noexcept { return kind == Kind::Grid && grid.phases > 0; }
+    /** It adds a part of its own to every low bin: the last coefficients. */
+    [[nodiscard]] bool adds() const noexcept { return kind == Kind::Grid && grid.add > 0; }
     /** Every frame of its filter is turned back by what the partial in its bin turns from step to step. */
     [[nodiscard]] bool filterTurns() const noexcept { return kind == Kind::Grid && grid.rotor > 0; }
     /** Channels of the lowest bins at the input: real, imaginary, level, perhaps the height above the floor, and those of further signals. */
@@ -113,8 +117,8 @@ public:
     [[nodiscard]] const NetworkModel* get() const noexcept { return model.get(); }
 
     /** One frame. features: 121 values, the last one 0 or 1: the output belongs to this frame, or to the one kAhead frames
-        before it (Voice); low: 128 values for each of model->lowChannels(). */
-    void run (const float* features, const float* low) noexcept;
+        before it (Voice); low: 128 values for each of model->lowChannels(); pitch: 64 values, for a network that hears them. */
+    void run (const float* features, const float* low, const float* pitch = nullptr) noexcept;
 
     /** Results for the last frame. */
     [[nodiscard]] const float* bandGains() const noexcept { return outGains.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }

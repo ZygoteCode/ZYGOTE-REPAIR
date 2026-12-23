@@ -45,7 +45,7 @@ def body(net) -> bytes:
     """Structure and weights in the order in which Source/DSP/Neural/Network.cpp reads them."""
     s = net.state_dict()
     d, a, k = net.enter.shape[1], net.over[0].hidden_size, net.count
-    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor))
+    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor, net.pitch, net.add))
     for i in range(k):
         n = net.heard[i]
         out += whole(len(n)) + np.array(n, "<u2").tobytes() + half(net.enter[i][:, : len(n)].T)
@@ -62,7 +62,7 @@ def body(net) -> bytes:
         out += half(s[o + "weight_hh_l0"].T) + half(s[o + "bias_hh_l0"]) + half(s[o + "weight_hh_l0_reverse"].T) + half(s[o + "bias_hh_l0_reverse"])
         out += half(s[f"join.{i}.weight"]) + half(s[f"join.{i}.bias"])
     out += half(net.last.weight) + half(net.last.bias) + half(net.wide.weight) + half(net.wide.bias)
-    taps = (net.ORDER + net.aid) * net.pace
+    taps = (net.ORDER + net.aid + net.add) * net.pace
     most = net.coefficients.shape[1] // (2 * taps)
     for i, (at, w) in enumerate(net.parts):
         rows = torch.arange(2 * taps)[:, None] * most + torch.arange(w)[None]

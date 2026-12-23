@@ -1,7 +1,100 @@
 # Addestramento delle reti (Z-ML Lab)
 
-Ambiente separato dal plug-in: `ML/`, Python 3.11, PyTorch con CUDA. Niente di quella cartella finisce nel VST3 tranne i pesi
-esportati. Dati, copie di lavoro e stati intermedi restano fuori dal repository.
+Ambiente separato dal plug-in: `ML/`, Python 3.11, PyTorch con CUDA. Niente di quella cartella finisce nel VST3 tranne i pesi esportati. Dati, copie di lavoro e stati intermedi restano fuori dal repository.
+
+## Quando una rete entra nel plug-in
+
+1. esportata e verificata ([onnx_pipeline](onnx_pipeline.md));
+2. misurata nel motore C++, dopo che ha girato per un po', su voci e rumori mai visti;
+3. migliore del DSP, da sola o accanto a esso, senza rovinare le voci pulite;
+4. senza perdere più voce della rete precedente in nessuna delle situazioni di `stress.py`;
+5. altrimenti resta fuori, e la modalità corrispondente non compare come consigliata.
+
+# Le reti della 0.2
+
+La 0.1 aveva una rete per compito, uguale per tutte le qualità. La 0.2 ne ha una per ogni qualità, con un'altra struttura.
+
+| Qualità | Struttura | Anticipo oltre alla finestra | Moltiplicazioni al secondo |
+|---|---|---|---|
+| Live | larghezza 64, un passo ogni 5,3 ms, finestra propria | nessuno | 1,3-1,4 miliardi |
+| Balanced | larghezza 96, un passo ogni 10,7 ms per due frame | 10,7 ms | 1,5 miliardi |
+| Studio | la Balanced più quattro o cinque blocchi che guardano avanti | 53 ms | 2,6-2,9 miliardi |
+
+## Due strade nel piano tempo-frequenza
+
+Il frame si taglia in 32 parti: quattro bin l'una fino a 3 kHz, otto fino a 6 kHz, sopra gruppi delle 40 bande. In ogni blocco una GRU corre lungo il tempo, **la stessa per tutte le parti**, e una coppia di GRU corre lungo le parti, in su e in giù
+(*dual-path*: Luo et al. 2020; in frequenza Le et al. 2021). La struttura della 0.1 metteva tutto lo spettro in un solo vettore largo.
+
+I pesi sono pochi e si usano 32 volte per frame, quindi restano nella cache del processore: a pari carico si fanno cinque volte più moltiplicazioni. E la rete vede la stessa cosa in ogni punto dello spettro: ciò che impara su un'armonica vale per tutte.
+
+- **Un passo ogni due frame**, con una risposta diversa per ognuno dei due: il calcolo si dimezza e la rete può essere più grande. In Live no: lì ogni millisecondo conta.
+- **Studio nasce da Balanced.** I primi blocchi prendono i suoi pesi, gli altri cominciano aggiungendo zero: al primo passo la risposta è identica bit per bit, solo otto frame più tardi. Da lì impara a usare il futuro.
+- **Reti che ascoltano il DSP.** De-Clip e De-Reverb hanno un DSP che risolve una parte del problema con la matematica giusta. Le loro reti ne sentono il risultato e la registrazione com'era, e prendono da entrambi. I dati escono dal motore del plug-in (`pairs.py`), non da una sua
+  imitazione.
+- **Il filtro gira con la voce**, e gli ingressi non dipendono dalla fase iniziale: [dsp_formulation](../mathematics/dsp_formulation.md), capitolo 12.
+
+## Prima si controlla, poi si addestra
+
+La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2 l'ordine è: difetti dei dati, prove brevi con una cosa cambiata alla volta, controllo automatico di ogni rete, e solo dopo l'addestramento, avviato a mano.
+
+**Difetti dei dati trovati prima.** Le voci "pulite" portavano rimbombo, colpi d'aria delle esplosive e stanze: tabella in [dataset_registry](../datasets/dataset_registry.md). Altri cinque:
+
+| Difetto | Misura | Rimedio |
+|---|---|---|
+| risate, tosse e sospiri da soli passano per rumore | la rete della 0.1 ne perdeva il 69 %, il primo pilota della 0.2 il 77 % | un quarto delle scene ne contiene, quasi sempre senza parole attorno |
+| registrazioni molto basse (−55 dB) | il pilota perdeva più voce della 0.1 | livelli da −52 a −8 dB invece che da −40 a −10 |
+| De-Clip: la rete non poteva toccare i campioni che la soluzione autoregressiva lasciava al livello di taglio | nei tagli pesanti dal 7 al 33 % dei campioni persi: nemmeno la voce esatta sarebbe scesa sotto −9 dB d'errore | la rete può alzare ogni campione tagliato, nel motore e nell'addestramento; con la voce esatta ora si arriva a −40 e oltre |
+| De-Clip: un campione proposto sotto il livello non insegnava nulla (pendenza zero) | | il vincolo vale per il risultato, non per l'apprendimento |
+| clip di addestramento "sorelle" di quelle di prova: stesso autore, titolo quasi uguale | 1 192 clip | tolte: avrebbero abbellito le nostre cifre |
+
+**Il modello dell'orecchio era tarato troppo piano.** La perdita comprende un modello semplice dell'udito, scritto da zero sulla descrizione di ITU-T P.862 (`ear.py`). Con il livello sbagliato il rumore residuo nelle pause finiva sotto la soglia di udibilità, e nessuno imparava a toglierlo. Ora le due voci
+passano per il passa-alto e l'allineamento di livello della misura; confronto col PESQ vero su 120 registrazioni:
+
+| | correlazione | del guadagno di una rete | fra due reti |
+|---|---|---|---|
+| prima | 0,951 | 0,876 | 0,704 |
+| **adesso** | **0,993** | **0,985** | **0,877** |
+
+**E quello dell'intelligibilità era solo un parente.** La perdita usava bande e frame comodi, con le pause dentro. Rifatta come la misura ufficiale (Jensen e Taal 2016: frame da 25,6 ms, frame muti tolti, 30 frame per segmento), su 200 registrazioni:
+
+| | correlazione | del guadagno di una rete | fra due reti simili | guadagno medio stimato (vero 0,0658) |
+|---|---|---|---|---|
+| prima | 0,982 | 0,944 | 0,806 | 0,0841 |
+| **adesso** | **0,999** | **0,986** | **0,920** | **0,0658** |
+
+Conseguenza da dichiarare: una parte del guadagno in PESQ ed ESTOI viene dal fatto che la rete è addestrata su queste misure. Per questo le tabelle portano sempre anche l'errore in dB, e l'ultima parola è dell'ascolto.
+
+**`preflight.py`** controlla ogni rete in due minuti: scene finite e non sovraccariche, bersaglio e registrazione allineati al campione, niente rimbombo nel bersaglio, stessa risposta a pezzi e tutta insieme, 16 bit contro 32, una scena imparata a memoria, ripresa dopo un'interruzione.
+
+**`stress.py`** cerca le situazioni in cui una rete fa danni e la media non lo dice: sussurro, voce robotica, canto, due persone, risate, respiri, telefono, voce bassissima, registrazione pulita. Una rete nuova entra solo se non perde più voce della precedente.
+
+## Prove brevi
+
+Ogni prova: 3000 passi da zero (circa 14 minuti), sempre la stessa scaletta, 64 scene fisse mai sentite. Differenza con il suo errore standard.
+
+| Prova | contro | errore | PESQ | ESTOI | Tempo per passo | Scelta |
+|---|---|---|---|---|---|---|
+| ogni blocco ha un suo bersaglio (meno rumore di quello prima) | base vecchia | +0,14 ± 0,20 dB | +0,019 ± 0,013 | +0,0032 ± 0,0013 | +80 % | no: a pari tempo perde |
+| dati puliti, il doppio dei rumori, lettori di mandarino | base vecchia | **+0,50 ± 0,20 dB** | +0,020 ± 0,016 | +0,0029 ± 0,0015 | uguale | sì |
+| filtro che gira con la voce, ingressi senza fase iniziale | base nuova | +0,20 ± 0,12 dB | **+0,035 ± 0,019** | **+0,0057 ± 0,0019** | uguale | sì |
+| quinto blocco, e dal terzo in poi solo sotto 6 kHz | base nuova | +0,09 ± 0,15 dB | **+0,055 ± 0,015** | **+0,0055 ± 0,0018** | uguale | sì |
+| passi ortogonali per le matrici delle GRU (`muon.py`) | base nuova | 0,00 ± 0,13 dB | **+0,044 ± 0,014** | **+0,0063 ± 0,0017** | uguale | sì |
+
+## Perdita
+
+Tutto si misura sul suono finito, dopo la sovrapposizione dei frame:
+
+- spettro compresso (esponente 0,3) a tre risoluzioni, modulo e parte complessa, con una penalità in più dove manca voce;
+- correlazione degli inviluppi in bande di un terzo d'ottava su 384 ms, cioè ciò che misura l'intelligibilità (Jensen e Taal 2016);
+- errore in decibel: ogni decibel conta uguale anche in una registrazione quasi pulita;
+- il disturbo che si sente (`ear.py`);
+- guadagni per banda contro quelli ideali, e presenza della voce.
+
+La metà delle scene sta fra −6 e 14 dB: è lì che la rete della 0.1 perdeva contro il concorrente più forte.
+
+---
+
+# Com'erano le reti della 0.1
 
 ## Che cosa deve saper fare una rete qui
 
@@ -98,10 +191,3 @@ Misurato nel motore C++ con i pesi interi, su voci, rumori e stanze mai visti da
 Lezioni. Le scene lunghe con la memoria continua hanno contato più della durata. Dopo i primi due terzi del tempo l'errore di validazione scende di 0,1 dB o meno: altre ore sugli stessi dati
 renderebbero poco, più voci e più rumori renderebbero di più. La rete dei rientri è la più debole: con mezz'ora ha imparato a tenere
 la sorgente vicina e chiara, e una voce in una stanza o al telefono per lei non lo è; voci così vanno aggiunte ai suoi dati. E il riverbero è il caso in cui il DSP vale quanto la rete, perché può sottrarre con la fase.
-
-## Quando una rete entra nel plug-in
-
-1. esportata e verificata ([onnx_pipeline](onnx_pipeline.md));
-2. misurata nel motore C++, dopo che ha girato per un po', su voci e rumori mai visti;
-3. migliore del DSP, da sola o accanto a esso, senza rovinare le voci pulite;
-4. altrimenti resta fuori, e la modalità corrispondente non compare come consigliata.

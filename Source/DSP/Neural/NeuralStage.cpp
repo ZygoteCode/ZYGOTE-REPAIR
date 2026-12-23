@@ -61,6 +61,7 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
         f.setAhead (delay > 0);
         f.setHeights (used != nullptr && (*used)[0].get()->hearsHeights());
         f.setTurns (used != nullptr && (*used)[0].get()->hearsTurns());
+        f.setPitch (used != nullptr && (*used)[0].get()->hearsPitch());
     }
     if (changed || before != used || with != partner)
         reset();
@@ -162,7 +163,7 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                     }
                     features[d].addFurther (0, a, b);
                 }
-                net[d].run (features[d].get(), features[d].low());
+                net[d].run (features[d].get(), features[d].low(), features[d].pitchPicture());
                 features[d].bands().spread (net[d].bandGains(), gain[d].data());
                 if (two)
                     features[d].bands().spread (net[d].shares(), share[d].data());
@@ -236,7 +237,13 @@ void NeuralStage::apply (const NetworkState& answer, const float* g40, const flo
     // A partial of a voice goes on turning from step to step, by an angle that depends on its exact frequency. The phase of the sum of all
     // products of a frame with the one before it is the best estimate of that angle for one partial in noise.
     const bool turning = answer.get()->filterTurns();
-    alignas (32) float ur[kLow], ui[kLow], tr[kLow], ti[kLow];
+    // What no filter can make of these frames the network may add, on their scale. If it knows phases only against each other, against the
+    // phase of the frames, turned to the answered one and added up.
+    const bool adding = answer.get()->adds();
+    alignas (32) float ur[kLow], ui[kLow], tr[kLow], ti[kLow], size[kLow], er[kLow], ei[kLow];
+    if (adding)
+        for (auto* v : { size, er, ei })
+            std::fill (v, v + low, 0.0f);
     if (turning)
     {
         std::fill (ur, ur + low, 0.0f);
@@ -284,6 +291,26 @@ void NeuralStage::apply (const NetworkState& answer, const float* g40, const flo
         {
             yr[k] += s * (qr[k] * pr[k] - qi[k] * pi[k]);
             yi[k] += s * (qr[k] * pi[k] + qi[k] * pr[k]);
+        }
+        if (adding && i < taps)
+            for (int k = 0; k < low; ++k)
+            {
+                size[k] += pr[k] * pr[k] + pi[k] * pi[k];
+                er[k] += pr[k];
+                ei[k] += pi[k];
+            }
+    }
+    if (adding)
+    {
+        const float* qr = answer.filter() + (std::ptrdiff_t) (2 * (taps + (two ? 1 : 0))) * kLow;
+        const float* qi = qr + kLow;
+        const float s = wet * a, part = 1.0f / (float) taps;
+        for (int k = 0; k < low; ++k)
+        {
+            const float g = s * std::sqrt (size[k] * part + 1.0e-9f), h = turning ? g / std::max (std::sqrt (er[k] * er[k] + ei[k] * ei[k]), 1.0e-9f) : g;
+            const float u = turning ? er[k] * h : h, v = turning ? ei[k] * h : 0.0f;
+            yr[k] += qr[k] * u - qi[k] * v;
+            yi[k] += qr[k] * v + qi[k] * u;
         }
     }
 }

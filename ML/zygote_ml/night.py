@@ -19,10 +19,11 @@ from .mixer import CACHE
 
 RUNS = guard.RUNS
 # What the trials of 23 December 2026 chose (docs/machine_learning/training_strategy.md)
-SHAPE = ["--pace", "2", "--width", "96", "--across", "48"]
-B = [*SHAPE, "--blocks", "4", "--batch", "8", "--frames", "1024", "--tag=-b"]
-S = [*SHAPE, "--blocks", "8", "--look", "1", "--plain", "4", "--batch", "4", "--frames", "1024", "--tag=-s"]  # begins as Balanced and learns to look ahead
-L = ["--live", "--batch", "8", "--frames", "1024"]
+NEW = ["--phases", "1", "--rotor", "1", "--tops", "2", "--muon", "1"]
+SHAPE = [*NEW, "--pace", "2", "--width", "96", "--across", "48", "--frames", "1024"]
+B = [*SHAPE, "--blocks", "5", "--batch", "8", "--tag=-b"]
+S = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "4", "--tag=-s"]  # begins as Balanced and learns to look ahead
+L = [*NEW, "--live", "--blocks", "5", "--batch", "8", "--frames", "1024"]
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with
 PLAN = {
     "balanced": [("noise-grid-b", "noise", B, 240, "", "noise-voice-whisper"),
