@@ -120,6 +120,32 @@ TEST_CASE ("The assistant tells rounded peaks from flat ones", "[assistant]")
     CHECK (r.after[(size_t) ModuleId::DeClip].spread > r.before[(size_t) ModuleId::DeClip].spread + 1.0f);
 }
 
+TEST_CASE ("The assistant tells two microphones from a stereo recording", "[assistant][channels]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (10.0 * fs);
+    // Two people take turns, each with a hum of its own room.
+    const auto a = spoken (n, fs);
+    std::vector<float> left (a), right ((size_t) n), wide ((size_t) n);
+    const auto hum = sine (n, 50.0, fs, 0.02f), third = sine (n, 150.0, fs, 0.012f, 1.0);
+    for (int i = 0; i < n; ++i)
+    {
+        const bool first = std::fmod (i / fs, 3.0) < 1.6;
+        left[(size_t) i] = (first ? 1.0f : 0.02f) * a[(size_t) i] + hum[(size_t) i] + third[(size_t) i];
+        right[(size_t) i] = (first ? 0.02f : 1.0f) * a[(size_t) ((i + n / 3) % n)];
+        wide[(size_t) i] = 0.7f * a[(size_t) std::max (0, i - 200)]; // a second microphone 1.4 m further away
+    }
+    const auto two = examine (left, right, fs), one = examine (a, wide, fs);
+    INFO (readings (two));
+    REQUIRE (two.valid);
+    CHECK (two.voice.separate);
+    CHECK_FALSE (one.voice.separate);
+    REQUIRE (used (two, ModuleId::DeHum));
+    const auto p = RepairAssistant::applied ({}, two.suggestions);
+    CHECK (p.choice (Param::HumChannels) == (int) ChannelMode::DualMono);
+    CHECK (RepairAssistant::applied ({}, one.suggestions).choice (Param::HumChannels) == (int) ChannelMode::Linked);
+}
+
 TEST_CASE ("The assistant knows a whisper", "[assistant][whisper]")
 {
     const double fs = 48000.0;

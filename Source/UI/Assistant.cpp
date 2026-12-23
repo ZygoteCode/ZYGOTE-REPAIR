@@ -171,6 +171,8 @@ void AssistantView::show()
             m << " (after: " << juce::roundToInt (report->voiceAfter.noiseDb) << " dB)";
         m << ".\n" << count << (count == 1 ? " module" : " modules") << ", latency " << juce::roundToInt (1000.0 * report->latency / processor.getEngineSampleRate()) << " ms, "
           << juce::roundToInt (100.0 * report->load) << " % of one processor core, no graphics card needed.";
+        if (v.separate)
+            m << "\nThe two sides are two recordings: every module works on each by itself (Dual Mono).";
         if (v.spoken < 0.08f)
             m << "\nHardly any voice was heard: the proposal may not fit music.";
     }

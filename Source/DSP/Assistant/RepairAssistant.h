@@ -36,6 +36,7 @@ struct VoiceSummary
     float spoken = 0.0f;                        // share of the time with a voice
     float pitch = 0.0f;                         // median, Hz
     bool whispered = false;                     // speaks without a pitch
+    bool separate = false;                      // two sides that have nothing to do with each other: two people, two microphones
 };
 
 /** One proposal: a module and the settings that suit what was measured. */

@@ -109,6 +109,45 @@ bool render (RepairEngine& engine, const ParamSet& p, const Audio& in, const flo
     return true;
 }
 
+/** Do the two sides carry two recordings? One source in two microphones rises and falls on both sides, however far apart they
+    stand; two people do not. Compared are the levels of 20 ms, in dB, where either side sounds. */
+bool sidesDiffer (const Audio& x, double fs)
+{
+    if (x.size() < 2)
+        return false;
+    const int step = std::max (1, (int) (0.02 * fs)), count = (int) x[0].size() / step;
+    std::array<std::vector<double>, 2> level;
+    std::array<double, 2> top { -200.0, -200.0 };
+    for (std::size_t c = 0; c < 2; ++c)
+        for (int k = 0; k < count; ++k)
+        {
+            double power = 1.0e-12;
+            for (int i = k * step; i < (k + 1) * step; ++i)
+                power += (double) x[c][(std::size_t) i] * x[c][(std::size_t) i];
+            level[c].push_back (powerToDb (power / step));
+            top[c] = std::max (top[c], level[c].back());
+        }
+    if (std::abs (top[0] - top[1]) > 25.0) // one side is empty, or carries the leftovers of the other
+        return false;
+    double n = 0.0, a = 0.0, b = 0.0, aa = 0.0, bb = 0.0, ab = 0.0;
+    for (int k = 0; k < count; ++k)
+    {
+        const double u = std::max (level[0][(std::size_t) k] - top[0], -45.0), v = std::max (level[1][(std::size_t) k] - top[1], -45.0);
+        if (std::max (u, v) < -30.0)
+            continue;
+        n += 1.0;
+        a += u;
+        b += v;
+        aa += u * u;
+        bb += v * v;
+        ab += u * v;
+    }
+    if (n < 50.0)
+        return false;
+    const double spread = std::sqrt (std::max (0.0, aa / n - a * a / (n * n)) * std::max (0.0, bb / n - b * b / (n * n)));
+    return spread > 9.0 && (ab / n - a * b / (n * n)) / spread < 0.3; // both sides move by 3 dB and more, and not together
+}
+
 struct Examination
 {
     DefectReading reading;
@@ -406,6 +445,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
     for (int c = 0; c < std::min (channels, 2); ++c)
         now.emplace_back (x[c], x[c] + n);
     const Audio original = now;
+    const bool separate = sidesDiffer (original, fs);
     const auto equip = [this, fs] (RepairEngine& engine) {
         engine.prepare (fs, kBlock);
         for (int m = 0; m < kNumModules; ++m)
@@ -424,9 +464,14 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (! examine (engine, m, now, side, fs, base, e, alive))
                     return report;
                 if (m == kRound[0])
+                {
                     report.voice = e.voice;
+                    report.voice.separate = separate;
+                }
                 report.before[i] = e.reading;
                 auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (base));
+                if (separate && ! s.settings.empty())
+                    s.settings.emplace_back (commonParam (m, Common::Channels), (float) ChannelMode::DualMono);
                 if (s.use)
                 {
                     ParamSet p = probe (m, base), q = p;
