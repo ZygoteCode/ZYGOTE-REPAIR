@@ -138,6 +138,7 @@ bool inUse (Param p, const ParamSet& s) noexcept
         case Param::PlosiveRebuild: return s.choice (Param::PlosiveEngine) == 1;
         case Param::PlosiveVoice: return s.choice (Param::PlosiveEngine) != 2;
         case Param::BleedCoherence: return s.choice (Param::BleedModel) != 2;
+        case Param::BleedLearn: return s.choice (Param::BleedModel) == 1;
         case Param::BleedStereo: return s.choice (Param::BleedChannels) != 0;
         case Param::NoiseMusic: return s.choice (Param::NoiseMode) != 2;
         case Param::ReverbDecay: return ! s.on (Param::ReverbAuto);
