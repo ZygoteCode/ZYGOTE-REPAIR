@@ -12,7 +12,7 @@ First release.
 - Twelve modules in one VST3: De-Noise, De-Reverb, De-Wind, De-Plosive, De-Bleed, De-Clip, De-Click, De-Crackle, De-Hum, Mouth De-Click,
   De-Breath, De-Ess. Each with its own switch, bypass, solo, mix, gains, channel mode (linked, dual mono, mid/side) and three ways to
   listen: the repair, what it takes away, what it looks at.
-- One voice analysis and one spectral transform for all of them: neighbouring spectral modules add no latency to each other.
+- One voice analysis and one spectral transform for all of them: neighbouring spectral modules add no latency to each other (a network adds 10.7 ms outside Live).
 - Free order, two parallel lanes, splits (full signal, bands, mid/side, left/right).
 - Three qualities: Live (5.3 ms for all spectral modules together), Balanced, Studio. The latency is reported to the host.
 - Side-chain input for De-Bleed. The function "Leveler" of De-Ess is the complete engine of ZYGOTE DEESS.

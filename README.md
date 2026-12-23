@@ -91,10 +91,16 @@ The network for bleed is in training; until it arrives the signal processing wor
 
 | At 48 kHz | Live | Balanced | Studio |
 |---|---|---|---|
-| all spectral modules together, signal processing | 5.3 ms | 21.3 ms | 42.7 ms |
-| the same with networks | 5.3 ms | 32 ms | 32 ms |
+| De-Noise, De-Reverb, De-Wind, De-Plosive and De-Bleed together, signal processing alone | 5.3 ms | 21.3 ms | 42.7 ms |
+| the same modules with one network at work | 5.3 ms | 32 ms | 32 ms |
+| every further network | 0 | +10.7 ms | +10.7 ms |
+| De-Click / De-Crackle | 3.4 / 2.6 ms | 7.7 / 4.6 ms | 9.7 / 4.6 ms |
+| De-Clip / De-Ess | 8 / 5 ms | 8 / 5 ms | 8 / 5 ms |
+| Mouth De-Click | 10.7 ms | 15.3 ms | 22.7 ms |
+| De-Breath alone (less after other modules, whose delay it uses) | 0 | 51 ms | 126 ms |
 | De-Hum | 0 | 0 | 0 |
-| De-Click | 5 ms | 8 ms | 9 ms |
+
+The Hybrid engine of De-Clip needs a tenth of a second. The exact figure of the present chain stands in the status line and is reported to the host.
 
 ## Presets
 
