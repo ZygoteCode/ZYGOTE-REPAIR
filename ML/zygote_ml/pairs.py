@@ -1,0 +1,83 @@
+"""Recordings for the networks that hear what the signal processing made of a defect: the clipped voice after the autoregressive
+reconstruction, the reverberant one after the linear prediction. The plug-in engine itself makes them, before the training.
+
+    python -m zygote_ml.pairs clip 12              twelve hours -> ML/cache/pairs.clip.<split>.npy
+    python -m zygote_ml.pairs reverb 16
+
+Three rows of 16-bit samples: after the signal processing, the target, the recording as it was. Scenes of 16 s one after the other.
+An interrupted run goes on where it was. While the computer is busy with other things one thread has to do."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .mixer import CACHE, FS, Mixer
+
+ROOT = Path(__file__).resolve().parents[2]
+SECONDS = 16
+WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1})}
+
+
+def threads() -> int:
+    """What the processor has to spare."""
+    most = int(os.environ.get("ZYREPAIR_THREADS", 3))
+    if sys.platform != "win32":
+        return most
+    import ctypes
+
+    def times():
+        v = [ctypes.c_ulonglong() for _ in range(3)]
+        ctypes.windll.kernel32.GetSystemTimes(*(ctypes.byref(x) for x in v))
+        return [x.value for x in v]
+
+    a = times()
+    time.sleep(1.0)
+    b = times()
+    idle, total = b[0] - a[0], (b[1] - a[1]) + (b[2] - a[2])
+    return max(1, min(most, int(idle / max(total, 1) * os.cpu_count()) - 2))
+
+
+def main():
+    sys.path.insert(0, str(ROOT / "Analysis" / "Python"))
+    from zr.render import Job, render
+    task, hours = sys.argv[1], float(sys.argv[2])
+    torch.set_num_threads(1)
+    sets, tune = WORK[task]
+    n = SECONDS * FS
+    for split, share in (("train", 1.0), ("valid", 0.04)):
+        count = max(16, int(hours * share * 3600 / SECONDS))
+        m = Mixer(task, split, torch.device("cpu"), 20 if split == "train" else 21)
+        path, mark = CACHE / f"pairs.{task}.{split}.npy", CACHE / f"pairs.{task}.{split}.progress"
+        at = int(mark.read_text()) if mark.exists() and path.exists() and np.load(path, mmap_mode="r").shape == (3, count * n) else 0
+        out = np.lib.format.open_memmap(path, "r+" if at else "w+", np.int16, (3, count * n))
+        t0, first = time.time(), at
+        m.g.manual_seed(1000 + at)
+        while at < count:
+            free = threads()
+            b = min(24, count - at)
+            with torch.no_grad():
+                x, s = (torch.cat(v).numpy() for v in zip(*(getattr(m, "raw_" + task)(min(6, b - k), n) for k in range(0, b, 6))))
+            z = render([Job(v, sets=sets, tune=tune) for v in x], free)
+            for k in range(b):
+                y = np.zeros(n, np.float32)
+                y[: min(n, len(z[k]))] = np.asarray(z[k])[:n]
+                for row, v in enumerate((y, s[k], x[k])):
+                    out[row, (at + k) * n: (at + k + 1) * n] = np.clip(np.round(v * 32767), -32767, 32767)
+            at += b
+            if at % 120 < 24:
+                out.flush()
+                mark.write_text(str(at))
+                print(f"{split}: {at * SECONDS / 3600:.2f} h of {count * SECONDS / 3600:.1f}, {(at - first) * SECONDS / (time.time() - t0):.0f} times faster than it plays, {free} threads", flush=True)
+        out.flush()
+        mark.unlink(missing_ok=True)
+        (CACHE / f"pairs.{task}.{split}.json").write_text(json.dumps({"source": "; ".join(sorted(set(m.sources().values()))), "seconds": SECONDS, "count": count}))
+
+
+if __name__ == "__main__":
+    main()

@@ -4,6 +4,7 @@
 #include "DSP/Core/BandedSolver.h"
 #include "DSP/Core/Fft.h"
 #include "DSP/Modules/Module.h"
+#include "DSP/Neural/NeuralStage.h"
 
 #include <array>
 #include <vector>
@@ -18,6 +19,8 @@ namespace zygote::repair
       the left have already been repaired, those to the right are solved together with the current ones and solved
       again with every new piece of signal; so a few milliseconds of look-ahead are enough.
     - Sparse: consistent sparse decomposition (analysis SPADE) of overlapping frames, worked off in small steps.
+    - Neural: a network hears the autoregressive solution and the clipped recording, and says what the voice was like; only the
+      clipped samples take it, and they stay beyond the level.
     - Hybrid: the sparse solver begins at the autoregressive solution; both are then compared in the spectrum, and what
       they disagree on is taken out of their mean.
 
@@ -30,6 +33,9 @@ public:
     void reset() noexcept override;
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
+    void setNetwork (std::shared_ptr<const NetworkModel> m) override { stage.setModel (std::move (m)); }
+    /** In Live the autoregressive solution stays alone: the network needs 32 ms more. */
+    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return q != Quality::Live && stage.model (q) != nullptr; }
 
 private:
     /** Finds the level at which one polarity is cut off: plateaus with sharp corners at the same height. */
@@ -122,6 +128,7 @@ private:
     void finishFrame (Channel& c) noexcept;
     void fuse (Channel& c, std::int64_t end) noexcept;
     void analyse (Channel& c) noexcept;
+    void refine (int channels, std::int64_t end, const ModuleContext& context) noexcept;
     void note (const ModuleContext& context, std::int64_t from, std::int64_t until, std::int64_t toInput) noexcept;
 
     double fs = 48000.0;
@@ -147,6 +154,12 @@ private:
     RealFft fusionFft;
     int fusionSize = 2048, fusionHop = 512, fusionFill = 0;
     std::vector<float> fusionWindow, firstRe, firstIm, secondRe, secondIm, disagreement;
+    // Neural: a transform of its own, as the spectral modules have one
+    NeuralStage stage;
+    RealFft netFft;
+    int netSize = 1024, netHop = 256, netFill = 0;
+    std::vector<float> netWindow, netTime;
+    std::array<std::vector<float>, kMaxChannels> rebuiltRe, rebuiltIm, cameRe, cameIm;
     std::array<Channel, kMaxChannels> channel;
     bool rounded = false;
     std::array<Curve, kMaxChannels> curve;

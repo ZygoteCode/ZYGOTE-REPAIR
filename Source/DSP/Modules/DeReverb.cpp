@@ -24,8 +24,11 @@ namespace
 
 void DeReverb::prepare (double, int maxBinsIn)
 {
-    prepareNetwork (maxBinsIn);
+    prepareNetwork (maxBinsIn, true);
     maxBins = maxBinsIn;
+    for (auto* group : { &cameRe, &cameIm })
+        for (auto& v : *group)
+            v.assign ((std::size_t) maxBins * (NetworkModel::kMaxDelay + 1), 0.0f);
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
     {
@@ -97,6 +100,9 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 void DeReverb::reset() noexcept
 {
     stage.reset();
+    for (auto* group : { &cameRe, &cameIm })
+        for (auto& v : *group)
+            std::fill (v.begin(), v.end(), 0.0f);
     for (auto& c : state)
     {
         for (auto& b : c.energy)
@@ -313,8 +319,12 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     const int engine = p.choice (Param::ReverbEngine);
     const double reduction = p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3);
-    if (engine == 0 || ! stage.ready() || ! networksKnow (p))
+    if (ZR_TUNED (revLinearOnly, 0.0) > 0.5) // tuning builds: makes the recordings the network is trained on
+        linearStage (frame);
+    else if (engine == 0 || ! stage.ready() || ! networksKnow (p))
         repair (frame);
+    else if (stage.hasAid())
+        together (frame, reduction, engine == 2);
     else if (engine == 1 && networkAlone (layout))
     {
         answer (frame, bins, reduction);
@@ -323,17 +333,61 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     else
         // First what follows from the past is taken out, with its phase; then the network cleans what no prediction reaches. The
         // statistical stage still runs, because the prediction needs its idea of the direct sound: with neutral settings.
-        onTopOf (frame, bins, reduction, (float) (networkAlone (layout) ? ZR_TUNED (hyRoomLinear, 0.7) : ZR_TUNED (hyRoomLive, 1.0)), [this] (SpectralFrame& f) {
-            auto context = *f.context;
-            neutral = *context.params;
-            for (int q = (int) Param::ReverbCharacter; q <= (int) Param::ReverbArtifact; ++q)
-                neutral.set ((Param) q, paramInfo ((Param) q).defaultValue);
-            context.params = &neutral;
-            const auto* before = f.context;
-            f.context = &context;
-            repair (f, true);
-            f.context = before;
-        });
+        onTopOf (frame, bins, reduction, (float) (networkAlone (layout) ? ZR_TUNED (hyRoomLinear, 0.7) : ZR_TUNED (hyRoomLive, 1.0)), [this] (SpectralFrame& f) { linearStage (f); });
+}
+
+/** The linear prediction works first, on the newest frame; the network hears its result and the recording as it came, and takes from
+    both. Without the prediction it hears the recording twice. */
+void DeReverb::together (SpectralFrame& frame, double reductionDb, bool predict) noexcept
+{
+    constexpr int kFrames = NetworkModel::kMaxDelay + 1;
+    const bool detector = frame.wantDetector;
+    frame.wantDetector = false;
+    cameAt = (cameAt + 1) % kFrames;
+    const int lag = stage.lag();
+    NeuralStage::Second came;
+    std::array<const float*, kMaxChannels> re {}, im {};
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        float* r = cameRe[i].data() + (std::ptrdiff_t) cameAt * maxBins;
+        float* q = cameIm[i].data() + (std::ptrdiff_t) cameAt * maxBins;
+        std::copy (frame.re[i], frame.re[i] + bins, r);
+        std::copy (frame.im[i], frame.im[i] + bins, q);
+        came.re[i] = r;
+        came.im[i] = q;
+        re[i] = cameRe[i].data() + (std::ptrdiff_t) ((cameAt + kFrames - lag) % kFrames) * maxBins;
+        im[i] = cameIm[i].data() + (std::ptrdiff_t) ((cameAt + kFrames - lag) % kFrames) * maxBins;
+    }
+    if (predict)
+        linearStage (frame);
+    else
+        meter.value.store (0.0f, std::memory_order_relaxed); // a network has no decay time
+    stage.process (frame, 0.0f, &came);
+    frame.wantDetector = detector;
+    const float limit = (float) dbToGain (-reductionDb), wet = 1.0f - limit;
+    for (int c = 0; c < frame.channels; ++c)
+        for (int k = 0; k < bins; ++k)
+        {
+            const auto i = (std::size_t) c;
+            frame.re[i][k] = limit * re[i][k] + wet * frame.re[i][k];
+            frame.im[i][k] = limit * im[i][k] + wet * frame.im[i][k];
+        }
+    finish (frame, bins, re, im);
+}
+
+/** What follows from the past, taken out with its phase, at neutral settings. */
+void DeReverb::linearStage (SpectralFrame& f) noexcept
+{
+    auto context = *f.context;
+    neutral = *context.params;
+    for (int q = (int) Param::ReverbCharacter; q <= (int) Param::ReverbArtifact; ++q)
+        neutral.set ((Param) q, paramInfo ((Param) q).defaultValue);
+    context.params = &neutral;
+    const auto* before = f.context;
+    f.context = &context;
+    repair (f, true);
+    f.context = before;
 }
 
 void DeReverb::repair (SpectralFrame& frame, bool predictedOnly) noexcept

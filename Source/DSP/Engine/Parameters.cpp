@@ -130,7 +130,7 @@ bool inUse (Param p, const ParamSet& s) noexcept
     {
         case Param::ClipThreshold: return ! s.on (Param::ClipAuto);
         case Param::ClipTransient:
-        case Param::ClipHarmonic: return s.choice (Param::ClipMethod) == 1 || s.choice (Param::ClipMethod) == 3;
+        case Param::ClipHarmonic: return s.choice (Param::ClipMethod) == 1 || s.choice (Param::ClipMethod) >= 3;
         case Param::ClipLookahead: return s.choice (Param::ClipMethod) != 0;
         case Param::HumFrequency: return s.choice (Param::HumMode) == 3;
         case Param::PlosiveAttack:

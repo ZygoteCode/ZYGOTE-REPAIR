@@ -161,17 +161,19 @@ DeNoise& RepairEngine::denoise() noexcept { return static_cast<DeNoise&> (*spect
 
 void RepairEngine::setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights)
 {
+    if (auto& t = timeModules[(std::size_t) m])
+        t->setNetwork (weights);
     if (auto& s = spectralModules[(std::size_t) m])
-    {
         s->setNetwork (std::move (weights));
-        built = false;
-    }
+    built = false;
 }
 
 bool RepairEngine::hasNetwork (ModuleId m) const noexcept
 {
     const auto& s = spectralModules[(std::size_t) m];
-    return s != nullptr && s->hasNetwork();
+    const auto& t = timeModules[(std::size_t) m];
+    const auto q = (Quality) params.choice (Param::Quality);
+    return (s != nullptr && s->hasNetwork (q)) || (t != nullptr && t->hasNetwork (q));
 }
 
 float RepairEngine::voicePresence (ModuleId m) const noexcept
@@ -204,7 +206,7 @@ SpectralLayout RepairEngine::layoutFor (Quality q) const noexcept
     const int base = size;
     SpectralLayout l;
     l.sampleRate = fs;
-    l.quality = q;
+    l.quality = l.wanted = q;
     l.size = q == Quality::Studio ? 2 * base : base;
     l.hop = q == Quality::Live ? base / 16 : base / 4;
     l.latency = q == Quality::Live ? base / 4 : l.size;
@@ -251,7 +253,7 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
             (*v)[(std::size_t) c].assign ((std::size_t) kChunk, 0.0f);
     }
     for (auto& ring : referenceRing)
-        ring.prepare (bins, 5 * NetworkModel::kAhead + 1);
+        ring.prepare (bins, 5 * NetworkModel::kMaxDelay + 1);
     for (auto* set : { &listenRe, &listenIm, &turnedRe, &turnedIm })
         for (auto& v : *set)
             v.assign ((std::size_t) bins, 0.0f);
@@ -271,7 +273,7 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
         auto& slot = *slots[(std::size_t) m];
         for (auto& d : slot.dry)
             d.prepare ((int) (0.25 * fs) + 4096);
-        slot.spectra.prepare (bins, NetworkModel::kAhead + 1);
+        slot.spectra.prepare (bins, spectralModules[(std::size_t) m] != nullptr ? NetworkModel::kMaxDelay + 1 : 1);
         for (auto* s : { &slot.mix, &slot.in, &slot.out, &slot.listen, &slot.active })
             s->prepare (0.008, fs);
     }
@@ -369,18 +371,21 @@ void RepairEngine::buildChain (Chain& chain, const ModuleId* list, int count, in
         s.upstream = upstream + chain.latency;
         if (s.spectral)
         {
-            bool network = false;
+            bool network = false, listens = false;
             for (; i < count && worksOnSpectra (list[i]); ++i)
             {
                 const bool mine = worksWithNetwork (list[i]);
-                s.lag[(std::size_t) s.count] = mine ? NeuralStage::delayFrames (quality) : 0;
+                const auto& module = *spectralModules[(std::size_t) list[i]];
+                s.lag[(std::size_t) s.count] = mine ? module.networkDelay (quality) : 0;
                 s.modules[(std::size_t) s.count++] = list[i];
                 network = network || mine;
+                listens = listens || (mine && module.networkListens (quality));
             }
             // The networks know one resolution: Studio uses the window of Balanced when one of them is in the group.
             s.window = network && quality == Quality::Studio ? (int) Quality::Balanced : (int) quality;
             s.layout = layoutFor ((Quality) s.window);
-            s.listens = network && quality == Quality::Live;
+            s.layout.wanted = quality;
+            s.listens = listens;
             s.bank = std::min (bank++, kMaxBanks - 1);
             s.latency = s.layout.latency;
             for (int j = 0; j < s.count; ++j)

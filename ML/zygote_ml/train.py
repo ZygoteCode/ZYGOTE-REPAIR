@@ -1,37 +1,49 @@
 """Trains one network within a fixed time.
 
-    python -m zygote_ml.train noise --minutes 50
-    python -m zygote_ml.train reverb --minutes 30 --init noise-voice      starts from the weights of another run
+    python -m zygote_ml.train noise --minutes 180                                 three hours at most
+    python -m zygote_ml.train noise --live --minutes 90 --init noise-grid        starts from the weights of another run
+    python -m zygote_ml.train noise --width 96 --blocks 6 --across 48 --look 2 --tag=-studio
 
-A run lives in ML/runs/<task>-<net>: configuration, log, last state (every two minutes, to continue after a power cut:
-start the same command again) and the best averaged weights by validation. The clock counts training time only and
-continues with the state, so the budget holds across restarts. All runs together may use one night (ML/runs/clock.json).
-A file ML/runs/stop ends the run at its next check, with everything saved."""
+A run ends by itself when it is trained enough: it learns at full rate until the validation gains less than 1.5 % in a quarter
+of the time spent so far, then the rate falls to nothing during half of that time, which is where a network gains its last
+part. --minutes is the most it may take, whatever happens. The clock counts training time only and continues with the state:
+after an interruption start the same command again.
+
+A run lives in ML/runs/<task>-<net><tag>: configuration, log, last state and the best averaged weights by validation. A file
+ML/runs/stop ends it at the next step, with everything saved; with --yield 1 it also makes room as soon as somebody uses the
+computer (guard.py)."""
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import sys
 import time
-from pathlib import Path
 
 import torch
 
-from . import nets
-from .features import BANDS, HOP, SIZE, Front
+from . import guard, nets
+from .chain import LOW, Chain, first_tap, unclipped
+from .features import HOP, SIZE, exponential
+from .losses import Resolutions
 from .mixer import Mixer
 
-ROOT = Path(__file__).resolve().parents[2]
-RUNS = ROOT / "ML" / "runs"
-LIMIT = 490 * 60  # seconds of training for all networks together
+RUNS = guard.RUNS
 WARM = 94  # frames at the start of a recording that do not count: the trackers settle
 FRAMES, ROUNDS, GROUPS = 512, 6, 4  # a scene is read in six pieces of 2.7 s; four sets of scenes are in work at a time
-CONTEXT = nets.VoiceNet.ORDER - 1 + nets.AHEAD  # earlier frames a piece needs
+
+
+def lowest(X, count, memory):
+    """The lowest bins divided by their running level, real and imaginary part as channels."""
+    L = X[:, :, :count]
+    p = exponential((L.real ** 2 + L.imag ** 2), memory)
+    L = L / torch.sqrt(p + 1e-6)
+    return torch.stack([L.real, L.imag], 1)
 
 
 def ideal(S, M, front):
     """Band gains that would leave the target, and the band powers."""
-    n = 1024 * 1024
+    n = SIZE * SIZE
     s = (S.real ** 2 + S.imag ** 2) @ front.gather.T / n
     m = (M.real ** 2 + M.imag ** 2) @ front.gather.T / n
     d = M - S
@@ -39,98 +51,75 @@ def ideal(S, M, front):
     return torch.sqrt(s / (s + v + 1e-13)), s, m
 
 
-def compressed(X, c=0.3):
-    a = X.abs().clamp(min=1e-6)
-    return a ** c, X / a * a ** c
+def hear(front, *signals):
+    """What a network hears of some recordings: 120 measures per frame and the lowest bins (real, imaginary, level); of every further
+    signal of the same recordings the lowest bins, against the levels of the first."""
+    X = front.stft(signals[0])
+    f, _, level = front.features(X, LOW)
+    low = [lowest(X, LOW, front.memory), level[:, None]]
+    if len(signals) > 1:
+        L = X[:, :, :LOW]
+        p = torch.sqrt(exponential(L.real ** 2 + L.imag ** 2, front.memory) + 1e-6)
+        for x in signals[1:]:
+            E = front.stft(x)[:, :, :LOW]
+            low.append(torch.stack([E.real / p, E.imag / p], 1).clamp(-8, 8))
+    return f, torch.cat(low, 1)
 
 
-def spectral_loss(Y, S, first, scale):
-    """Compressed magnitude and complex spectrum; the level of the example is taken out."""
-    ym, yc = compressed(Y[:, first:] * scale)
-    sm, sc = compressed(S[:, first:] * scale)
-    over = torch.relu(sm - ym)  # losing voice is worse than leaving noise
-    return ((ym - sm) ** 2).mean() + 0.35 * (yc - sc).abs().pow(2).mean() + 0.6 * (over ** 2).mean()
-
-
-def ratio(Y, S, first, usual):
-    """Error against the voice, as a logarithm, at best -40 dB: every decibel counts the same, also in a recording that was
-    nearly clean. Without it a network may ruin a good recording a little and still look good in the mean. usual: power of
-    a frame of the voice in the whole scene; in a pause the error is compared with a tenth of that."""
-    e = (Y[:, first:] - S[:, first:]).abs().pow(2).sum((1, 2))
-    return torch.log10(e / torch.maximum(S[:, first:].abs().pow(2).sum((1, 2)), 0.1 * usual * (S.shape[1] - first)) + 1e-4)
-
-
-def lowest(X, count, memory):
-    """The lowest bins divided by their running level, real and imaginary part as channels."""
-    from .features import exponential
-    L = X[:, :, :count]
-    p = exponential((L.real ** 2 + L.imag ** 2), memory)
-    L = L / torch.sqrt(p + 1e-6)
-    return torch.stack([L.real, L.imag], 1)
-
-
-def late(x, frames):
-    """x delayed by some frames (dimension 1)."""
-    return x if frames == 0 else torch.nn.functional.pad(x, (0,) * (2 * (x.dim() - 2)) + (frames, 0))[:, : x.shape[1]]
-
-
-def clock(name, seconds=None):
-    """Seconds trained by the other runs; with `seconds` it notes those of this one."""
+def clock(name, seconds):
+    """Seconds trained by every run."""
     path = RUNS / "clock.json"
     c = json.loads(path.read_text()) if path.exists() else {}
-    if seconds is not None:
-        c[name] = round(seconds, 1)
-        path.write_text(json.dumps(c, indent=1))
-    return sum(v for k, v in c.items() if k != name)
-
-
-def deep_filter(X, q, order):
-    """q: batch x order x 2 x frames x bins. Sum over the last `order` frames of the lowest bins."""
-    low = q.shape[-1]
-    L = X[:, :, :low]
-    y = 0
-    for i in range(order):
-        past = torch.nn.functional.pad(L, (0, 0, i, 0))[:, : L.shape[1]]
-        y = y + torch.complex(q[:, i, 0], q[:, i, 1]) * past
-    return y
+    c[name] = round(seconds, 1)
+    path.write_text(json.dumps(c, indent=1))
 
 
 class Scene:
     """Sounds of 16 s, read piece by piece. In the plug-in a network runs for hours: with separate clips of 4 s it met its own
     memory, and the running loudness and floor of its input, only as they are in the first seconds, and got worse after those."""
 
-    def __init__(self, mixer, front, batch, ahead):
-        self.front, self.ahead, self.at, self.state = front, ahead, 0, None
+    def __init__(self, mixer, chain, batch, delay):
+        self.chain, self.delay, self.at, self.state, self.again = chain, delay, 0, None, 1
         n = FRAMES * ROUNDS * HOP
         parts = [mixer.make(b, n) for b in ([batch] if batch < 16 else [batch // 2, batch - batch // 2])]
-        mix, target = (torch.cat([p[i] for p in parts]) for i in (0, 1))
-        f, low, top = [], [], []
-        for m, t in zip(mix.split(6), target.split(6)):
-            X, S = front.stft(m), front.stft(t)
-            f.append(front.features(X)[0])
-            low.append(lowest(X, nets.VoiceNet.LOW, front.memory).half())
+        signals = [torch.cat(v) for v in zip(*parts)]  # what is heard, the target, further signals of the same recordings
+        mix, target, more = signals[0], signals[1], signals[2:]
+        front, f, low, top = chain.front, [], [], []
+        for k in range(0, batch, 6):
+            a, b = hear(front, mix[k: k + 6], *(m[k: k + 6] for m in more))
+            f.append(a)
+            low.append(b.half())
+            S = front.stft(target[k: k + 6])
             top.append(((S.real ** 2 + S.imag ** 2) @ front.gather.T / SIZE ** 2).mean(2).amax(1))
         self.features, self.low, self.top = torch.cat(f), torch.cat(low), torch.cat(top)
-        self.scale = 30.0 / (mix.pow(2).mean(1) * SIZE / 2).sqrt().clamp(min=1e-5)[:, None, None]
-        self.usual = target.pow(2).mean(1).clamp(min=1e-10) * SIZE * SIZE / 4  # power of a frame over the 513 bins
+        self.scale = 30.0 / mix.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5) * math.sqrt(0.75)
+        self.usual = target.pow(2).mean(1).clamp(min=1e-10)
         self.mix, self.target = ((v * 32767).round().to(torch.int16) for v in (mix, target))
+        self.other = (more[0] * 32767).round().to(torch.int16) if more else None
+        self.partly = mixer.task == "clip"  # of a clipped recording only the samples change that were cut off
 
     def to(self, device):
-        for k in ("features", "low", "top", "scale", "usual", "mix", "target"):
-            setattr(self, k, getattr(self, k).to(device))
+        for k in ("features", "low", "top", "scale", "usual", "mix", "target", "other"):
+            if getattr(self, k) is not None:
+                setattr(self, k, getattr(self, k).to(device))
         return self
 
-    def spectrum(self, x):
-        """Frames of the present piece, and CONTEXT before it."""
-        a, b = self.at * FRAMES, (self.at + 1) * FRAMES
-        x = torch.nn.functional.pad(x.float() / 32767, (SIZE - HOP + CONTEXT * HOP, 0))[:, a * HOP: (b + CONTEXT - 1) * HOP + SIZE]
-        return torch.fft.rfft(x.unfold(1, SIZE, HOP) * self.front.window)
-
-    def piece(self):
+    def piece(self, before):
+        """Input of the network, and the frames its answers are for with `before` steps of context."""
         a, b = self.at * FRAMES, (self.at + 1) * FRAMES
         f = self.features[:, a:b]
         low = torch.nn.functional.pad(self.low, (0, 0, 1, 0))[:, :, a: b + 1].float()
-        return torch.cat([f, torch.full_like(f[:, :, :1], self.ahead / nets.AHEAD)], 2), low, self.spectrum(self.mix), self.spectrum(self.target)
+        flag = torch.full_like(f[:, :, :1], 0.0 if self.chain.live else 1.0)
+        frames = lambda x: self.chain.frames(x.float() / 32767, a, FRAMES, before)
+        return torch.cat([f, flag], 2), low, frames(self.mix), None if self.other is None else frames(self.other), frames
+
+    def sound(self):
+        """The target where the overlap-add of this piece is complete, the samples of the piece that is, and what is known already."""
+        o = (self.at * FRAMES + 1 - self.delay) * HOP - SIZE
+        lo = SIZE if self.at else max(SIZE, (WARM + self.delay) * HOP)
+        hi = FRAMES * HOP
+        cut = lambda v: v[:, o + lo: o + hi].float() / 32767
+        return cut(self.target), slice(lo, hi), (cut(self.mix), cut(self.other)) if self.partly else None
 
 
 class Trainer:
@@ -139,92 +128,94 @@ class Trainer:
         self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         torch.backends.cudnn.benchmark = True
         torch.set_num_threads(2)
-        self.dir = RUNS / f"{a.task}-{a.net}{a.tag}"
+        self.dir = RUNS / f"{a.task}-grid{'-live' if a.live else ''}{a.tag}"
         self.dir.mkdir(parents=True, exist_ok=True)
         torch.manual_seed(a.seed)
-        self.front = Front(self.dev)
-        self.net = (nets.BandNet(a.groups or 2, a.layers or 2) if a.net == "band" else nets.VoiceNet(a.groups or 3, a.layers or 3)).to(self.dev)
+        self.chain = Chain(self.dev, a.live)
+        extra = 2 * Mixer.MORE.get(a.task, 0)
+        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD).to(self.dev)
+        self.delay = self.net.delay
+        self.before = first_tap(self.delay, self.net.ORDER) + self.net.ORDER - 1
         self.mean = nets.build(self.net.config).to(self.dev)
         if a.init:
-            self.net.load_state_dict(torch.load(RUNS / a.init / "best.pt", map_location=self.dev, weights_only=True)["mean"])
+            nets.adopt(self.net, torch.load(RUNS / a.init / "best.pt", map_location=self.dev, weights_only=True)["mean"])
         self.mean.load_state_dict(self.net.state_dict())
         self.opt = torch.optim.AdamW(self.net.parameters(), a.lr, (0.9, 0.98), weight_decay=0.01)
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.dev.type == "cuda")
         self.step, self.spent, self.best = 0, 0.0, 1e9
+        self.history, self.cool = [], None  # (seconds, validation); seconds at which the rate began to fall
         state = self.dir / "last.pt"
         if state.exists() and not a.fresh:
             s = torch.load(state, map_location=self.dev, weights_only=True)
             for k in ("net", "mean", "opt", "scaler"):
                 getattr(self, k).load_state_dict(s[k])
-            self.step, self.spent, self.best = s["step"], s["spent"], s["best"]
+            self.step, self.spent, self.best, self.history, self.cool = (s[k] for k in ("step", "spent", "best", "history", "cool"))
             print(f"continuing at step {self.step}, {self.spent / 60:.1f} min spent", flush=True)
         self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step)
-        self.valid_mix = Mixer(a.task, "valid", self.dev, 1234)
+        valid_mix = Mixer(a.task, "valid", self.dev, 1234)
         with torch.no_grad():
-            self.valid = [Scene(self.valid_mix, self.front, 10, (i % 2) * nets.AHEAD).to("cpu") for i in range(4)]
+            self.valid = [Scene(valid_mix, self.chain, 8, self.delay).to("cpu") for _ in range(4)]
+        del valid_mix
+        torch.cuda.empty_cache()
+        self.measure = Resolutions(self.dev)
         self.groups, self.turn = [None] * GROUPS, 0
-        (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "parameters": nets.count(self.net), "arguments": vars(a),
-                                                          "data": {k: getattr(self.train_mix, k).info["source"] for k in ("speech", "singing", "noise")}, "rooms": "MOTUS (CC BY 4.0) and synthetic"}, indent=1))
+        (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "live": a.live, "parameters": nets.count(self.net), "operations": nets.operations(self.net),
+                                                          "arguments": vars(a), "data": self.train_mix.sources()}, indent=1))
 
     def scene(self):
         """The next piece in turn; a set of scenes that is read to its end is replaced."""
         g = self.turn
         self.turn = (g + 1) % GROUPS
+        if self.groups[g] is not None and self.groups[g].at == ROUNDS and self.groups[g].again > 0:
+            self.groups[g].again -= 1  # once more from the start: making a scene takes as long as learning from it
+            self.groups[g].at, self.groups[g].state = 0, None
         if self.groups[g] is None or self.groups[g].at == ROUNDS:
             new = self.groups[g] is None
+            self.groups[g] = None
             with torch.no_grad():
-                self.groups[g] = Scene(self.train_mix, self.front, self.a.batch, nets.AHEAD * (torch.rand(()) < 0.6).item())
+                self.groups[g] = Scene(self.train_mix, self.chain, self.a.batch, self.delay)
             if new:
                 self.groups[g].at = g  # so that they do not all end together
         return self.groups[g]
 
     def loss(self, net, scene, details=False):
-        f, low, X, S = scene.piece()
-        ahead, first = scene.ahead, WARM if scene.at == 0 else 0
-        # What the output is compared with lies `ahead` frames behind the newest frame.
-        cut = slice(CONTEXT - ahead, CONTEXT - ahead + FRAMES)
-        X1, S1 = X[:, cut], S[:, cut]
+        x, low, X, other, frames = scene.piece(self.before)
+        front, delay = self.chain.front, self.delay
+        first = WARM + delay if scene.at == 0 else 0
+        s, whole, known = scene.sound()
         with torch.no_grad():
-            want, s, m = ideal(S1, X1, self.front)
+            here = slice((self.before - delay) * self.chain.every, (self.before - delay + FRAMES) * self.chain.every, self.chain.every)
+            want, power, m = ideal(frames(scene.target)[:, here], X[:, here], front)
         with torch.autocast("cuda", torch.float16, enabled=self.dev.type == "cuda"):
-            if net.config["kind"] == "band":
-                g, p, state = net(f, scene.state)
-                q = None
-            else:
-                g, p, q, alpha, state = net(f, low, scene.state, True)
-        detach = lambda v: v.detach() if torch.is_tensor(v) else [detach(w) for w in v]
-        scene.state = detach(state)
+            g, p, q, share, state = net(x, low, scene.state, True)
+        scene.state = [[v.detach() for v in b] for b in state]
         scene.at += 1
-        g, p = g.float(), p.float()
+        g, p, q = g.float(), p.float(), q.float()
         # Bands that carry nothing in either signal teach nothing.
-        weight = (m[:, first:] > 1e-11).float() * (0.3 + 0.7 * torch.clamp(torch.log10(m[:, first:] / 1e-11) / 5, 0, 1))
+        weight = (m[:, first:] > 1e-11).float() * (0.3 + 0.7 * torch.clamp(torch.log10(m[:, first:].clamp(min=1e-11) / 1e-11) / 5, 0, 1))
         d = g[:, first:].clamp(min=1e-4) ** 0.5 - want[:, first:].clamp(min=1e-4) ** 0.5
         bands = ((d ** 2 + 8 * d ** 4) * weight).sum() / weight.sum().clamp(min=1)
-        Y = X1 * (g @ self.front.spread.T)
-        if q is not None:
-            L, q = nets.VoiceNet.LOW, q.float()
-            fine = sum(torch.complex(q[:, i, 0], q[:, i, 1]) * X[:, CONTEXT - i: CONTEXT - i + FRAMES, :L] for i in range(nets.VoiceNet.ORDER))
-            al = alpha.float()
-            Y = torch.cat([al * fine + (1 - al) * Y[:, :, :L], Y[:, :, L:]], 2)
-        whole = spectral_loss(Y, S1, first, scene.scale)
+        y = self.chain.sound(self.chain.apply(X, g, q, self.before, delay, other, share.float()))[:, whole]
+        if known is not None:
+            y = unclipped(y, *known)
+        spectrum, clear, error = self.measure(y, s, scene.scale, scene.usual)
         # Presence: a voice in this frame.
-        there = (s.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
+        there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
-        r = ratio(Y, S1, first, scene.usual).mean()
-        total = 2.0 * bands + whole + 0.05 * seen + self.a.ratio * r
-        return (total, bands, whole, seen, 10 * r) if details else total
+        total = 0.6 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + 0.05 * seen
+        return (total, bands, spectrum, clear, seen, 10 * error) if details else total
 
     @torch.no_grad()
     def check(self):
         """Mean over the pieces of the validation scenes after the first one."""
-        out = torch.zeros(5, device=self.dev)
+        out = torch.zeros(6, device=self.dev)
         self.mean.eval()
         for s in self.valid:
             s.to(self.dev)
             s.at, s.state = 0, None
             for i in range(ROUNDS):
-                t = torch.stack(self.loss(self.mean, s, True))
+                t = torch.stack([v if torch.is_tensor(v) else torch.tensor(v, device=self.dev) for v in self.loss(self.mean, s, True)])
                 if i:
                     out += t / (len(self.valid) * (ROUNDS - 1))
             s.state = None
@@ -234,24 +225,48 @@ class Trainer:
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": self.opt.state_dict(), "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "config": self.net.config}, t)
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": self.opt.state_dict(), "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "history": self.history, "cool": self.cool, "config": self.net.config, "live": self.a.live}, t)
         t.replace(self.dir / name)
 
+    def end(self):
+        """Seconds at which this run is over."""
+        limit = self.a.minutes * 60
+        return limit if self.cool is None else min(limit, 1.5 * self.cool)
+
     def rate(self):
-        """Warm-up, then a cosine over the time budget (not over a number of steps: the clock decides)."""
-        x = min(1.0, self.spent / (self.a.minutes * 60))
-        # (validation is not training and does not count)
-        return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.03 + 0.97 * 0.5 * (1 + math.cos(math.pi * x)))
+        """Warm-up, full rate, and half a cosine once the network has learnt what it can at that rate."""
+        x = 0.0 if self.cool is None else min(1.0, (self.spent - self.cool) / max(1.0, self.end() - self.cool))
+        return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * x)))
+
+    def settle(self, value):
+        """Decides after a validation whether the rate is to fall from now on."""
+        self.history.append((self.spent, value))
+        if self.cool is not None:
+            return
+        late = self.spent >= self.a.minutes * 60 / 1.5
+        if self.spent > 20 * 60:
+            now = [v for t, v in self.history if t > 0.9 * self.spent]
+            then = [v for t, v in self.history if 0.65 * self.spent < t <= 0.75 * self.spent]
+            if now and then:
+                late = late or sum(now) / len(now) > 0.985 * sum(then) / len(then)
+        if late:
+            self.cool = self.spent
+            print(f"trained at full rate for {self.spent / 60:.0f} min; the rate falls until {self.end() / 60:.0f} min", flush=True)
 
     def run(self):
+        """True when the budget is spent, False when the run made room for the user."""
         a, name = self.a, self.dir.name
-        budget = min(self.a.minutes * 60, LIMIT - clock(name))
-        print(f"{nets.count(self.net) / 1e6:.2f} M parameters, {budget / 60:.1f} min for this run, {clock(name) / 60:.1f} used by the others", flush=True)
+        print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per frame, delay {self.delay}, at most {(a.minutes * 60 - self.spent) / 60:.1f} min", flush=True)
         log = open(self.dir / "log.txt", "a", encoding="utf-8")
-        shown, saved, tick = time.time(), time.time(), time.time()
-        total = torch.zeros((), device=self.dev)
-        count = 0
-        while self.spent < budget and self.step < a.steps:
+        tick, saved = time.time(), time.time()
+        start, first = self.spent, self.step
+        total, count = torch.zeros((), device=self.dev), 0
+        while self.spent < self.end() and self.step < a.steps:
+            if guard.stopped() or (a.yield_ and guard.touched()):
+                self.save()
+                clock(name, self.spent)
+                print(f"{time.strftime('%H:%M')} paused at step {self.step}, {self.spent / 60:.1f} min", flush=True)
+                return False
             for g in self.opt.param_groups:
                 g["lr"] = self.rate()
             l = self.loss(self.net, self.scene())
@@ -267,16 +282,15 @@ class Trainer:
             keep = min(0.998, (1 + self.step) / (20 + self.step))
             with torch.no_grad():
                 torch._foreach_lerp_(list(self.mean.parameters()), list(self.net.parameters()), 1 - keep)
-            if self.step % 40 == 0:
+            if self.step % 20 == 0:
+                total.item()  # waits for the card, so that the clock is right
+                self.spent += time.time() - tick
+                tick = time.time()
                 self.train_mix.renew()
-            if self.step % a.every == 0 or self.step == a.steps:
-                if self.dev.type == "cuda":
-                    torch.cuda.synchronize()
-                now = time.time()
-                self.spent += now - tick
-                clock(name, self.spent)
+            if self.step % a.every == 0 or self.step == a.steps or self.spent >= self.end():
                 v = self.check()
-                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} presence {v[3]:.3f} error {v[4]:.2f} dB) {(now - shown) / count * 1000:.0f} ms/step"
+                self.settle(v[0])
+                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB) {(self.spent - start) / max(1, self.step - first) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
                 if v[0] < self.best:
@@ -286,37 +300,40 @@ class Trainer:
                 print(line, flush=True)
                 log.write(line + "\n")
                 log.flush()
-                total.zero_()
-                count = 0
+                clock(name, self.spent)
+                total, count = torch.zeros((), device=self.dev), 0
                 if time.time() - saved > 120:
                     self.save()
                     saved = time.time()
-                shown = tick = time.time()
-                if (RUNS / "stop").exists():
-                    print("stopped by ML/runs/stop", flush=True)
-                    break
+                tick = time.time()  # validation is not training and does not count
         self.save()
+        clock(name, self.spent)
         print(f"finished: {self.step} steps, {self.spent / 60:.1f} min, best {self.best:.4f}", flush=True)
+        return True
 
 
-def main():
+def arguments():
     p = argparse.ArgumentParser()
-    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed"])
-    p.add_argument("--net", choices=["band", "voice"], default="voice")
+    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed", "clip"])
+    p.add_argument("--live", action="store_true")
+    p.add_argument("--width", type=int, default=64)
+    p.add_argument("--blocks", type=int, default=4)
+    p.add_argument("--across", type=int, default=32)
+    p.add_argument("--look", type=int, default=0)
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--steps", type=int, default=10 ** 9)
-    p.add_argument("--batch", type=int, default=8)
+    p.add_argument("--batch", type=int, default=16)
     p.add_argument("--init", default="")
-    p.add_argument("--lr", type=float, default=1.2e-3)
-    p.add_argument("--every", type=int, default=250)
-    p.add_argument("--groups", type=int, default=0)
-    p.add_argument("--layers", type=int, default=0)
+    p.add_argument("--lr", type=float, default=1.5e-3)
+    p.add_argument("--every", type=int, default=500)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--ratio", type=float, default=0.08, help="weight of the logarithmic error")
+    p.add_argument("--clear", type=float, default=0.25, help="weight of the loss of intelligibility")
     p.add_argument("--tag", default="")
     p.add_argument("--fresh", action="store_true")
-    Trainer(p.parse_args()).run()
+    p.add_argument("--yield", dest="yield_", type=int, default=0, help="1: make room when the computer is used")
+    return p
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(0 if Trainer(arguments().parse_args()).run() else guard.PAUSED)

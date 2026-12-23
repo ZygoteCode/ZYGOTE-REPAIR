@@ -11,6 +11,7 @@ namespace zygote::repair
 namespace
 {
     constexpr int kEnough = 8; // one long plateau, or two short ones at the same level
+    constexpr int kNeural = 4; // Param::ClipMethod
 }
 
 // ---- clipping level ---------------------------------------------------------------------------------------
@@ -275,6 +276,20 @@ void DeClip::prepare (double sampleRate, int)
     for (auto* v : { &firstRe, &firstIm, &secondRe, &secondIm })
         v->assign ((std::size_t) fusionSize / 2 + 1, 0.0f);
     disagreement.assign ((std::size_t) fusionSize / 2 + 2, 0.0f);
+
+    netSize = 1024; // as RepairEngine::layoutFor
+    while (netSize * 48000.0 < 1024.0 * fs * 0.75)
+        netSize *= 2;
+    netHop = netSize / 4;
+    netFft.prepare (netSize);
+    netWindow.resize ((std::size_t) netSize);
+    netTime.assign ((std::size_t) netSize, 0.0f);
+    for (int i = 0; i < netSize; ++i)
+        netWindow[(std::size_t) i] = (float) std::sqrt (0.5 - 0.5 * std::cos (kTwoPi * i / netSize));
+    for (auto* group : { &rebuiltRe, &rebuiltIm, &cameRe, &cameIm })
+        for (auto& v : *group)
+            v.assign ((std::size_t) netSize / 2 + 1, 0.0f);
+    stage.prepare (netSize / 2 + 1, true);
     reset();
 }
 
@@ -299,12 +314,13 @@ void DeClip::reset() noexcept
     }
     curve = {};
     clock = lineSize; // times are positive
-    fill = frameFill = fusionFill = unjudged = grow = 0;
+    fill = frameFill = fusionFill = netFill = unjudged = grow = 0;
+    stage.reset();
     activity = overshoot = 0.0;
     event = {};
 }
 
-int DeClip::configure (const ParamSet& p, Quality, int) noexcept
+int DeClip::configure (const ParamSet& p, Quality q, int) noexcept
 {
     const double rate = std::max (1.0, fs / 48000.0);
     rounded = p.choice (Param::ClipShape) == 1;
@@ -315,6 +331,8 @@ int DeClip::configure (const ParamSet& p, Quality, int) noexcept
         return 0;
     }
     method = p.choice (Param::ClipMethod);
+    if (method == kNeural && (! hasNetwork (q) || ! networksKnow (p)))
+        method = 1;
     const int length = p.choice (Param::ClipLookahead);
     if (method == 0)
     {
@@ -327,8 +345,19 @@ int DeClip::configure (const ParamSet& p, Quality, int) noexcept
         reach = (int) std::lround (((method == 3 ? 256 : 128) << length) * rate);
         hop = (int) std::lround ((length == 0 ? 64 : 128) * (method == 3 ? 2 : 1) * rate);
     }
-    latency = reach + hop;
-    if (method >= 2)
+    latency = solved = reach + hop;
+    if (method == kNeural)
+    {
+        SpectralLayout l;
+        l.sampleRate = fs;
+        l.size = l.latency = netSize;
+        l.hop = netHop;
+        l.bins = netSize / 2 + 1;
+        l.wanted = q;
+        stage.configure (l);
+        latency += netSize + stage.lag() * netHop;
+    }
+    else if (method >= 2)
     {
         plan = length;
         const int size = fft[(std::size_t) plan].size() / 2;
@@ -661,6 +690,44 @@ void DeClip::fuse (Channel& c, std::int64_t end) noexcept
         c.fused[(std::size_t) ((start + i) % lineSize)] += 0.5f * wTime[(std::size_t) i] * fusionWindow[(std::size_t) i];
 }
 
+/** Neural. The segment that ends at `end` as the autoregressive solution left it and as it came; the answer belongs to a segment
+    some steps before it and is added up there. The network works on every channel for itself: each was clipped for itself. */
+void DeClip::refine (int channels, std::int64_t end, const ModuleContext& context) noexcept
+{
+    const std::int64_t start = end - netSize;
+    SpectralFrame frame;
+    NeuralStage::Second came;
+    ModuleContext apart = context;
+    apart.linked = false;
+    frame.context = &apart;
+    frame.channels = channels;
+    for (int c = 0; c < channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        const float* out = at (channel[i].out, start);
+        const float* in = at (channel[i].in, start);
+        for (int k = 0; k < netSize; ++k)
+            netTime[(std::size_t) k] = out[k] * netWindow[(std::size_t) k];
+        netFft.forward (netTime.data(), rebuiltRe[i].data(), rebuiltIm[i].data());
+        for (int k = 0; k < netSize; ++k)
+            netTime[(std::size_t) k] = in[k] * netWindow[(std::size_t) k];
+        netFft.forward (netTime.data(), cameRe[i].data(), cameIm[i].data());
+        frame.re[i] = rebuiltRe[i].data();
+        frame.im[i] = rebuiltIm[i].data();
+        came.re[i] = cameRe[i].data();
+        came.im[i] = cameIm[i].data();
+    }
+    stage.process (frame, 0.0f, &came);
+    const std::int64_t to = start - (std::int64_t) stage.lag() * netHop;
+    for (int c = 0; c < channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        netFft.inverse (frame.re[i], frame.im[i], netTime.data());
+        for (int k = 0; k < netSize; ++k)
+            channel[i].fused[(std::size_t) ((to + k) % lineSize)] += 0.5f * netTime[(std::size_t) k] * netWindow[(std::size_t) k];
+    }
+}
+
 // ---- rounded peaks ----------------------------------------------------------------------------------------
 
 void DeClip::Curve::push (float v) noexcept
@@ -822,7 +889,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     int done = 0;
     while (done < n)
     {
-        const int m = std::min ({ n - done, hop - fill, method >= 2 ? frameHop - frameFill : hop, fusionHop - fusionFill });
+        const int m = std::min ({ n - done, hop - fill, method == 2 || method == 3 ? frameHop - frameFill : hop, fusionHop - fusionFill, netHop - netFill });
         for (int c = 0; c < channels; ++c)
         {
             auto& ch = channel[(std::size_t) c];
@@ -876,7 +943,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                 }
             }
         }
-        if (method >= 2)
+        if (method == 2 || method == 3)
         {
             // The iterations of a frame are spread over the following hop.
             frameFill += m;
@@ -893,6 +960,13 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                 }
             }
             frameFill = frameFill == frameHop ? 0 : frameFill;
+        }
+        netFill += m;
+        if (netFill == netHop)
+        {
+            netFill = 0;
+            if (method == kNeural)
+                refine (channels, clock - solved, context);
         }
         fusionFill += m;
         if (fusionFill == fusionHop)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -67,6 +68,88 @@ def sound(path):
     if len(x) < FS or r < 1e-4:
         return None
     return np.clip(x * (0.05 / r) * 32768, -32767, 32767).astype(np.int16)
+
+
+FFMPEG = r"C:\Program Files\FFMPEG\bin\ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+
+
+def decoded(path):
+    r = subprocess.run([FFMPEG, "-v", "quiet", "-i", str(path), "-ac", "1", "-ar", str(FS), "-f", "f32le", "-"], capture_output=True, creationflags=0x08000000 if sys.platform == "win32" else 0)
+    return np.frombuffer(r.stdout, np.float32)
+
+
+def quality(x):
+    """(range of the level in dB, highest frequency in Hz, decay after words in dB per second)."""
+    n = len(x) // 960
+    e = 10 * np.log10(np.mean(x[: n * 960].reshape(n, 960) ** 2, 1) + 1e-14)
+    loud = np.percentile(e, 90)
+    P = (np.abs(np.fft.rfft(x[: len(x) // 4096 * 4096].reshape(-1, 4096) * np.hanning(4096))) ** 2).mean(0)
+    edge = np.flatnonzero(10 * np.log10(P / P.max() + 1e-20) > -75)[-1] * FS / 4096
+    i = np.arange(3, n - 6)
+    i = i[(e[i] > loud - 12) & (e[i + 1] < e[i] - 3) & (e[i + 5] < loud - 25)]
+    return loud - np.percentile(e, 5), edge, float(np.median(e[i] - e[i + 4]) / 0.08) if len(i) > 5 else 0.0
+
+
+def book(path):
+    """A piece of a read book: only recordings with a quiet background. Pauses longer than 1.2 s are shortened."""
+    x = decoded(path)
+    if len(x) < 40 * FS:
+        return None
+    x = x[FS // 2: -FS // 2]  # the cut ends of the file
+    span, edge, decay = quality(x)
+    if span < 44 or edge < 9000:
+        return None
+    n = len(x) // 480
+    e = np.sqrt(np.mean(x[: n * 480].reshape(n, 480) ** 2, 1))
+    loud = np.sqrt(np.mean(e[e > np.percentile(e, 60)] ** 2))
+    quiet = e < loud * 0.02
+    run = np.zeros(n, int)
+    for k in range(1, n):
+        run[k] = run[k - 1] + 1 if quiet[k] else 0
+    keep = np.repeat(run < 120, 480)
+    y = np.clip(x[: n * 480][keep] * (0.05 / loud) * 32768, -32767, 32767).astype(np.int16)
+    return y, dict(range=round(float(span), 1), edge=round(float(edge)), decay=round(decay))
+
+
+def clip(path):
+    """A clip of a noise, an instrument or a sound of a speaker: silence at the ends cut, repeated edges faded, RMS of the loud half."""
+    try:
+        x = read(path)
+    except Exception:
+        return None
+    if len(x) < FS // 2 or not np.isfinite(x).all():
+        return None
+    e = envelope(x)
+    if e.max() < 1e-9:
+        return None
+    on = np.flatnonzero(e > e.max() * 1e-5)
+    x = x[on[0]: on[-1] + 1]
+    if len(x) < FS // 2:
+        return None
+    f = min(480, len(x) // 8)
+    ramp = np.arange(f) / f
+    x = x.copy()
+    x[:f] *= ramp
+    x[-f:] *= ramp[::-1]
+    e = envelope(x)
+    return np.clip(x * (0.05 / np.sqrt(np.mean(np.sort(e)[len(e) // 2:]))) * 32768, -32767, 32767).astype(np.int16)
+
+
+def more_pools():
+    """The collections of release 0.2. A twentieth of the readers and clips is kept for validation, another for the final figures."""
+    part = lambda n: {3: "valid", 7: "final"}.get(share(n, 20), "train")
+    books = sorted((DATA / "librivox").glob("*/*.mp3"))
+    clips = {k: v for k, v in json.loads((DATA / "fsd50k_cc0" / "clips.json").read_text()).items()} if (DATA / "fsd50k_cc0" / "clips.json").exists() else {}
+    crowd = {"Crowd", "Chatter", "Applause", "Cheering"}
+    file = lambda k: DATA / "fsd50k_cc0" / clips[k]["kind"] / f"{k}.flac"
+    for split in ("train", "valid", "final"):
+        yield f"books.{split}", book, [p for p in books if part(p.stem.split("_")[0]) == split], "LibriVox (public domain)"
+        mine = [k for k in sorted(clips) if part(k) == split and file(k).exists()]
+        source = "FSD50K, clips under CC0 1.0"
+        yield f"events.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and not crowd & set(clips[k]["labels"])], source
+        yield f"crowds.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and crowd & set(clips[k]["labels"])], source
+        yield f"speakers.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "speaker"], source
+        yield f"music.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "instrument"], source
 
 
 def held_out(path):
@@ -131,21 +214,26 @@ def main():
         breaths()
         if only == ["breaths"]:
             return
-    with ProcessPoolExecutor(5) as ex:
-        for name, convert, files, source in pools():
-            if only and name not in only:
+    with ProcessPoolExecutor(3) as ex:
+        for name, convert, files, source in (*pools(), *more_pools()):
+            if only and name not in only and name.split(".")[0] not in only:
                 continue
-            parts = [a for a in ex.map(convert, files, chunksize=16) if a is not None]
+            found = [(p, a) for p, a in zip(files, ex.map(convert, files, chunksize=4)) if a is not None]
+            notes = [dict(a[1], file=p.name) for p, a in found if isinstance(a, tuple)]
+            parts = [a[0] if isinstance(a, tuple) else a for _, a in found]
+            if not parts:
+                print(f"{name}: nothing", flush=True)
+                continue
             starts = np.cumsum([0] + [len(a) for a in parts])
             x = np.lib.format.open_memmap(CACHE / f"{name}.npy", "w+", np.int16, (int(starts[-1]),))
             for a, s in zip(parts, starts):
                 x[s: s + len(a)] = a
             x.flush()
-            (CACHE / f"{name}.json").write_text(json.dumps({"source": source, "files": len(parts), "hours": starts[-1] / FS / 3600, "starts": starts.tolist()}))
+            (CACHE / f"{name}.json").write_text(json.dumps({"source": source, "files": len(parts), "hours": starts[-1] / FS / 3600, "starts": starts.tolist(), **({"notes": notes} if notes else {})}))
             print(f"{name}: {len(parts)} files, {starts[-1] / FS / 3600:.2f} h, {source}", flush=True)
     if only:
         return
-    r = responses()
+    r = responses()  # of release 0.1; rooms.py writes those of 0.2
     np.save(CACHE / "rooms.train.npy", r[: int(len(r) * 0.92)])
     np.save(CACHE / "rooms.valid.npy", r[int(len(r) * 0.92):])
     print(f"rooms: {len(r)}", flush=True)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DSP/Neural/Grid.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -46,16 +48,18 @@ struct Convolution
 
 /** Weights and structure of one trained network, read once and shared by all instances (never changed afterwards).
 
-    File format: "ZRN1", length of the description, description (JSON: task, architecture, parameters, data and their
+    File format of the kinds Band and Voice: "ZRN1", length of the description, description (JSON: task, architecture, parameters, data and their
     licences, training, version), then the weights in the order of the architecture (matrices: a 32-bit scale for every row, then
     one byte per weight; everything else as 16-bit floats), then a check: input
-    frames with the outputs the training environment computed for them, and an FNV-1a hash of everything before it. */
+    frames with the outputs the training environment computed for them, and an FNV-1a hash of everything before it. The kind Grid
+    ("ZRN2") carries tables that say which inputs every part hears, and all its weights as 16-bit floats. */
 struct NetworkModel
 {
     enum class Kind
     {
-        Band, // 40 band gains and a presence value
-        Voice // band gains, then a complex filter over five frames for the bins below 6 kHz
+        Band,  // 40 band gains and a presence value
+        Voice, // band gains, then a complex filter over five frames for the bins below 6 kHz
+        Grid   // the same outputs from a network with shared weights (Grid.h)
     };
 
     /** Returns null and a reason when the data is damaged, unknown, or its own check fails. Not for the audio thread. */
@@ -71,7 +75,23 @@ struct NetworkModel
     Convolution c1, c2, c3, expand, last;
     Dense low, narrow, coefficients, alpha;
     std::vector<Gru> fine;
+    GridModel grid;
+    bool live = false; // trained for the frames of the Live quality, where its filter can be used as well
 
+    /** Frames between the newest one and the one the answer belongs to. The older kinds answer for either of two. */
+    [[nodiscard]] int delay (bool inLive) const noexcept { return kind == Kind::Grid ? grid.delay() : (inLive ? 0 : kAhead); }
+    /** Coefficients of the filter per bin, and the frames between the newest one and the first it takes. */
+    [[nodiscard]] int taps() const noexcept { return kind == Kind::Grid ? grid.order : (kind == Kind::Voice ? kOrder : 0); }
+    [[nodiscard]] int firstTap() const noexcept { return kind == Kind::Grid ? (grid.delay() > grid.order / 2 ? grid.delay() - grid.order / 2 : 0) : 0; }
+    /** It takes from a second version of the recording as well; the last coefficients of the filter are for that. */
+    [[nodiscard]] bool hasAid() const noexcept { return kind == Kind::Grid && grid.aid > 0; }
+    /** Channels of the lowest bins at the input: real, imaginary, level, and those of further signals. */
+    [[nodiscard]] int lowChannels() const noexcept { return kind == Kind::Grid ? grid.channels : (kind == Kind::Voice ? 2 : 0); }
+
+    /** The quality it was made for: 0 Live, 1 Balanced, 2 Studio. */
+    [[nodiscard]] int quality() const noexcept { return live ? 0 : (kind == Kind::Grid && grid.delay() > kAhead ? 2 : 1); }
+
+    static constexpr int kMaxDelay = 16, kMaxTaps = GridModel::kMaxOrder, kMaxLowChannels = 7;
     static constexpr int kFeatures = 121, kBands = 40, kUnits = 128, kLow = 128, kOrder = 5;
     static constexpr int kAhead = 2; // frames by which the output may lie behind the newest frame
     [[nodiscard]] int width() const noexcept { return groups * kUnits; }
@@ -87,7 +107,7 @@ public:
     [[nodiscard]] const NetworkModel* get() const noexcept { return model.get(); }
 
     /** One frame. features: 121 values, the last one 0 or 1: the output belongs to this frame, or to the one kAhead frames
-        before it; low: 2 x 128 values (real, imaginary) for the Voice kind. */
+        before it (Voice); low: 128 values for each of model->lowChannels(). */
     void run (const float* features, const float* low) noexcept;
 
     /** Results of the last frame. */
@@ -96,12 +116,15 @@ public:
     /** Voice: filter coefficients [frame][re, im][bin], frame 0 = newest, and how much of the filter to use. */
     [[nodiscard]] const float* filter() const noexcept { return outFilter.data(); }
     [[nodiscard]] float amount() const noexcept { return outAmount; }
+    /** With an aid: share of the first version of the recording in each of 40 bands. */
+    [[nodiscard]] const float* shares() const noexcept { return outShares.data(); }
 
 private:
     void runGroups (const std::vector<Gru>& cells, int groups, std::vector<float>& state, float* x) noexcept;
     std::shared_ptr<const NetworkModel> model;
     std::vector<float> h, coreState, fineState, scratch, shuffled, previousLow, e1, e2, e3, narrow, q0, q1, q2, outFilter;
-    std::vector<float> outGains;
+    std::vector<float> outGains, outShares;
+    GridState grid;
     float outPresence = 0.0f, outAmount = 0.0f;
 };
 } // namespace zygote::repair

@@ -49,6 +49,7 @@ public:
         std::fill (values.begin(), values.end() - 1, 0.0f);
         lowest.fill (0.0f);
         lowPower.fill (0.0f);
+        root.fill (0.0f);
         steps = phase = at = kept = gone = 0;
         since = kEdge;
         loudness = average = 0.0f;
@@ -127,9 +128,10 @@ public:
         {
             const auto i = (std::size_t) k;
             lowPower[i] = a * lowPower[i] + b * (re[k] * re[k] + im[k] * im[k]);
-            const float g = 1.0f / std::sqrt (lowPower[i] + 1.0e-6f);
+            const float g = root[i] = 1.0f / std::sqrt (lowPower[i] + 1.0e-6f);
             lowest[i] = re[k] * g;
             lowest[i + kLow] = im[k] * g;
+            lowest[i + 2 * kLow] = (std::log10 (power[i] * reference + 1.0e-12f) - loudness) / 1.5f;
         }
         snapshots[(std::size_t) (kept % (kEdge + 1))] = floor;
         kept = kept < 1 << 20 ? kept + 1 : kEdge + 1 + (kept + 1) % (kEdge + 1);
@@ -140,7 +142,18 @@ public:
     /** The last value tells the network whether its output belongs to the newest frame (0) or to the one two steps before (1). */
     void setAhead (bool yes) noexcept { values[(std::size_t) kCount - 1] = yes ? 1.0f : 0.0f; }
     [[nodiscard]] const float* get() const noexcept { return values.data(); }
+    /** 128 values each: real part, imaginary part, level, and the two parts of every further signal. */
     [[nodiscard]] const float* low() const noexcept { return lowest.data(); }
+    /** The same frame of another signal that belongs to the recording, against the levels of the recording. After push(). */
+    void addFurther (int index, const float* re, const float* im) noexcept
+    {
+        float* o = lowest.data() + (3 + 2 * index) * kLow;
+        for (int k = 0; k < kLow; ++k)
+        {
+            o[k] = std::clamp (re[k] * root[(std::size_t) k], -8.0f, 8.0f);
+            o[k + kLow] = std::clamp (im[k] * root[(std::size_t) k], -8.0f, 8.0f);
+        }
+    }
     [[nodiscard]] const BandMap& bands() const noexcept { return map; }
 
 private:
@@ -170,7 +183,7 @@ private:
     std::array<float, (std::size_t) kBands> floor {};
     std::array<std::array<float, (std::size_t) kBands>, (std::size_t) (kEdge + 1)> snapshots {};
     std::array<float, (std::size_t) kCount> values {};
-    std::array<float, (std::size_t) (2 * kLow)> lowest {};
-    std::array<float, (std::size_t) kLow> lowPower {};
+    std::array<float, (std::size_t) (7 * kLow)> lowest {};
+    std::array<float, (std::size_t) kLow> lowPower {}, root {};
 };
 } // namespace zygote::repair

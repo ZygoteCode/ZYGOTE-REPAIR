@@ -126,6 +126,7 @@ public:
     /** Gives a module the weights of its network (null: none). Allocates and starts the plan again: only while process()
         cannot run. */
     void setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights);
+    /** In the quality that is set now. */
     [[nodiscard]] bool hasNetwork (ModuleId m) const noexcept;
     /** Probability that a voice sounds, as the network of a running module hears it; below zero without one. For the thread that
         calls process(). */

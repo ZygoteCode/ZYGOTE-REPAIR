@@ -131,6 +131,64 @@ void sigmoidPlain (float* x, int n)
         x[i] = 1.0f / (1.0f + exponential (-x[i]));
 }
 
+void spread (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y)
+{
+    for (int r = 0; r < rows; ++r)
+        for (int p = 0; p < parts; p += 8)
+        {
+            __m128 s0 = _mm_set1_ps (b[r]), s1 = s0;
+            const float* v = x + p;
+            const float* a = w + (std::ptrdiff_t) r * cols;
+            for (int c = 0; c < cols; ++c, v += parts)
+            {
+                const __m128 g = _mm_set1_ps (a[c]);
+                s0 = _mm_add_ps (s0, _mm_mul_ps (g, _mm_loadu_ps (v)));
+                s1 = _mm_add_ps (s1, _mm_mul_ps (g, _mm_loadu_ps (v + 4)));
+            }
+            _mm_storeu_ps (y + (std::ptrdiff_t) r * parts + p, s0);
+            _mm_storeu_ps (y + (std::ptrdiff_t) r * parts + p + 4, s1);
+        }
+}
+
+void columns (const float* w, int rows, int cols, const float* x, float* y)
+{
+    for (int r = 0; r < rows; r += 8)
+    {
+        __m128 s0 = _mm_loadu_ps (y + r), s1 = _mm_loadu_ps (y + r + 4);
+        const float* a = w + r;
+        for (int c = 0; c < cols; ++c, a += rows)
+        {
+            const __m128 g = _mm_set1_ps (x[c]);
+            s0 = _mm_add_ps (s0, _mm_mul_ps (g, _mm_loadu_ps (a)));
+            s1 = _mm_add_ps (s1, _mm_mul_ps (g, _mm_loadu_ps (a + 4)));
+        }
+        _mm_storeu_ps (y + r, s0);
+        _mm_storeu_ps (y + r + 4, s1);
+    }
+}
+
+void blend (const float* z, const float* n, float* h, int count)
+{
+    for (int i = 0; i < count; ++i)
+        h[i] = n[i] + z[i] * (h[i] - n[i]);
+}
+
+void transpose (const float* in, int rows, int cols, float* out)
+{
+    for (int r = 0; r < rows; r += 4)
+        for (int c = 0; c < cols; c += 4)
+        {
+            const float* a = in + (std::ptrdiff_t) r * cols + c;
+            __m128 v0 = _mm_loadu_ps (a), v1 = _mm_loadu_ps (a + cols), v2 = _mm_loadu_ps (a + 2 * (std::ptrdiff_t) cols), v3 = _mm_loadu_ps (a + 3 * (std::ptrdiff_t) cols);
+            _MM_TRANSPOSE4_PS (v0, v1, v2, v3);
+            float* o = out + (std::ptrdiff_t) c * rows + r;
+            _mm_storeu_ps (o, v0);
+            _mm_storeu_ps (o + rows, v1);
+            _mm_storeu_ps (o + 2 * (std::ptrdiff_t) rows, v2);
+            _mm_storeu_ps (o + 3 * (std::ptrdiff_t) rows, v3);
+        }
+}
+
 [[nodiscard]] bool hasAvx2() noexcept
 {
 #if defined(ZYGOTE_HAS_AVX2) && defined(_MSC_VER)
@@ -154,7 +212,7 @@ void sigmoidPlain (float* x, int n)
 
 const Kernels& plainKernels() noexcept
 {
-    static const Kernels k { "SSE2", multiply, multiplyBytes, dotPlain, accumulate, tanhPlain, sigmoidPlain };
+    static const Kernels k { "SSE2", multiply, multiplyBytes, dotPlain, accumulate, tanhPlain, sigmoidPlain, spread, columns, blend, transpose };
     return k;
 }
 

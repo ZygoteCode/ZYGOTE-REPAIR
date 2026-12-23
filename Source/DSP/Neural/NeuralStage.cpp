@@ -7,9 +7,14 @@
 
 namespace zygote::repair
 {
-void NeuralStage::prepare (int maxBinsIn)
+void NeuralStage::prepare (int maxBinsIn, bool second)
 {
     maxBins = maxBinsIn;
+    for (auto* group : { &secondRe, &secondIm })
+        for (auto& v : *group)
+            v.assign (second ? (std::size_t) maxBins * kHistory : 0, 0.0f);
+    for (auto& v : share)
+        v.assign (second ? (std::size_t) maxBins : 0, 1.0f);
     for (auto& f : features)
         f.prepare (maxBins);
     for (auto* group : { &pastRe, &pastIm })
@@ -22,25 +27,32 @@ void NeuralStage::prepare (int maxBinsIn)
 
 void NeuralStage::setModel (std::shared_ptr<const NetworkModel> m)
 {
-    for (auto& n : net)
-        n.prepare (m);
+    for (std::size_t q = 0; q < nets.size(); ++q)
+        if (m == nullptr || (int) q == m->quality())
+            for (auto& n : nets[q])
+                n.prepare (m);
+    used = nullptr; // until configure()
 }
 
 void NeuralStage::configure (const SpectralLayout& l) noexcept
 {
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.quality != layout.quality;
     layout = l;
-    // In Live the network gets frames of its own, one per step (SpectralFrame::listenRe).
+    const int p = place (l.wanted);
+    auto* const before = used;
+    used = p < 0 ? nullptr : &nets[(std::size_t) p];
+    listening = listens (l.wanted);
+    // In Live such a network gets frames of its own, one per step (SpectralFrame::listenRe).
     auto heard = l;
-    if (l.quality == Quality::Live)
+    if (listening)
         heard.hop *= 4;
     for (auto& f : features)
         f.configure (heard);
     spacing = std::clamp ((int) std::lround (0.0053333 / l.hopSeconds()), 1, (kHistory - 1) / (NetworkModel::kOrder - 1));
-    delay = delayFrames (l.quality);
+    delay = delayFrames (l.wanted);
     for (auto& f : features)
         f.setAhead (delay > 0);
-    if (changed)
+    if (changed || before != used)
         reset();
 }
 
@@ -48,30 +60,41 @@ void NeuralStage::reset() noexcept
 {
     for (auto& f : features)
         f.reset();
-    for (auto& n : net)
-        n.reset();
-    for (auto* group : { &pastRe, &pastIm })
+    for (auto& pair : nets)
+        for (auto& n : pair)
+            n.reset();
+    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);
-    for (auto& g : gain)
-        std::fill (g.begin(), g.end(), 1.0f);
+    for (auto* group : { &gain, &share })
+        for (auto& g : *group)
+            std::fill (g.begin(), g.end(), 1.0f);
     at = 0;
     answered = { false, false };
     apart = false;
 }
 
-void NeuralStage::process (SpectralFrame& frame, float limit) noexcept
+void NeuralStage::process (SpectralFrame& frame, float limit, const Second* second) noexcept
 {
+    if (used == nullptr)
+        return;
+    auto& net = *used;
+    const bool two = hasAid() && second != nullptr && ! secondRe[0].empty();
     const int bins = layout.bins;
     at = (at + 1) % kHistory;
     for (int c = 0; c < frame.channels; ++c)
     {
         std::copy (frame.re[(std::size_t) c], frame.re[(std::size_t) c] + bins, pastRe[(std::size_t) c].begin() + (std::ptrdiff_t) at * maxBins);
         std::copy (frame.im[(std::size_t) c], frame.im[(std::size_t) c] + bins, pastIm[(std::size_t) c].begin() + (std::ptrdiff_t) at * maxBins);
+        if (two)
+        {
+            std::copy (second->re[(std::size_t) c], second->re[(std::size_t) c] + bins, secondRe[(std::size_t) c].begin() + (std::ptrdiff_t) at * maxBins);
+            std::copy (second->im[(std::size_t) c], second->im[(std::size_t) c] + bins, secondIm[(std::size_t) c].begin() + (std::ptrdiff_t) at * maxBins);
+        }
     }
-    // In Live there is something to hear in every fourth frame only.
-    const auto& hearRe = delay == 0 ? frame.listenRe : std::array<const float*, kMaxChannels> { frame.re[0], frame.re[1] };
-    const auto& hearIm = delay == 0 ? frame.listenIm : std::array<const float*, kMaxChannels> { frame.im[0], frame.im[1] };
+    // Through the window of Balanced there is something to hear in every fourth frame of Live only.
+    const auto& hearRe = listening ? frame.listenRe : std::array<const float*, kMaxChannels> { frame.re[0], frame.re[1] };
+    const auto& hearIm = listening ? frame.listenIm : std::array<const float*, kMaxChannels> { frame.im[0], frame.im[1] };
     apart = frame.channels == 2 && frame.context != nullptr && ! frame.context->linked;
     if (hearRe[0] != nullptr)
         for (std::size_t d = 0; d < (apart ? 2u : 1u); ++d)
@@ -90,48 +113,80 @@ void NeuralStage::process (SpectralFrame& frame, float limit) noexcept
             }
             if (features[d].push (re, im))
             {
+                if (two)
+                {
+                    const float* a = second->re[d];
+                    const float* b = second->im[d];
+                    if (frame.channels == 2 && ! apart)
+                    {
+                        for (int k = 0; k < NetworkModel::kLow; ++k)
+                        {
+                            midRe[(std::size_t) k] = 0.5f * (second->re[0][k] + second->re[1][k]);
+                            midIm[(std::size_t) k] = 0.5f * (second->im[0][k] + second->im[1][k]);
+                        }
+                        a = midRe.data();
+                        b = midIm.data();
+                    }
+                    features[d].addFurther (0, a, b);
+                }
                 net[d].run (features[d].get(), features[d].low());
                 features[d].bands().spread (net[d].bandGains(), gain[d].data());
+                if (two)
+                    features[d].bands().spread (net[d].shares(), share[d].data());
                 answered[d] = true;
             }
         }
 
     const float wet = 1.0f - limit;
-    constexpr int kLow = NetworkModel::kLow, kOrder = NetworkModel::kOrder;
+    constexpr int kLow = NetworkModel::kLow;
     for (int c = 0; c < frame.channels; ++c)
     {
         const auto d = (std::size_t) (apart ? c : 0);
         const auto& answer = net[d];
         const float* g40 = gain[d].data();
-        // The filter over five frames fits the window it was trained with: gains alone in Live.
-        const bool filtered = delay > 0 && answered[d] && answer.get() != nullptr && answer.get()->kind == NetworkModel::Kind::Voice;
+        // The filter over some frames fits only the window it was trained with.
+        const int taps = answer.get()->taps(), tap = answer.get()->firstTap();
+        const bool filtered = ! listening && answered[d] && taps > 0;
         const float a = filtered ? answer.amount() : 0.0f, b = 1.0f - a;
         const int low = filtered ? std::min (kLow, bins) : 0;
         const float* xr = frameRe (c, delay);
         const float* xi = frameIm (c, delay);
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
-        for (int k = low; k < bins; ++k)
+        const float* const sr = two ? secondRe[(std::size_t) c].data() + (std::ptrdiff_t) ((at + kHistory - delay) % kHistory) * maxBins : nullptr;
+        const float* const si = two ? secondIm[(std::size_t) c].data() + (std::ptrdiff_t) ((at + kHistory - delay) % kHistory) * maxBins : nullptr;
+        if (two)
         {
-            const float g = limit + wet * g40[k];
-            yr[k] = g * xr[k];
-            yi[k] = g * xi[k];
+            const float* w = share[d].data();
+            for (int k = low; k < bins; ++k)
+            {
+                const float g = wet * g40[k], u = w[k], v = 1.0f - u;
+                yr[k] = limit * xr[k] + g * (u * xr[k] + v * sr[k]);
+                yi[k] = limit * xi[k] + g * (u * xi[k] + v * si[k]);
+            }
         }
+        else
+            for (int k = low; k < bins; ++k)
+            {
+                const float g = limit + wet * g40[k];
+                yr[k] = g * xr[k];
+                yi[k] = g * xi[k];
+            }
         if (low == 0)
             continue;
-        // Bins below 6 kHz: the filter over five frames, mixed with the band gain.
+        // Bins below 6 kHz: the filter, mixed with the band gain.
         for (int k = 0; k < low; ++k)
         {
             const float g = limit + wet * b * g40[k];
             yr[k] = g * xr[k];
             yi[k] = g * xi[k];
         }
-        for (int i = 0; i < kOrder; ++i)
+        for (int i = 0; i < taps + (two ? 1 : 0); ++i)
         {
             const float* qr = answer.filter() + (std::ptrdiff_t) (2 * i) * kLow;
             const float* qi = qr + kLow;
-            const float* pr = frameRe (c, i * spacing);
-            const float* pi = frameIm (c, i * spacing);
+            const float* pr = i < taps ? frameRe (c, (tap + i) * spacing) : sr;
+            const float* pi = i < taps ? frameIm (c, (tap + i) * spacing) : si;
             const float s = wet * a;
             for (int k = 0; k < low; ++k)
             {
@@ -142,9 +197,9 @@ void NeuralStage::process (SpectralFrame& frame, float limit) noexcept
     }
 }
 
-void NetworkModule::prepareNetwork (int maxBinsIn)
+void NetworkModule::prepareNetwork (int maxBinsIn, bool second)
 {
-    stage.prepare (maxBinsIn);
+    stage.prepare (maxBinsIn, second);
     for (auto* group : { &netRe, &netIm })
         for (auto& v : *group)
             v.assign ((std::size_t) maxBinsIn, 0.0f);
@@ -232,13 +287,13 @@ void NetworkModule::multiply (SpectralFrame& frame, int bins, float share) noexc
 }
 
 /** Meters, and the difference to the original when that is wanted. */
-void NetworkModule::finish (SpectralFrame& frame, int bins) noexcept
+void NetworkModule::finish (SpectralFrame& frame, int bins, const std::array<const float*, kMaxChannels>& originalRe, const std::array<const float*, kMaxChannels>& originalIm) noexcept
 {
     double before = 1.0e-20, after = 1.0e-20;
     for (int c = 0; c < frame.channels; ++c)
     {
-        const float* xr = stage.originalRe (c);
-        const float* xi = stage.originalIm (c);
+        const float* xr = originalRe[(std::size_t) c];
+        const float* xi = originalIm[(std::size_t) c];
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
         for (int k = 0; k < bins; ++k)

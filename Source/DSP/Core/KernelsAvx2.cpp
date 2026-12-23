@@ -216,11 +216,128 @@ void sigmoidWide (float* x, int n)
     const __m256 one = _mm256_set1_ps (1.0f);
     each (x, n, [one] (__m256 v) { return _mm256_div_ps (one, _mm256_add_ps (one, exponential (_mm256_sub_ps (_mm256_setzero_ps(), v)))); });
 }
+/** Two rows at a time over up to 32 parts: eight sums, four inputs and two weights in registers. */
+template <int Vectors>
+inline void spreadBlock (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y) noexcept
+{
+    int r = 0;
+    for (; r + 2 <= rows; r += 2)
+    {
+        const float *a0 = w + (std::ptrdiff_t) r * cols, *a1 = a0 + cols, *v = x;
+        __m256 s[2][Vectors];
+        for (int i = 0; i < Vectors; ++i)
+        {
+            s[0][i] = _mm256_set1_ps (b[r]);
+            s[1][i] = _mm256_set1_ps (b[r + 1]);
+        }
+        for (int c = 0; c < cols; ++c, v += parts)
+        {
+            const __m256 g0 = _mm256_broadcast_ss (a0 + c), g1 = _mm256_broadcast_ss (a1 + c);
+            for (int i = 0; i < Vectors; ++i)
+            {
+                const __m256 u = _mm256_loadu_ps (v + 8 * i);
+                s[0][i] = _mm256_fmadd_ps (g0, u, s[0][i]);
+                s[1][i] = _mm256_fmadd_ps (g1, u, s[1][i]);
+            }
+        }
+        for (int i = 0; i < Vectors; ++i)
+        {
+            _mm256_storeu_ps (y + (std::ptrdiff_t) r * parts + 8 * i, s[0][i]);
+            _mm256_storeu_ps (y + (std::ptrdiff_t) (r + 1) * parts + 8 * i, s[1][i]);
+        }
+    }
+    for (; r < rows; ++r)
+    {
+        const float *a = w + (std::ptrdiff_t) r * cols, *v = x;
+        __m256 s[Vectors];
+        for (int i = 0; i < Vectors; ++i)
+            s[i] = _mm256_set1_ps (b[r]);
+        for (int c = 0; c < cols; ++c, v += parts)
+            for (int i = 0; i < Vectors; ++i)
+                s[i] = _mm256_fmadd_ps (_mm256_broadcast_ss (a + c), _mm256_loadu_ps (v + 8 * i), s[i]);
+        for (int i = 0; i < Vectors; ++i)
+            _mm256_storeu_ps (y + (std::ptrdiff_t) r * parts + 8 * i, s[i]);
+    }
+}
+
+void spreadWide (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y)
+{
+    int p = 0;
+    for (; p + 32 <= parts; p += 32)
+        spreadBlock<4> (w, b, rows, cols, parts, x + p, y + p);
+    for (; p + 16 <= parts; p += 16)
+        spreadBlock<2> (w, b, rows, cols, parts, x + p, y + p);
+    for (; p < parts; p += 8)
+        spreadBlock<1> (w, b, rows, cols, parts, x + p, y + p);
+}
+
+template <int Vectors>
+inline void columnsBlock (const float* w, int rows, int cols, const float* x, float* y) noexcept
+{
+    __m256 s[Vectors];
+    for (int i = 0; i < Vectors; ++i)
+        s[i] = _mm256_loadu_ps (y + 8 * i);
+    for (int c = 0; c < cols; ++c, w += rows)
+    {
+        const __m256 g = _mm256_broadcast_ss (x + c);
+        for (int i = 0; i < Vectors; ++i)
+            s[i] = _mm256_fmadd_ps (g, _mm256_loadu_ps (w + 8 * i), s[i]);
+    }
+    for (int i = 0; i < Vectors; ++i)
+        _mm256_storeu_ps (y + 8 * i, s[i]);
+}
+
+void columnsWide (const float* w, int rows, int cols, const float* x, float* y)
+{
+    int r = 0;
+    for (; r + 96 <= rows; r += 96)
+        columnsBlock<12> (w + r, rows, cols, x, y + r);
+    for (; r + 64 <= rows; r += 64)
+        columnsBlock<8> (w + r, rows, cols, x, y + r);
+    for (; r + 32 <= rows; r += 32)
+        columnsBlock<4> (w + r, rows, cols, x, y + r);
+    for (; r < rows; r += 8)
+        columnsBlock<1> (w + r, rows, cols, x, y + r);
+}
+
+void blendWide (const float* z, const float* n, float* h, int count)
+{
+    int i = 0;
+    for (; i + 8 <= count; i += 8)
+    {
+        const __m256 v = _mm256_loadu_ps (n + i);
+        _mm256_storeu_ps (h + i, _mm256_fmadd_ps (_mm256_loadu_ps (z + i), _mm256_sub_ps (_mm256_loadu_ps (h + i), v), v));
+    }
+    for (; i < count; ++i)
+        h[i] = n[i] + z[i] * (h[i] - n[i]);
+}
+
+void transposeWide (const float* in, int rows, int cols, float* out)
+{
+    const std::ptrdiff_t across = cols, down = rows;
+    for (int r = 0; r < rows; r += 8)
+        for (int c = 0; c < cols; c += 8)
+        {
+            const float* a = in + r * across + c;
+            const auto pair = [a, across] (int i, int at) { return _mm256_insertf128_ps (_mm256_castps128_ps256 (_mm_loadu_ps (a + i * across + at)), _mm_loadu_ps (a + (i + 4) * across + at), 1); };
+            float* o = out + c * down + r;
+            for (int half = 0; half < 2; ++half)
+            {
+                const __m256 v0 = pair (0, 4 * half), v1 = pair (1, 4 * half), v2 = pair (2, 4 * half), v3 = pair (3, 4 * half);
+                const __m256 t0 = _mm256_unpacklo_ps (v0, v1), t1 = _mm256_unpackhi_ps (v0, v1), t2 = _mm256_unpacklo_ps (v2, v3), t3 = _mm256_unpackhi_ps (v2, v3);
+                float* q = o + 4 * half * down;
+                _mm256_storeu_ps (q, _mm256_shuffle_ps (t0, t2, 0x44));
+                _mm256_storeu_ps (q + down, _mm256_shuffle_ps (t0, t2, 0xee));
+                _mm256_storeu_ps (q + 2 * down, _mm256_shuffle_ps (t1, t3, 0x44));
+                _mm256_storeu_ps (q + 3 * down, _mm256_shuffle_ps (t1, t3, 0xee));
+            }
+        }
+}
 } // namespace
 
 const Kernels& avx2Kernels() noexcept
 {
-    static const Kernels k { "AVX2", multiplyWide, multiplyBytesWide, dotWide, accumulateWide, tanhWide, sigmoidWide };
+    static const Kernels k { "AVX2", multiplyWide, multiplyBytesWide, dotWide, accumulateWide, tanhWide, sigmoidWide, spreadWide, columnsWide, blendWide, transposeWide };
     return k;
 }
 } // namespace zygote::repair

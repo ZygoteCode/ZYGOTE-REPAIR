@@ -21,6 +21,7 @@ add_library(zygote_repair_dsp STATIC
     Modules/DeWind.cpp
     Modules/MouthDeClick.cpp
     Modules/SpectralDePlosive.cpp
+    Neural/Grid.cpp
     Neural/Network.cpp
     Neural/NeuralStage.cpp
     Spectral/FramePredictor.cpp

@@ -6,13 +6,14 @@
     python manager.py index                     builds ML/data/index.json (files, durations, sample rates)
 
 Nothing is downloaded unless `fetch` names it. Data stays in ML/data (git-ignored)."""
-import argparse, bz2, concurrent.futures as cf, hashlib, http.client, io, json, os, re, sys, tarfile, threading, time, urllib.parse, urllib.request, zipfile
+import argparse, bz2, concurrent.futures as cf, hashlib, http.client, io, json, os, re, ssl, sys, tarfile, threading, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parent / "data"
 REGISTRY = json.loads((HERE / "registry.json").read_text(encoding="utf-8"))["datasets"]
 AGENT = {"User-Agent": "dataset-manager/1.0"}
+OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()))  # reading the certificates anew for every file took most of a processor
 
 
 def request(url, start=None, end=None, tries=6):
@@ -21,7 +22,7 @@ def request(url, start=None, end=None, tries=6):
             h = dict(AGENT)
             if start is not None:
                 h["Range"] = f"bytes={start}-{'' if end is None else end}"
-            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60)
+            return OPENER.open(urllib.request.Request(url, headers=h), timeout=60)
         except Exception:
             if k == tries - 1:
                 raise
@@ -224,6 +225,13 @@ def fetch(name, sentences):
         return
     if e["kind"] == "zip-subset":
         fetch_vctk(e, sentences)
+        return
+    if e["kind"] == "more":
+        import more
+        if name == "rooms":
+            more.fetch_rooms(request, RangeFile)
+        else:
+            {"librivox": more.fetch_librivox, "fsd50k_cc0": more.fetch_fsd50k}[name](request)
         return
     ext = {"zip": ".zip", "tar.bz2": ".tar.bz2"}[e["kind"]]
     archive = download(name, e["url"], DATA / "archives" / (name + ext), e.get("bytes"), e.get("md5"))

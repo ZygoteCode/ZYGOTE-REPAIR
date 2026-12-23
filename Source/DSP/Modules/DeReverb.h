@@ -68,6 +68,10 @@ private:
     std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
     float midPower = 0.0f, sidePower = 0.0f;
     std::array<float, 2> recent {}; // power of the two channels
+    void linearStage (SpectralFrame& frame) noexcept;
+    void together (SpectralFrame& frame, double reductionDb, bool predict) noexcept;
+    std::array<std::vector<float>, kMaxChannels> cameRe, cameIm; // the recording as it came, while the network waits for the frames it answers
+    int cameAt = 0;
     ParamSet neutral; // settings of the statistical stage while it works for the network
     std::int64_t reported = 0; // time of the last entry in the defect graph
     double heardLate = 0.0, heardAll = 0.0;

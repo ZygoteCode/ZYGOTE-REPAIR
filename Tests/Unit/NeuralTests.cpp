@@ -7,7 +7,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 
 using namespace zygote::repair;
 using namespace zygote::test;
@@ -67,6 +72,50 @@ TEST_CASE ("Wide and plain vector kernels agree", "[kernels]")
             CHECK (std::abs (v[k] - 1.0f / (1.0f + std::exp (-in[k]))) < 1.0e-6f);
         }
     }
+    // Layers shared by several vectors, and their transposed form.
+    for (const int parts : { 8, 24, 32, 40 })
+        for (const int rows : { 1, 6, 96 })
+        {
+            const int cols = 24, tall = 24 * ((rows + 23) / 24);
+            const auto w = gaussian (tall * cols, 21, 1.0f), x = gaussian (cols * parts, 22, 1.0f), off = gaussian (tall, 23, 1.0f);
+            std::vector<float> p ((size_t) (rows * parts)), q (p.size());
+            a.spread (w.data(), off.data(), rows, cols, parts, x.data(), p.data());
+            b.spread (w.data(), off.data(), rows, cols, parts, x.data(), q.data());
+            for (int r = 0; r < rows; ++r)
+                for (int i = 0; i < parts; ++i)
+                {
+                    double want = off[(size_t) r];
+                    for (int c = 0; c < cols; ++c)
+                        want += (double) w[(size_t) (r * cols + c)] * x[(size_t) (c * parts + i)];
+                    REQUIRE (std::abs (p[(size_t) (r * parts + i)] - want) < 1.0e-4);
+                    REQUIRE (std::abs (q[(size_t) (r * parts + i)] - want) < 1.0e-4);
+                }
+            auto u = off, v = off;
+            a.columns (w.data(), tall, cols, x.data(), u.data());
+            b.columns (w.data(), tall, cols, x.data(), v.data());
+            for (int r = 0; r < tall; ++r)
+            {
+                double want = off[(size_t) r];
+                for (int c = 0; c < cols; ++c)
+                    want += (double) w[(size_t) (c * tall + r)] * x[(size_t) c];
+                REQUIRE (std::abs (u[(size_t) r] - want) < 1.0e-4);
+                REQUIRE (std::abs (v[(size_t) r] - want) < 1.0e-4);
+            }
+            std::vector<float> t ((size_t) (cols * parts)), back (t.size());
+            for (const auto* k : { &a, &b })
+            {
+                k->transpose (x.data(), cols, parts, t.data());
+                k->transpose (t.data(), parts, cols, back.data());
+                CHECK (back == x);
+                CHECK (t[(size_t) (3 * cols + 5)] == x[(size_t) (5 * parts + 3)]);
+            }
+            auto h1 = gaussian (cols * parts, 24, 1.0f), h2 = h1;
+            const auto z = gaussian (cols * parts, 25, 0.3f);
+            a.blend (z.data(), x.data(), h1.data(), cols * parts - 3);
+            b.blend (z.data(), x.data(), h2.data(), cols * parts - 3);
+            for (size_t i = 0; i < h1.size(); ++i)
+                REQUIRE (std::abs (h1[i] - h2[i]) < 1.0e-5f);
+        }
     for (const int n : { 1, 2, 8, 14, 24 })
     {
         const auto size = (size_t) (n * (n + 1) / 2);
@@ -84,6 +133,54 @@ TEST_CASE ("Wide and plain vector kernels agree", "[kernels]")
         // Diagonal: k M + g |x|^2, imaginary part k M.
         const auto old = gaussian ((int) size + 1, 7, 1.0f);
         CHECK (std::abs (r1[0] - (0.9f * old[0] + 0.3f * (x[0] * x[0] + y[0] * y[0]))) < 1.0e-5f);
+    }
+}
+
+namespace
+{
+std::string environment (const char* name)
+{
+#ifdef _MSC_VER
+    char* value = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s (&value, &size, name) != 0 || value == nullptr)
+        return {};
+    const std::string s (value);
+    std::free (value);
+    return s;
+#else
+    const char* value = std::getenv (name);
+    return value != nullptr ? value : "";
+#endif
+}
+} // namespace
+
+/** ZYREPAIR_NETWORKS=a.zrn;b.zrn: loads the files and says how long a frame takes. */
+TEST_CASE ("How long a frame of a network takes", "[.speed]")
+{
+    std::stringstream names (environment ("ZYREPAIR_NETWORKS"));
+    REQUIRE_FALSE (names.str().empty());
+    std::string name;
+    while (std::getline (names, name, ';'))
+    {
+        std::ifstream f (name, std::ios::binary);
+        const std::vector<char> data { std::istreambuf_iterator<char> (f), std::istreambuf_iterator<char>() };
+        std::string why;
+        const auto m = NetworkModel::load (data.data(), data.size(), why);
+        INFO (name << ": " << why);
+        REQUIRE (m != nullptr);
+        NetworkState s;
+        s.prepare (m);
+        const auto x = gaussian (NetworkModel::kFeatures * 64, 1, 0.5f), low = gaussian (std::max (1, m->lowChannels()) * NetworkModel::kLow * 64, 2, 1.0f);
+        std::vector<double> times;
+        for (int i = 0; i < 1500; ++i)
+        {
+            const auto t = std::chrono::steady_clock::now();
+            s.run (x.data() + (i % 64) * NetworkModel::kFeatures, low.data() + (i % 64) * m->lowChannels() * NetworkModel::kLow);
+            times.push_back (std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t).count());
+        }
+        std::sort (times.begin(), times.end());
+        std::printf ("%s: %d weights, %.0f us per frame in the middle, %.0f at best, %.0f in the slowest hundredth = %.1f %% of a core\n", name.c_str(), m->parameters, times[750], times[0], times[1485], times[750] / 53.333);
     }
 }
 

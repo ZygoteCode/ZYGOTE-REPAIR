@@ -1,0 +1,107 @@
+"""Judges networks on fixed scenes with speakers, noises and rooms that never appear in training.
+
+    python -m zygote_ml.evaluate noise noise-grid noise-voice-whisper [--count 40]
+
+Prints for every run the mean gain in error (dB), PESQ and ESTOI against the untouched recording; with --keep the figures of every
+scene go to ML/runs/<run>/judged.json."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from concurrent.futures import ProcessPoolExecutor
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+import numpy as np
+import torch
+
+from . import nets
+from .chain import LOW, Chain, first_tap, unclipped
+from .features import BANDS, HOP, SIZE
+from .guard import RUNS
+
+SECONDS, SKIP = 8, 1
+
+
+def judge(job):
+    from pesq import pesq
+    from pystoi import stoi
+    from scipy.signal import resample_poly
+    x, s, y = (v[SKIP * 48000:].astype(np.float64) for v in job)
+    err = lambda v: 10 * np.log10(np.sum((v - s) ** 2) / np.sum(s ** 2) + 3e-4)  # below -35 dB nothing is heard: no better, no worse
+    low = [resample_poly(v, 1, 3) for v in (x, s, y)]
+
+    def p(a):
+        try:
+            return pesq(16000, low[1], a, "wb")
+        except Exception:
+            return float("nan")
+
+    i = [stoi(low[1], a, 16000, extended=True) for a in (low[0], low[2])]
+    return err(x) - err(y), p(low[2]) - p(low[0]), i[1] - i[0]
+
+
+@torch.no_grad()
+def answer(run, mix, more, dev):
+    """The recordings after a network alone."""
+    from .train import hear
+    s = torch.load(RUNS / run / "best.pt", map_location=dev, weights_only=True)
+    net = nets.build(s["config"]).to(dev).eval()
+    net.load_state_dict(s["mean"])
+    grid = s["config"]["kind"] == "grid"
+    chain = Chain(dev, s.get("live", False))
+    delay = net.delay if grid else nets.AHEAD
+    order = net.ORDER
+    before = first_tap(delay, order) + order - 1
+    out = []
+    for k in range(0, len(mix), 4):
+        x = torch.nn.functional.pad(mix[k: k + 4], (0, (delay + 5) * HOP))
+        m = [torch.nn.functional.pad(v[k: k + 4], (0, (delay + 5) * HOP)) for v in more]
+        f, low = hear(chain.front, x, *m)
+        f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if chain.live else 1.0)], 2)
+        g, _, q, a = net(f, low if grid else low[:, :2])[:4]
+        steps = f.shape[1]
+        X = chain.frames(x, 0, steps, before)
+        other = chain.frames(m[0], 0, steps, before) if m else None
+        if not grid:
+            base = torch.zeros_like(q)
+            base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
+            q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
+        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None))
+        o = SIZE - (1 - delay) * HOP
+        out.append(y[:, o: o + mix.shape[1]])
+    y = torch.cat(out)
+    return unclipped(y, mix, more[0]) if run.startswith("clip") else y
+
+
+def scenes(task, count, dev, seed=77):
+    from .mixer import Mixer
+    m = Mixer(task, "valid", dev, seed)
+    parts = [m.make(4, SECONDS * 48000) for _ in range(count // 4)]
+    signals = [torch.cat(v) for v in zip(*parts)]
+    return signals[0], signals[1], signals[2:]
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("task")
+    p.add_argument("runs", nargs="+")
+    p.add_argument("--count", type=int, default=40)
+    p.add_argument("--keep", action="store_true")
+    a = p.parse_args()
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    with torch.no_grad():
+        mix, target, more = scenes(a.task, a.count, dev)
+    x, s = mix.cpu().numpy(), target.cpu().numpy()
+    with ProcessPoolExecutor(5) as ex:
+        for run in a.runs:
+            y = answer(run, mix, more, dev).cpu().numpy()
+            r = np.array(list(ex.map(judge, [(x[k], s[k], y[k]) for k in range(len(x))])))
+            print("%-28s error %+6.2f dB (worst %+5.1f)  PESQ %+.3f  ESTOI %+.4f" % (run, r[:, 0].mean(), r[:, 0].min(), np.nanmean(r[:, 1]), r[:, 2].mean()), flush=True)
+            if a.keep:
+                (RUNS / run / "judged.json").write_text(json.dumps({"task": a.task, "scenes": r.tolist(), "mean": np.nanmean(r, 0).tolist()}))
+
+
+if __name__ == "__main__":
+    main()

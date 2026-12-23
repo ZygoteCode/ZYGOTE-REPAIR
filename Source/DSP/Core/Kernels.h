@@ -20,6 +20,15 @@ struct Kernels
     void (*accumulate) (float* re, float* im, const float* xr, const float* xi, float k, float g, int n);
     void (*tanh) (float* x, int n);
     void (*sigmoid) (float* x, int n);
+    /** Y = W X + b for `parts` vectors that lie side by side: x[c * parts + p], y[r * parts + p], w[r * cols + c]. Parts are a
+        multiple of 8. Every weight is loaded once for all of them: this is what makes small shared layers fast. */
+    void (*spread) (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y);
+    /** y += W x, weights column by column: w[c * rows + r]. Rows are a multiple of 8. */
+    void (*columns) (const float* w, int rows, int cols, const float* x, float* y);
+    /** h = (1 - z) n + z h */
+    void (*blend) (const float* z, const float* n, float* h, int count);
+    /** out[c * rows + r] = in[r * cols + c]; both are multiples of 8. */
+    void (*transpose) (const float* in, int rows, int cols, float* out);
 };
 
 [[nodiscard]] const Kernels& kernels() noexcept;

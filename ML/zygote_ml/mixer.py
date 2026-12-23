@@ -18,48 +18,78 @@ CACHE = Path(__file__).resolve().parents[2] / "ML" / "cache"
 
 
 class Pool:
-    """Part of a collection kept in GPU memory as 16-bit samples; a slice is exchanged now and then."""
+    """A collection on the disk as one row of 16-bit samples: every cut comes from a random place of the whole of it. where: keeps
+    only the files whose notes (prepare.py) pass."""
 
-    def __init__(self, name, minutes, device, seed=0):
+    def __init__(self, name, device, seed=0, where=None):
         self.x = np.load(CACHE / f"{name}.npy", mmap_mode="r")
         self.info = json.loads((CACHE / f"{name}.json").read_text())
         self.rng = np.random.default_rng(seed)
         self.device = device
-        self.size = min(int(minutes * 60 * FS), len(self.x))
-        self.part = self.size // 8
-        if self.size == len(self.x):
-            self.data = torch.from_numpy(np.array(self.x)).to(device)
-        else:
-            self.data = torch.cat([self._piece() for _ in range(8)])
-        self.at = 0
+        self.places = None
+        if where is not None and "notes" in self.info:
+            starts, notes = self.info["starts"], self.info["notes"]
+            self.places = [(starts[i], starts[i + 1]) for i in range(len(notes)) if where(notes[i])]
+            self.weights = np.cumsum([b - a for a, b in self.places], dtype=np.float64)
+            self.weights /= self.weights[-1]
 
-    def _piece(self):
-        a = int(self.rng.integers(0, len(self.x) - self.part))
-        return torch.from_numpy(np.array(self.x[a: a + self.part])).to(self.device)
+    def raw(self, batch, length):
+        """batch x length on the graphics card, 16 bits."""
+        out = np.empty((batch, length), np.int16)
+        for k in range(batch):
+            lo, hi = (0, len(self.x)) if self.places is None else self.places[int(np.searchsorted(self.weights, self.rng.random()))]
+            lo, hi = (lo, hi) if hi - lo > length else (max(0, min(lo, len(self.x) - length - 1)), len(self.x))
+            i = int(self.rng.integers(lo, max(lo + 1, min(hi, len(self.x)) - length)))
+            piece = self.x[i: i + length]
+            out[k, : len(piece)] = piece
+            out[k, len(piece):] = 0
+        return torch.from_numpy(out).to(self.device, non_blocking=True)
 
-    def renew(self):
-        if self.size < len(self.x):
-            self.data[self.at * self.part: (self.at + 1) * self.part] = self._piece()
-            self.at = (self.at + 1) % 8
+    def cut(self, batch, length, g=None):
+        return self.raw(batch, length).float() / 32768
 
-    def cut(self, batch, length, g):
-        i = torch.randint(0, len(self.data) - length, (batch, 1), device=self.device, generator=g)
-        return self.data[i + torch.arange(length, device=self.device)].float() / 32768
+    def varied(self, batch, length, g, share=0.6, reach=0.27):
+        return varied([(self, batch)], length, g, share, reach)
 
-    def varied(self, batch, length, g, share=0.6, reach=0.27, taps=6):
-        """The same, but a share of the pieces runs up to a fifth faster or slower: other pitches and other vocal tracts
-        than those of the recorded speakers. Windowed sinc with 2 x taps points."""
-        u = lambda n: torch.rand(n, 1, device=self.device, generator=g)
-        r = torch.where(u(batch) < share, 2 ** ((2 * u(batch) - 1) * reach), torch.ones(batch, 1, device=self.device)).double()
-        i = torch.randint(taps, len(self.data) - int(length * 2 ** reach) - 2 * taps, (batch, 1), device=self.device, generator=g)
-        o = torch.arange(length, device=self.device, dtype=torch.float64)[None] * r
-        k = o.long()
-        f = (o - k).float()
-        y = torch.zeros(batch, length, device=self.device)
-        for j in range(1 - taps, taps + 1):
-            d = f - j
-            y += self.data[i + k + j].float() * torch.sinc(d) * torch.cos(0.5 * math.pi * (d / taps).clamp(-1, 1)) ** 2
-        return y / 32768
+
+SINC = {}
+
+
+def varied(rows, length, g, share=0.6, reach=0.27, taps=6, steps=512):
+    """Cuts of several collections, [(pool, count), ..], below each other. A share of them runs up to a fifth faster or slower: other
+    pitches and other vocal tracts than those of the recorded speakers. Windowed sinc with 2 x taps points from a table."""
+    batch, device = sum(n for _, n in rows), rows[0][0].device
+    x = torch.cat([p.raw(n, int(length * 2 ** reach) + 2 * taps + 2) for p, n in rows if n]).float() / 32768
+    u = lambda: torch.rand(batch, 1, device=device, generator=g)
+    r = torch.where(u() < share, 2 ** ((2 * u() - 1) * reach), torch.ones(batch, 1, device=device))
+    if device not in SINC:
+        d = torch.arange(steps + 1, dtype=torch.float64)[:, None] / steps - torch.arange(1 - taps, taps + 1, dtype=torch.float64)[None]
+        SINC[device] = (torch.sinc(d) * torch.cos(0.5 * math.pi * (d / taps).clamp(-1, 1)) ** 2).float().to(device)
+    # Position in 1/2^20 of a sample: whole numbers stay exact over the whole cut.
+    o = torch.arange(length, device=device)[None] * torch.round(r * 2 ** 20).long()
+    k = o >> 20
+    w = SINC[device][((o & (2 ** 20 - 1)) + 2 ** 10) >> 11]  # batch x length x 2 taps
+    return (x.unfold(1, 2 * taps, 1)[torch.arange(batch, device=device)[:, None], k + 1] * w).sum(2)
+
+
+def stretched(x, length, r, taps=6, steps=512):
+    """x: batch x signals x samples, all signals of a scene at the same speed r (batch x 1); length samples of them."""
+    device = x.device
+    if device not in SINC:
+        varied([(Still(device), 1)], 8, None)
+    o = torch.arange(length, device=device)[None] * torch.round(r * 2 ** 20).long()
+    k = (o >> 20).clamp(max=x.shape[2] - 2 * taps - 1)
+    w = SINC[device][((o & (2 ** 20 - 1)) + 2 ** 10) >> 11]
+    y = [(v.unfold(1, 2 * taps, 1)[torch.arange(len(v), device=device)[:, None], k] * w).sum(2) for v in x.unbind(1)]
+    return torch.stack(y, 1)
+
+
+class Still:
+    def __init__(self, device):
+        self.device = device
+
+    def raw(self, batch, length):
+        return torch.zeros(batch, length, dtype=torch.int16, device=self.device)
 
 
 def convolve(x, h):
@@ -77,16 +107,30 @@ def loudness(x, frame=960):
 
 
 class Mixer:
-    def __init__(self, task, split, device, seed=0, speech_minutes=70, noise_minutes=60):
+    MORE = {"clip": 1, "reverb": 1}  # task: further signals a network hears beside the first
+
+    def sources(self):
+        return {k: v.info["source"] for k, v in vars(self).items() if isinstance(v, Pool)}
+
+    def __init__(self, task, split, device, seed=0):
         self.task, self.split, self.device = task, split, device
         self.g = torch.Generator(device).manual_seed(seed)
-        train = split == "train"
-        self.speech = Pool(f"speech.{split}", speech_minutes if train else 20, device, seed)
-        self.singing = Pool(f"singing.{split}", 20 if train else 6, device, seed + 1)
-        self.noise = Pool(f"noise.{split}", noise_minutes if train else 20, device, seed + 2)
+        pool = lambda name, k, where=None: Pool(f"{name}.{split}", device, seed + k, where)
+        self.speech, self.singing, self.noise = pool("speech", 0), pool("singing", 1), pool("noise", 2)
+        self.more = (CACHE / f"spaces.{split}.npy").exists() and (CACHE / f"crowds.{split}.npy").exists()  # the collections of release 0.2
+        if self.more:
+            # What is to be freed of a room has to be dry itself: only readers whose words end quickly.
+            self.books = pool("books", 3, (lambda n: n["decay"] >= 320) if task == "reverb" else None)
+            self.events, self.crowds, self.speakers = pool("events", 4), pool("crowds", 5), pool("speakers", 6)
+            self.spaces = np.load(CACHE / f"spaces.{split}.npy", mmap_mode="r")
+            self.order = np.random.default_rng(seed).permutation(len(self.spaces))
+            self.rooms = torch.from_numpy(np.array(self.spaces[np.sort(self.order[:480])])).to(device)
+        else:
+            self.rooms = torch.from_numpy(np.load(CACHE / f"rooms.{split}.npy")).to(device)
         self.front = Front(device)
         self.breaths = torch.from_numpy(np.load(CACHE / "breaths.train.npy")).to(device)  # those kept for the figures are not in it
-        self.rooms = torch.from_numpy(np.load(CACHE / f"rooms.{split}.npy")).to(device)
+        self.pairs = np.load(CACHE / f"pairs.{task}.{split}.npy", mmap_mode="r") if (CACHE / f"pairs.{task}.{split}.json").exists() else None
+        self.turn = 0
 
     # ---- random numbers
     def u(self, lo, hi, *shape):
@@ -99,13 +143,15 @@ class Mixer:
         return (torch.rand(batch, 1, device=self.device, generator=self.g) < p).float()
 
     def renew(self):
-        self.speech.renew(), self.noise.renew(), self.singing.renew()
+        """Other rooms, a few at a time."""
+        if self.more and len(self.spaces) > len(self.rooms):
+            k = self.turn % len(self.rooms)
+            self.rooms[k: k + 24] = torch.from_numpy(np.array(self.spaces[np.sort(self.order[[(self.turn + i) % len(self.order) for i in range(min(24, len(self.rooms) - k))]])])).to(self.device)
+            self.turn += 24
 
     # ---- material
     def voice(self, b, n, singing=0.15, pairs=0.08):
-        x = self.speech.varied(b, n, self.g)
-        s = self.singing.varied(b, n, self.g)
-        x = torch.where(self.chance(singing, b) > 0, s, x)
+        x = self.spoken(b, n, singing)
         # Whispering, breathy and robot voices. No collection has them, and to a network that never heard them they are noise.
         kind = self.u(0, 1, b, 1)
         some = (kind[:, 0] < 0.17).nonzero()[:, 0]
@@ -115,10 +161,12 @@ class Mixer:
             x = x.index_copy(0, some, torch.where((k < 0.08) | (k > 0.13), w, y + w * self.u(0.1, 0.8, len(some), 1)))
         # Breaths belong to the speaker. Read sentences have few of them, and a network takes what it does not know away.
         x = x + self.breathing(x) * self.chance(0.4, b)
+        if self.more:  # laughing, coughing, sighing
+            x = x + self.uttering(x) * self.chance(0.12, b)
         # Two people at once: both are wanted.
         some = (self.chance(pairs, b)[:, 0] > 0).nonzero()[:, 0]
         if len(some):
-            y = self.speech.varied(len(some), n, self.g)
+            y = self.spoken(len(some), n)
             x = x.index_add(0, some, y / loudness(y)[:, None] * loudness(x[some])[:, None] * 10 ** (self.u(-8, 1, len(some), 1) / 20))
         # An overdriven microphone is no reason to take the voice away either.
         top = x.abs().amax(1, keepdim=True).clamp(min=1e-4) * self.u(0.15, 0.7, b, 1)
@@ -128,6 +176,47 @@ class Mixer:
         a, long = self.u(0, max(n / FS - 1, 0.1), b, 1), self.u(0.8, 6.0, b, 1)
         pause = torch.clamp((t - a) / 0.03, 0, 1) * torch.clamp((a + long - t) / 0.03, 0, 1) * self.chance(0.35, b)
         return self.colour(x * (1 - pause), 6.0)
+
+    def spoken(self, b, n, singing=0.0):
+        pools = [self.singing, self.books, self.speech] if self.more else [self.singing, self.speech]
+        share = [singing, 0.65 * (1 - singing)] if self.more else [singing]
+        kind = np.searchsorted(np.cumsum(share), self.speech.rng.random(b), side="right")
+        x = varied([(p, int((kind == i).sum())) for i, p in enumerate(pools)], n, self.g)
+        return x[torch.randperm(b, device=self.device, generator=self.g)]
+
+    def uttering(self, x):
+        """Sounds of a speaker that are no words, one or two in a scene, in the same room as the voice."""
+        b, n = x.shape
+        y = self.speakers.varied(b, n, self.g)
+        t = torch.arange(n, device=self.device) / FS
+        e = torch.zeros_like(y)
+        for _ in range(2):
+            a, long = self.u(0, max(n / FS - 1, 0.1), b, 1), self.u(0.5, 3.0, b, 1)
+            e = torch.maximum(e, torch.clamp((t - a) / 0.05, 0, 1) * torch.clamp((a + long - t) / 0.05, 0, 1) * self.chance(0.7, b))
+        return y * e * loudness(x)[:, None] / 0.05 * 10 ** (self.u(-14, 3, b, 1) / 20)
+
+    def crowd(self, b, n):
+        """Many people in a room: recorded, or five to fourteen voices of the collections. Nobody stands out."""
+        if self.crowds.rng.random() < 0.4:
+            y = self.crowds.cut(b, n)
+        else:
+            y = torch.zeros(b, n, device=self.device)
+            for k in range(int(self.crowds.rng.integers(5, 15))):
+                v = self.books.cut(b, n)
+                y = y + v * 10 ** (self.u(-6, 2, b, 1) / 20)
+            y = convolve(y, self.responses(b)[0])
+        return y / y.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
+
+    def limited(self, *signals):
+        """A share of the recordings has no highs: telephones, old recorders, low rates."""
+        b, n = signals[0].shape
+        some = (self.chance(0.1, b)[:, 0] > 0).nonzero()[:, 0]
+        if not len(some):
+            return signals
+        k = torch.arange(-255, 256, device=self.device)[None]
+        c = 2 * 10 ** self.u(3.53, 4.2, len(some), 1) / FS  # 3.4 to 16 kHz
+        h = c * torch.sinc(c * k) * torch.blackman_window(511, periodic=False, device=self.device)
+        return tuple(x.index_copy(0, some, convolve(torch.nn.functional.pad(x[some], (0, 255)), h)[:, 255:]) for x in signals)
 
     def breathing(self, x):
         """Recorded breaths in the gaps between the words, 10 to 32 dB below them."""
@@ -188,19 +277,28 @@ class Mixer:
 
     def sounds(self, b, n):
         """Recorded noise, sometimes two at once, sometimes synthetic hiss or rumble."""
-        x = self.noise.cut(b, n, self.g)
+        x, y = self.noise.cut(2 * b, n).chunk(2)
         x = x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
-        y = self.noise.cut(b, n, self.g)
         y = y / y.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
         slope = self.u(-2.2, 0.6, b, 1)
         z = self.shaped(b, n, lambda f: (f[None] / 1000) ** slope)
         w = self.u(0, 1, b, 3)
         w = w * (torch.rand(b, 3, device=self.device, generator=self.g) < torch.tensor([0.8, 0.35, 0.45], device=self.device)) + 1e-3
-        x = self.colour(w[:, :1] * x + w[:, 1:2] * y + w[:, 2:] * z, 6.0)
+        x = w[:, :1] * x + w[:, 1:2] * y + w[:, 2:] * z
+        if self.more:
+            v = self.events.varied(b, n, self.g)
+            v = v / v.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
+            r = x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
+            x = torch.where(self.chance(0.4, b) > 0, v + r * self.u(0, 1, b, 1) ** 2, r)
+            some = (self.chance(0.12, b)[:, 0] > 0).nonzero()[:, 0]
+            if len(some):
+                x = x.index_copy(0, some, self.crowd(len(some), n) + x[some] * self.u(0, 0.5, len(some), 1))
+        x = self.colour(x, 6.0)
         return x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
 
     def responses(self, b, early=0.05, measured=0.45):
-        """(response, its first 50 ms): measured rooms and synthetic ones with frequency-dependent decay."""
+        """(response, its first 50 ms): measured or computed rooms, and noise with frequency-dependent decay."""
+        measured = 0.75 if self.more else measured
         n = self.rooms.shape[1]
         t = torch.arange(n, device=self.device) / FS
         t60, split = self.u(0.15, 1.6, b, 1), self.u(0.35, 1.0, b, 1)
@@ -216,7 +314,7 @@ class Mixer:
         h = late / late.pow(2).sum(1, keepdim=True).sqrt() * 10 ** (-ratio / 20)
         h = torch.roll(h, 48, 1)
         h[:, 48] += 1.0
-        m = self.rooms[torch.randint(0, len(self.rooms), (b,), device=self.device, generator=self.g)].clone()
+        m = self.rooms[torch.randint(0, len(self.rooms), (b,), device=self.device, generator=self.g)].float()
         # The distance of measured rooms varies through the level of everything after the direct sound.
         m[:, 48 + 120:] *= 10 ** (self.u(-12, 6, b, 1) / 20)
         h = torch.where(self.chance(measured, b) > 0, m, h)
@@ -231,7 +329,8 @@ class Mixer:
 
     # ---- tasks
     def make(self, b, n):
-        return getattr(self, "make_" + self.task)(b, n)
+        signals = getattr(self, "make_" + self.task)(b, n)
+        return self.limited(*signals) if self.more else signals
 
     def make_noise(self, b, n):
         s = self.voice(b, n)
@@ -242,7 +341,45 @@ class Mixer:
         v = self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-snr / 20)
         return self.level(s + v, s)
 
+    def paired(self, b, n):
+        """(after the signal processing, target, recording) of finished scenes (pairs.py), some of them at another speed."""
+        if self.pairs is None:  # none were made: the recording takes the place of the result
+            x, s = getattr(self, "raw_" + self.task)(b, n)
+            return x, s, x
+        most, long = self.pairs.shape[1], int(n * 1.2) + 16
+        x = np.empty((b, 3, long), np.int16)
+        for k in range(b):
+            i = int(self.speech.rng.integers(0, most - long))
+            x[k] = self.pairs[:, i: i + long]
+        x = torch.from_numpy(x).to(self.device).float() / 32768
+        y = stretched(x, n, torch.where(self.chance(0.5, b) > 0, self.u(0.85, 1.19, b, 1), torch.ones(b, 1, device=self.device)))
+        y = y * torch.where(self.chance(0.5, b) > 0, 1.0, -1.0)[:, :, None]
+        return y[:, 0], y[:, 1], y[:, 2]
+
     def make_reverb(self, b, n):
+        return self.paired(b, n)
+
+    def make_clip(self, b, n):
+        return self.paired(b, n)
+
+    def raw_clip(self, b, n):
+        """(clipped, whole). Half of the recordings are cut a little, some brutally; one in seven has soft corners."""
+        s = self.voice(b, n, 0.2, 0.04)
+        s = s + self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-self.u(22, 60, b, 1) / 20) * self.chance(0.6, b)
+        s = s / s.abs().amax(1, keepdim=True).clamp(min=1e-5)
+        want = self.u(1.5, 22, b, 1)  # ratio of the voice to what is cut off, dB
+        lo, hi = torch.zeros(b, 1, device=self.device), torch.ones(b, 1, device=self.device)
+        for _ in range(18):
+            t = 0.5 * (lo + hi)
+            r = 10 * torch.log10(s.pow(2).sum(1, keepdim=True) / (torch.relu(s.abs() - t).pow(2).sum(1, keepdim=True) + 1e-12))
+            lo, hi = torch.where(r < want, t, lo), torch.where(r < want, hi, t)
+        # Many clipped recordings are cut on one side only, or at different heights.
+        other = torch.where(self.chance(0.15, b) > 0, t * self.u(1.0, 2.0, b, 1), t)
+        x = torch.minimum(torch.maximum(s, -other), t)
+        g = 0.98 * 10 ** (self.u(-12, 0, b, 1) / 20)
+        return x * g, s * g
+
+    def raw_reverb(self, b, n):
         s = self.voice(b, n)
         h, e = self.responses(b)
         dry = self.chance(0.08, b)
@@ -314,7 +451,7 @@ class Mixer:
     def make_bleed(self, b, n):
         s = self.voice(b, n, 0.3, 0.0)
         kind = self.u(0, 1, b, 1)
-        other = self.speech.varied(b, n, self.g)
+        other = self.spoken(b, n)
         other = other / loudness(other)[:, None]
         v = torch.where(kind < 0.35, other, torch.where(kind < 0.85, self.instruments(b, n), self.sounds(b, n)))
         # Bleed comes from further away: more room, less treble.

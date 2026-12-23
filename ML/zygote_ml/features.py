@@ -43,10 +43,25 @@ def band_matrices(device):
     return g.float().to(device), spread.float().to(device)
 
 
+def live_windows(half=128, hop=64):
+    """Analysis and synthesis window of the Live quality (Source/DSP/Core/Stft.h, Mauler & Martin 2007): the newest sample
+    leaves 256 samples after it came."""
+    rise = SIZE - half
+    i = torch.arange(SIZE, dtype=torch.float64)
+    end = i - (SIZE - 2 * half)
+    hann = lambda length, k: 0.5 - 0.5 * torch.cos(2 * math.pi * k / length)
+    a = torch.where(i < rise, torch.sqrt(hann(2 * rise, i)), torch.sqrt(hann(2 * half, end)))
+    product = torch.where(end >= 0, hann(2 * half, end), torch.zeros_like(i))
+    return a.float(), torch.where(a > 1e-9, product / a.clamp(min=1e-9) * hop / half, torch.zeros_like(i)).float()
+
+
 class Front:
-    def __init__(self, device):
+    """live: the network hears the long window that ends steeply, as the Live quality of the plug-in does."""
+
+    def __init__(self, device, live=False):
         n = torch.arange(SIZE, dtype=torch.float64)
-        self.window = torch.sin(math.pi * (n + 0.5) / SIZE).float().to(device)
+        self.window = torch.sin(math.pi * (n + 0.5) / SIZE).float().to(device) if not live else live_windows()[0].to(device)
+        self.live = live
         self.gather, self.spread = band_matrices(device)
         self.memory = math.exp(-STEP / 0.050)
         self.short = math.exp(-STEP / 0.150)
@@ -62,12 +77,16 @@ class Front:
         out = torch.nn.functional.fold(y.transpose(1, 2), (1, (t - 1) * HOP + SIZE), (1, SIZE), stride=(1, HOP))[:, 0, 0]
         return out[:, SIZE - HOP: SIZE - HOP + length]
 
-    def features(self, X):
-        """batch x frames x bins (complex) -> batch x frames x 120, and the band powers."""
+    def features(self, X, low=0):
+        """batch x frames x bins (complex) -> batch x frames x 120, and the band powers. low: also the levels of so many of the
+        lowest bins against the running loudness, on the scale of the bands."""
         P = (X.real ** 2 + X.imag ** 2) / (SIZE * SIZE)
         E = P @ self.gather.T
         L = torch.log10(E + 1e-12)
-        return torch.cat([*self._levels(L), self._memory(X, P)], 2), E
+        f = torch.cat([*self._levels(L), self._memory(X, P)], 2)
+        if low:
+            return f, E, (torch.log10(P[:, :, :low] + 1e-12) - self.loudness) / 1.5
+        return f, E
 
     def _levels(self, L):
         """Running loudness: a short average that falls by no more than 2.5 dB per second. Running floor: a minimum that may
@@ -75,7 +94,7 @@ class Front:
         t = torch.arange(L.shape[1], device=L.device)
         loud = torch.log10(exponential(torch.pow(10.0, L).mean(2, keepdim=True), self.short) + 1e-12)
         fall = (0.25 * STEP * t)[None, :, None]
-        m = torch.cummax(loud + fall, 1).values - fall
+        m = self.loudness = torch.cummax(loud + fall, 1).values - fall
         rise = STEP * (0.15 + 1.5 * torch.exp(-t * STEP / 0.7))
         rise = (torch.cumsum(rise, 0) - rise[0])[None, :, None]
         f = torch.cummin(L - rise, 1).values + rise

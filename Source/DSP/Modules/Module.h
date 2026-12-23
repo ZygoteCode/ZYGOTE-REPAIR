@@ -49,6 +49,9 @@ public:
     virtual int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept = 0;
     /** In place; the output is the input delayed by the configured latency plus the repair. */
     virtual void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept = 0;
+    /** As in SpectralModule. */
+    virtual void setNetwork (std::shared_ptr<const NetworkModel>) {}
+    [[nodiscard]] virtual bool hasNetwork (Quality) const noexcept { return false; }
 
     ModuleMeter meter;
 };
@@ -58,7 +61,8 @@ struct SpectralLayout
 {
     double sampleRate = 48000.0;
     int size = 1024, hop = 256, latency = 1024, bins = 513;
-    Quality quality = Quality::Balanced;
+    Quality quality = Quality::Balanced; // of the transform
+    Quality wanted = Quality::Balanced;  // as it was chosen: Studio takes the transform of Balanced where a network works
     [[nodiscard]] double hopSeconds() const noexcept { return hop / sampleRate; }
     [[nodiscard]] double binHz() const noexcept { return sampleRate / size; }
     /** Per-frame coefficient of a one-pole smoother with time constant tau. */
@@ -76,8 +80,8 @@ struct SpectralFrame
     std::array<float*, kMaxChannels> re { nullptr, nullptr }, im { nullptr, nullptr };
     std::array<const float*, kMaxChannels> refRe { nullptr, nullptr }, refIm { nullptr, nullptr }; // side-chain
     bool hasReference = false;
-    // In Live the window of the group is too lopsided for the networks: every fourth frame they get the input of the group through
-    // the window they were trained with. Null in all other frames.
+    // Networks that were not trained for Live cannot use its lopsided window: every fourth frame they get the input of the group
+    // through the window of Balanced. Null in all other frames, and where no such network works.
     std::array<const float*, kMaxChannels> listenRe { nullptr, nullptr }, listenIm { nullptr, nullptr };
     std::int64_t time = 0;      // input-clock time of the centre of the synthesised segment
     const ModuleContext* context = nullptr;
@@ -93,11 +97,16 @@ public:
     virtual void configure (const ParamSet& p, const SpectralLayout& layout) noexcept = 0;
     virtual void reset() noexcept = 0;
     /** Replaces the frame by its repaired version. A module that works with its network (usesNetwork) gives back the frame
-        NeuralStage::delayFrames() before it. */
+        networkDelay() before it. */
     virtual void processFrame (SpectralFrame& frame) noexcept = 0;
-    /** Weights for the modules that have a network; allocates, never while the engine may process. */
+    /** Weights for the modules that have a network. Every network says itself which quality it was made for; null takes all of
+        them away. Allocates, never while the engine may process. */
     virtual void setNetwork (std::shared_ptr<const NetworkModel>) {}
-    [[nodiscard]] virtual bool hasNetwork() const noexcept { return false; }
+    [[nodiscard]] virtual bool hasNetwork (Quality) const noexcept { return false; }
+    /** Frames by which the answer of the network lies behind the newest one. */
+    [[nodiscard]] virtual int networkDelay (Quality) const noexcept { return 0; }
+    /** The network of this quality hears through SpectralFrame::listenRe. */
+    [[nodiscard]] virtual bool networkListens (Quality) const noexcept { return false; }
     /** Probability that a voice sounds now, as the network of the module hears it; below zero without one. */
     [[nodiscard]] virtual float voicePresence() const noexcept { return -1.0f; }
 

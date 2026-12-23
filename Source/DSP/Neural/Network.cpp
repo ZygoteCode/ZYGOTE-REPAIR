@@ -164,6 +164,93 @@ struct Reader
             take (m.w.data() + (std::ptrdiff_t) r * m.stride, (std::size_t) cols);
         count += rows * cols;
     }
+    int whole (int lowest, int highest)
+    {
+        std::int32_t v = 0;
+        take (&v, 4);
+        good = good && v >= lowest && v <= highest;
+        return good ? v : lowest;
+    }
+    void read (std::vector<int>& v, std::size_t n, int highest)
+    {
+        v.resize (n);
+        for (auto& x : v)
+        {
+            std::uint16_t w = 0;
+            take (&w, 2);
+            good = good && (int) w <= highest;
+            x = good ? (int) w : 0;
+        }
+    }
+    void read (GridModel& m)
+    {
+        m.width = whole (8, 192);
+        m.blocks = whole (1, 12);
+        m.across = whole (8, 128);
+        m.look = whole (0, 8);
+        m.still = whole (0, 8);
+        m.parts = whole (8, GridModel::kMaxParts);
+        m.lowParts = whole (1, GridModel::kMaxParts);
+        m.channels = whole (3, NetworkModel::kMaxLowChannels);
+        m.order = whole (1, GridModel::kMaxOrder);
+        m.aid = whole (0, 1);
+        good = good && m.width % 8 == 0 && m.across % 8 == 0 && m.parts % 8 == 0 && m.lowParts <= m.parts && m.delay() <= NetworkModel::kMaxDelay;
+        if (! good)
+            return;
+        const auto d = (std::size_t) m.width, s = (std::size_t) m.across;
+        m.entrance.resize ((std::size_t) m.parts);
+        for (auto& e : m.entrance)
+        {
+            const int n = whole (1, m.inputs());
+            read (e.from, (std::size_t) n, m.inputs() - 1);
+            read (e.w, (std::size_t) n * d);
+        }
+        read (m.offset, (std::size_t) m.parts * d);
+        m.block.resize ((std::size_t) m.blocks);
+        for (auto& b : m.block)
+        {
+            read (b.ahead, m.look > 0 ? (std::size_t) (m.look + 1) * d : 0);
+            for (auto* v : { &b.scale1, &b.shift1 })
+                read (*v, d);
+            for (auto* v : { &b.timeIn, &b.timeOn })
+                read (*v, 3 * d * d);
+            for (auto* v : { &b.timeInB, &b.timeOnB })
+                read (*v, 3 * d);
+            read (b.after, d * d);
+            read (b.afterB, d);
+            for (auto* v : { &b.scale2, &b.shift2 })
+                read (*v, d);
+            read (b.overIn, 6 * s * d);
+            read (b.overInB, 6 * s);
+            read (b.forward, 3 * s * s);
+            read (b.forwardB, 3 * s);
+            read (b.backward, 3 * s * s);
+            read (b.backwardB, 3 * s);
+            read (b.join, d * 2 * s);
+            read (b.joinB, d);
+        }
+        read (m.lastScale, d);
+        read (m.lastShift, d);
+        read (m.wide, 2 * d * d);
+        read (m.wideB, 2 * d);
+        m.low.resize ((std::size_t) m.lowParts);
+        for (auto& part : m.low)
+        {
+            part.bin = whole (0, GridModel::kLow - 1);
+            part.bins = whole (4, 8);
+            good = good && part.bins % 4 == 0 && part.bin + part.bins <= GridModel::kLow;
+            const auto rows = (std::size_t) (2 * (m.order + m.aid) * part.bins);
+            read (part.w, rows * 2 * d);
+            read (part.b, rows);
+        }
+        read (m.near, 2 * GridModel::kBands, m.parts - 1);
+        read (m.gains, GridModel::kBands * 4 * d);
+        read (m.level, GridModel::kBands);
+        read (m.presence, 2 * d + 1);
+        read (m.shares, m.aid > 0 ? GridModel::kBands * 4 * d : 0);
+        read (m.even, m.aid > 0 ? GridModel::kBands : 0);
+        good = good && (m.aid == 0) == (m.channels == 3);
+    }
     void read (Dense& d, int in, int out)
     {
         read (d.w, out, in);
@@ -190,6 +277,51 @@ struct Reader
         read (c.bias, (std::size_t) out);
     }
 };
+/** The network has to give the results it gave where it was trained. */
+std::shared_ptr<const NetworkModel> check (const std::shared_ptr<NetworkModel>& m, Reader& r, std::string& error)
+{
+    using Kind = NetworkModel::Kind;
+    constexpr int kFeatures = NetworkModel::kFeatures, kBands = NetworkModel::kBands, kLow = NetworkModel::kLow;
+    const auto fail = [&error] (const char* why) {
+        error = why;
+        return std::shared_ptr<const NetworkModel>();
+    };
+    std::int32_t frames = 0;
+    r.take (&frames, 4);
+    if (! r.good || frames < 8 || frames > 2000)
+        return fail ("no check data");
+    NetworkState s;
+    s.prepare (m);
+    const std::size_t extra = (std::size_t) (m->lowChannels() * kLow), filters = (std::size_t) ((m->taps() + (m->hasAid() ? 1 : 0)) * 2 * kLow);
+    // Behind the filter: how much of it to use, or the shares of the two versions.
+    const std::size_t behind = m->hasAid() ? kBands : (m->kind == Kind::Voice ? 1 : 0);
+    std::vector<float> in ((std::size_t) kFeatures), lowIn (extra), want ((std::size_t) kBands + 1), wantFilter (filters + behind);
+    float worst = 0.0f;
+    for (int f = 0; f < frames; ++f)
+    {
+        r.take (in.data(), in.size() * 4);
+        if (extra > 0)
+            r.take (lowIn.data(), extra * 4);
+        r.take (want.data(), want.size() * 4);
+        if (filters > 0)
+            r.take (wantFilter.data(), wantFilter.size() * 4);
+        if (! r.good)
+            return fail ("check data is incomplete");
+        s.run (in.data(), lowIn.data());
+        for (int b = 0; b < kBands; ++b)
+            worst = std::max (worst, std::abs (s.bandGains()[b] - want[(std::size_t) b]));
+        worst = std::max (worst, std::abs (s.presence() - want[(std::size_t) kBands]));
+        for (std::size_t i = 0; i < filters; ++i)
+            worst = std::max (worst, std::abs (s.filter()[i] - wantFilter[i]));
+        for (std::size_t i = 0; i < behind; ++i)
+            worst = std::max (worst, std::abs ((m->hasAid() ? s.shares()[i] : s.amount()) - wantFilter[filters + i]));
+    }
+    if (! (worst < 0.004f))
+        return fail ("the check failed: results differ from the training environment");
+    if (r.p != r.end)
+        return fail ("unexpected data at the end");
+    return m;
+}
 } // namespace
 
 std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::size_t size, std::string& error)
@@ -211,7 +343,8 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     char magic[4] {};
     std::int32_t length = 0, shape[4] {};
     r.take (magic, 4);
-    if (std::memcmp (magic, "ZRN1", 4) != 0)
+    const bool second = std::memcmp (magic, "ZRN2", 4) == 0;
+    if (! second && std::memcmp (magic, "ZRN1", 4) != 0)
         return fail ("not a network of this plug-in");
     r.take (&length, 4);
     if (length < 0 || length > 100000)
@@ -225,6 +358,18 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
         return fail ("bad name");
     m->task.resize ((std::size_t) nameLength);
     r.take (m->task.data(), (std::size_t) nameLength);
+    if (second)
+    {
+        m->kind = Kind::Grid;
+        m->live = r.whole (0, 1) == 1;
+        const int start = (int) (r.end - r.p);
+        r.read (m->grid);
+        if (! r.good)
+            return fail ("weights are missing or not finite");
+        m->bytes = start - (int) (r.end - r.p);
+        m->parameters = r.count;
+        return check (m, r, error);
+    }
     r.take (shape, sizeof (shape));
     if (! r.good || shape[0] < 0 || shape[0] > 1 || shape[1] < 1 || shape[1] > 8 || shape[2] < 1 || shape[2] > 8 || shape[3] < 0 || shape[3] > 128)
         return fail ("unknown architecture");
@@ -262,41 +407,7 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
         return fail ("weights are missing or not finite");
     m->bytes = before - (int) (r.end - r.p);
     m->parameters = r.count;
-
-    // The network has to give the results it gave where it was trained.
-    std::int32_t frames = 0;
-    r.take (&frames, 4);
-    if (! r.good || frames < 8 || frames > 2000)
-        return fail ("no check data");
-    NetworkState s;
-    s.prepare (m);
-    const std::size_t extra = m->kind == Kind::Voice ? 2 * kLow : 0, filters = m->kind == Kind::Voice ? kOrder * 2 * kLow : 0;
-    std::vector<float> in ((std::size_t) kFeatures), lowIn (extra), want ((std::size_t) kBands + 1), wantFilter (filters + (filters > 0 ? 1 : 0));
-    float worst = 0.0f;
-    for (int f = 0; f < frames; ++f)
-    {
-        r.take (in.data(), in.size() * 4);
-        if (extra > 0)
-            r.take (lowIn.data(), extra * 4);
-        r.take (want.data(), want.size() * 4);
-        if (filters > 0)
-            r.take (wantFilter.data(), wantFilter.size() * 4);
-        if (! r.good)
-            return fail ("check data is incomplete");
-        s.run (in.data(), lowIn.data());
-        for (int b = 0; b < kBands; ++b)
-            worst = std::max (worst, std::abs (s.bandGains()[b] - want[(std::size_t) b]));
-        worst = std::max (worst, std::abs (s.presence() - want[(std::size_t) kBands]));
-        for (std::size_t i = 0; i < filters; ++i)
-            worst = std::max (worst, std::abs (s.filter()[i] - wantFilter[i]));
-        if (filters > 0)
-            worst = std::max (worst, std::abs (s.amount() - wantFilter[filters]));
-    }
-    if (! (worst < 0.004f))
-        return fail ("the check failed: results differ from the training environment");
-    if (r.p != r.end)
-        return fail ("unexpected data at the end");
-    return m;
+    return check (m, r, error);
 }
 
 void NetworkState::prepare (std::shared_ptr<const NetworkModel> m)
@@ -304,6 +415,15 @@ void NetworkState::prepare (std::shared_ptr<const NetworkModel> m)
     model = std::move (m);
     if (model == nullptr)
         return;
+    outGains.assign ((std::size_t) NetworkModel::kBands, 1.0f);
+    if (model->kind == NetworkModel::Kind::Grid)
+    {
+        grid.prepare (model->grid);
+        outFilter.assign ((std::size_t) ((model->grid.order + model->grid.aid) * 2 * NetworkModel::kLow), 0.0f);
+        outShares.assign ((std::size_t) NetworkModel::kBands, 1.0f);
+        reset();
+        return;
+    }
     const auto w = (std::size_t) model->width();
     constexpr auto units = (std::size_t) NetworkModel::kUnits;
     h.assign (w, 0.0f);
@@ -331,6 +451,8 @@ void NetworkState::prepare (std::shared_ptr<const NetworkModel> m)
 
 void NetworkState::reset() noexcept
 {
+    if (model != nullptr && model->kind == NetworkModel::Kind::Grid)
+        grid.reset();
     std::fill (coreState.begin(), coreState.end(), 0.0f);
     std::fill (fineState.begin(), fineState.end(), 0.0f);
     std::fill (previousLow.begin(), previousLow.end(), 0.0f);
@@ -364,6 +486,12 @@ void NetworkState::run (const float* features, const float* low) noexcept
     if (model == nullptr)
         return;
     const auto& m = *model;
+    if (m.kind == NetworkModel::Kind::Grid)
+    {
+        grid.run (m.grid, features, low, outGains.data(), outPresence, outFilter.data(), outShares.data());
+        outAmount = 1.0f;
+        return;
+    }
     const auto& k = kernels();
     const int w = m.width();
     m.enter.run (features, h.data());
