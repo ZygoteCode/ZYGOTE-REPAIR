@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .features import BINS, SIZE, Front
+
 FS = 48000
 CACHE = Path(__file__).resolve().parents[2] / "ML" / "cache"
 
@@ -82,6 +84,7 @@ class Mixer:
         self.speech = Pool(f"speech.{split}", speech_minutes if train else 20, device, seed)
         self.singing = Pool(f"singing.{split}", 20 if train else 6, device, seed + 1)
         self.noise = Pool(f"noise.{split}", noise_minutes if train else 20, device, seed + 2)
+        self.front = Front(device)
         self.rooms = torch.from_numpy(np.load(CACHE / f"rooms.{split}.npy")).to(device)
 
     # ---- random numbers
@@ -98,15 +101,50 @@ class Mixer:
         self.speech.renew(), self.noise.renew(), self.singing.renew()
 
     # ---- material
-    def voice(self, b, n, singing=0.15):
+    def voice(self, b, n, singing=0.15, pairs=0.08):
         x = self.speech.varied(b, n, self.g)
         s = self.singing.varied(b, n, self.g)
         x = torch.where(self.chance(singing, b) > 0, s, x)
+        # Whispering, breathy and robot voices. No collection has them, and to a network that never heard them they are noise.
+        kind = self.u(0, 1, b, 1)
+        some = (kind[:, 0] < 0.17).nonzero()[:, 0]
+        if len(some):
+            k, y = kind[some], x[some]
+            w = self.revoiced(y, k > 0.13)
+            x = x.index_copy(0, some, torch.where((k < 0.08) | (k > 0.13), w, y + w * self.u(0.1, 0.8, len(some), 1)))
+        # Two people at once: both are wanted.
+        some = (self.chance(pairs, b)[:, 0] > 0).nonzero()[:, 0]
+        if len(some):
+            y = self.speech.varied(len(some), n, self.g)
+            x = x.index_add(0, some, y / loudness(y)[:, None] * loudness(x[some])[:, None] * 10 ** (self.u(-8, 1, len(some), 1) / 20))
+        # An overdriven microphone is no reason to take the voice away either.
+        top = x.abs().amax(1, keepdim=True).clamp(min=1e-4) * self.u(0.15, 0.7, b, 1)
+        x = torch.where(self.chance(0.05, b) > 0, top * torch.tanh(x / top), x)
         # Sometimes nobody speaks for a while.
         t = torch.arange(n, device=self.device) / FS
         a, long = self.u(0, max(n / FS - 1, 0.1), b, 1), self.u(0.8, 6.0, b, 1)
         pause = torch.clamp((t - a) / 0.03, 0, 1) * torch.clamp((a + long - t) / 0.03, 0, 1) * self.chance(0.35, b)
         return self.colour(x * (1 - pause), 6.0)
+
+    def revoiced(self, x, robot):
+        """The same words with another source: noise that follows the envelope of the voice in time and frequency, with less at
+        the bottom, so that vowels are weaker against consonants (whispering), or pulses of one pitch (where robot is true)."""
+        b, n = x.shape
+        P = self.front.stft(torch.nn.functional.pad(x, (0, SIZE)))
+        P = P.real ** 2 + P.imag ** 2
+        P[:, :, :3] = 0  # rumble below the voice
+        P = (P - 4 * P.kthvalue(max(1, P.shape[1] // 10), 1, keepdim=True).values).clamp(min=0)  # and the noise of the recording
+        wide = 2 * int(torch.randint(5, 10, (1,), device=self.device, generator=self.g)) + 1  # 500 to 900 Hz hide every harmonic
+        E = torch.nn.functional.avg_pool1d(P, wide, 1, wide // 2, count_include_pad=False)
+        f = torch.arange(BINS, device=self.device) * FS / SIZE
+        corner = self.u(250, 1400, b, 1, 1)
+        E = torch.where(robot[:, :, None], E, E * (f / corner) ** 2 / (1 + (f / corner) ** 2))
+        turns = torch.arange(n + SIZE, device=self.device)[None] * self.u(70, 320, b, 1) / FS
+        pulses = (turns.floor() > torch.nn.functional.pad(turns, (1, 0))[:, :-1].floor()).float()
+        source = torch.where(robot, pulses / pulses.pow(2).mean(1, keepdim=True).sqrt() + 0.1 * self.n(b, 1).abs() * self.n(b, n + SIZE), self.n(b, n + SIZE))
+        N = self.front.stft(source) / math.sqrt(SIZE / 2)
+        y = self.front.istft(torch.sqrt(E) * N, n)
+        return y / loudness(y)[:, None] * loudness(x)[:, None]
 
     def colour(self, x, db):
         """Random smooth equaliser: other microphones, other distances."""
@@ -255,7 +293,7 @@ class Mixer:
         return y / loudness(y)[:, None]
 
     def make_bleed(self, b, n):
-        s = self.voice(b, n, 0.3)
+        s = self.voice(b, n, 0.3, 0.0)
         kind = self.u(0, 1, b, 1)
         other = self.speech.varied(b, n, self.g)
         other = other / loudness(other)[:, None]
