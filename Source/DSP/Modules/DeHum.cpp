@@ -332,7 +332,7 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
     }
 
     double error = 0.0, information = 0.0;
-    std::array<double, kMaxHarmonics> shares {};
+    std::array<double, kMaxHarmonics> shares {}, powers {};
     std::array<std::array<double, 2>, kMaxHarmonics> turn {};
     for (int h = 0; h < used; ++h)
         turn[(std::size_t) h] = { std::cos (offset * (h + 1)), std::sin (offset * (h + 1)) };
@@ -419,7 +419,10 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
             const double certain = (m.re * m.re + m.im * m.im) / (overlap * fit.error + 1.0e-20) / (1.0 + ZR_TUNED (humFew, 8.0) / (independent * independent));
             const double trust = smoothstep (certain, ZR_TUNED (humSure0, 4.0), ZR_TUNED (humSure1, 12.0));
             const double tilt = h < 4 ? 1.0 : upper + (1.0 - upper) * std::max (0.0, 1.0 - (h - 3) / 6.0);
-            shares[i] += depth * tilt * trust / channels;
+            // One share for both channels, by the hum each of them has: an empty channel has no say.
+            const double hum = m.re * m.re + m.im * m.im + 1.0e-16;
+            shares[i] += depth * tilt * trust * hum;
+            powers[i] += hum;
         }
     }
 
@@ -454,7 +457,7 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
         }
     }
     for (int h = 0; h < kMaxHarmonics; ++h)
-        shareSlope[(std::size_t) h] = (float) ((shares[(std::size_t) h] - share[(std::size_t) h]) / ramp);
+        shareSlope[(std::size_t) h] = (float) ((shares[(std::size_t) h] / std::max (powers[(std::size_t) h], 1.0e-30) - share[(std::size_t) h]) / ramp);
 }
 
 /** Fundamental from the averaged spectrum: the comb with the largest sum of lines above their surroundings. */

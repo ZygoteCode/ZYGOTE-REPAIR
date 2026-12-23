@@ -62,6 +62,7 @@ private:
     double norm = 1.0, focus = -1.0;
     std::array<Channel, kMaxChannels> state;
     std::vector<float> weight, position, density, harmonic, possible, chance, prefix, work, crossRe, crossIm, power0, power1;
+    std::array<float, 2> level {}; // recent power of the two channels
     float talking = 0.0f, pitch = 0.0f, pause = 0.0f, heard = 0.0f; // a voice is heard; its last fundamental; nobody speaks for sure; the speech range is active
 };
 

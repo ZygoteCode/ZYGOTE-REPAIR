@@ -72,6 +72,7 @@ void DeWind::reset() noexcept
     std::fill (power1.begin(), power1.end(), 0.0f);
     historyAt = seen = waited = 0;
     talking = pitch = pause = heard = 0.0f;
+    level = {};
 }
 
 /** Where in the spectrum a voice can be: nowhere below its fundamental, nowhere while the range that carries speech
@@ -326,7 +327,21 @@ void DeWind::repair (SpectralFrame& frame) noexcept
     waited = (waited + 1) % every;
     ++seen;
 
-    const float stereo = channels == 2 ? (float) p.unit (Param::WindStereo) : 0.0f;
+    // A recording on one side of a stereo track has nothing to compare: the empty side is no second capsule.
+    int only = -1;
+    if (channels == 2)
+    {
+        const float keep = layout.coefficient (0.3);
+        for (int d = 0; d < 2; ++d)
+        {
+            float sum = 0.0f;
+            for (int k = 1; k < bins; ++k)
+                sum += frame.re[(std::size_t) d][k] * frame.re[(std::size_t) d][k] + frame.im[(std::size_t) d][k] * frame.im[(std::size_t) d][k];
+            level[(std::size_t) d] = sum + keep * (level[(std::size_t) d] - sum);
+        }
+        only = level[1] < 1.0e-4f * level[0] ? 0 : (level[0] < 1.0e-4f * level[1] ? 1 : -1);
+    }
+    const float stereo = channels == 2 && only < 0 ? (float) p.unit (Param::WindStereo) : 0.0f;
     if (stereo > 0.0f)
     {
         // Two capsules hear the same voice and different turbulence: what they do not share is wind.
@@ -356,7 +371,7 @@ void DeWind::repair (SpectralFrame& frame) noexcept
         for (int k = 0; k < top; ++k)
         {
             const auto i = (std::size_t) k;
-            const float g = std::sqrt (state[0].gain[i] * state[1].gain[i]);
+            const float g = only >= 0 ? state[(std::size_t) only].gain[i] : std::sqrt (state[0].gain[i] * state[1].gain[i]);
             work[i] = g;
         }
     }

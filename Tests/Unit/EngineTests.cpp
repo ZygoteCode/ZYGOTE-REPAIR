@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <numeric>
+
 using namespace zygote::repair;
 using namespace zygote::test;
 
@@ -301,4 +303,107 @@ TEST_CASE ("A cut to digital silence stays silent, and the repair goes on after 
     const double hum = left (Param::HumOn, 50.0), before = left (Param::GainMatch, 50.0);
     INFO ("50 Hz in the half second after the cut: " << before << " dB without, " << hum << " dB with De-Hum");
     CHECK (hum < before - 10.0); // the rumble has some of its own there
+}
+
+TEST_CASE ("A constant offset is told from gusts and disturbs no module", "[engine][offset]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (10.0 * fs), from = (int) (4.0 * fs);
+    // Gusts, a hum and a voice are no offset: not one sample may change.
+    {
+        ConstantOffset offset;
+        offset.prepare (fs);
+        const auto speech = voice (n, fs), rumble = gaussian (n, 9, 1.0f);
+        float low = 0.0f, changed = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            low += 0.0008f * (rumble[(size_t) i] - low);
+            const float burst = i % 60000 < 6000 ? 0.3f * std::sin (3.14159265f * (float) (i % 60000) / 6000.0f) : 0.0f; // always to the same side
+            const float x = speech[(size_t) i] + 2.0f * low + burst + 0.1f * (float) std::sin (2.0 * 3.14159265358979 * 50.0 * i / fs);
+            changed = std::max (changed, std::abs (offset.process (x, true) - x));
+        }
+        CHECK (changed == 0.0f);
+    }
+    const auto speech = voice (n, fs), hiss = gaussian (n, 3, 0.004f);
+    std::vector<float> plain (speech), shifted (speech);
+    for (int i = 0; i < n; ++i)
+    {
+        plain[(size_t) i] += hiss[(size_t) i] + (i % 7001 == 3000 ? 0.4f : 0.0f);
+        shifted[(size_t) i] = plain[(size_t) i] + 0.05f;
+    }
+    const auto mean = [&] (const std::vector<float>& v) { return std::accumulate (v.begin() + from, v.end(), 0.0) / (n - from); };
+    for (const bool hum : { false, true })
+    {
+        const auto settings = with ({ { Param::ClickOn, 1 }, { Param::NoiseOn, 1 }, { Param::HumOn, hum ? 1.0 : 0.0 } });
+        const auto a = render (settings, plain, plain, fs), b = render (settings, shifted, shifted, fs);
+        const double left = mean (b.left);
+        // Only De-Hum has been asked to take it out.
+        CHECK (std::abs (left - (hum ? 0.0 : 0.05)) < 0.001);
+        double difference = 0.0, repair = 0.0, largest = 0.0;
+        int where = 0;
+        for (int i = from; i < n; ++i)
+        {
+            const double d = b.left[(size_t) i] - left - a.left[(size_t) i];
+            if (std::abs (d) > largest)
+            {
+                largest = std::abs (d);
+                where = i;
+            }
+            difference += d * d;
+            repair += std::pow (a.left[(size_t) i] - plain[(size_t) i], 2.0);
+        }
+        INFO ("the repairs with and without the offset differ by " << 10.0 * std::log10 (difference / repair) << " dB, most by " << largest << " at sample " << where % 7001 << " after a click");
+        CHECK (difference < 0.001 * repair);
+    }
+}
+
+TEST_CASE ("Quiet recordings and recordings on one side of a stereo track are repaired as well", "[engine][level]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (10.0 * fs), from = (int) (5.0 * fs);
+    const auto speech = voice (n, fs), hiss = gaussian (n, 3, 0.004f), rumble = gaussian (n, 9, 1.0f);
+    const std::vector<float> empty ((size_t) n, 0.0f);
+    const auto damaged = [&] (ModuleId id) {
+        auto x = speech;
+        float low = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / fs, w = 2.0 * 3.14159265358979 * 50.0 * t, blast = std::fmod (t, 0.96) - 0.24;
+            low += 0.003f * (rumble[(size_t) i] - low);
+            x[(size_t) i] += hiss[(size_t) i];
+            switch (id)
+            {
+                case ModuleId::DeHum: x[(size_t) i] += (float) (0.03 * std::sin (w) + 0.02 * std::sin (3.0 * w + 1.0) + 0.01 * std::sin (5.0 * w)); break;
+                case ModuleId::DeWind: x[(size_t) i] += 1.5f * low * (float) (0.5 + 0.5 * std::sin (2.0 * 3.14159265358979 * 0.7 * t)); break;
+                case ModuleId::DePlosive: x[(size_t) i] += blast > 0.0 && blast < 0.075 ? (float) (0.5 * std::min (1.0, blast / 0.004) * std::exp (-blast / 0.02) * std::sin (0.9 * w - 13.57 * std::floor (t / 0.96))) : 0.0f; break;
+                case ModuleId::DeClick: x[(size_t) i] += i % 9001 == 4000 ? 0.4f : 0.0f; break;
+                default: break;
+            }
+        }
+        return x;
+    };
+    for (const auto id : { ModuleId::DeClick, ModuleId::DeHum, ModuleId::DeNoise, ModuleId::DeWind, ModuleId::DePlosive, ModuleId::DeReverb })
+    {
+        const auto x = damaged (id);
+        auto quiet = x;
+        for (auto& v : quiet)
+            v *= 0.01f; // 40 dB lower
+        const auto settings = with ({ { commonParam (id, Common::On), 1 } });
+        const auto full = render (settings, x, x, fs), below = render (settings, quiet, quiet, fs), side = render (settings, x, empty, fs);
+        double whole = 1.0e-12, level = 0.0, alone = 0.0, other = 0.0;
+        for (int i = from; i < n; ++i)
+        {
+            const double r = full.left[(size_t) i] - x[(size_t) i];
+            whole += r * r;
+            level += std::pow (100.0 * below.left[(size_t) i] - full.left[(size_t) i], 2.0);
+            alone += std::pow (side.left[(size_t) i] - full.left[(size_t) i], 2.0);
+            other += side.right[(size_t) i] * side.right[(size_t) i];
+        }
+        INFO (moduleName (id) << ": what it does 40 dB lower differs by " << 10.0 * std::log10 (level / whole + 1.0e-12) << " dB, on one side only by "
+                              << 10.0 * std::log10 (alone / whole + 1.0e-12) << " dB, relative to its effect of " << 10.0 * std::log10 (whole / (n - from)) << " dB");
+        CHECK (whole / (n - from) > 1.0e-7);
+        CHECK (level < 0.03 * whole);
+        CHECK (alone < 0.05 * whole);
+        CHECK (other < 1.0e-9);
+    }
 }

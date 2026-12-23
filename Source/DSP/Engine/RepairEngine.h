@@ -3,6 +3,7 @@
 #include "DSP/Analysis/EventLog.h"
 #include "DSP/Analysis/VoiceAnalyzer.h"
 #include "DSP/Core/Buffers.h"
+#include "DSP/Core/ConstantOffset.h"
 #include "DSP/Core/Stft.h"
 #include "DSP/Engine/Parameters.h"
 #include "DSP/Modules/DeBleed.h"
@@ -203,8 +204,8 @@ private:
     std::array<std::vector<float>, 2 * kMaxChannels> laneBuffer;
     std::array<std::vector<float>, kMaxChannels> splitDryBuffer, moduleDry;
 
-    std::array<SampleDelay, kMaxChannels> dry;
-    std::array<std::vector<float>, kMaxChannels> rawBuffer, dryBuffer, wetBuffer, sideBuffer, detectorBuffer;
+    std::array<SampleDelay, kMaxChannels> dry, offsetDelay;
+    std::array<std::vector<float>, kMaxChannels> rawBuffer, dryBuffer, wetBuffer, sideBuffer, detectorBuffer, offsetBuffer;
     int oldLatency = 0, latencyFade = 0;
     Ceiling ceiling;
     Smoothed inGain, outGain, mix, bypassFade, deltaFade;
@@ -224,6 +225,8 @@ private:
     double levelIn = 0.0, levelOut = 0.0, peakIn = 0.0, peakOut = 0.0;
     std::int64_t curveTime = 0;
     std::array<double, kNumModules> loadSeconds {};
+    std::array<ConstantOffset, kMaxChannels> offset;
+    float offsetBack = 1.0f; // the modules never see an offset; it is only gone for good when De-Hum is on
     bool listening = false; // a module earlier in the chain replaced the signal by what it removed
     Telemetry tele;
 };

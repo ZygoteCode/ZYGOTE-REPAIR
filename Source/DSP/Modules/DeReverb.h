@@ -66,6 +66,7 @@ private:
     std::vector<float> power, harmonic, work, prefix, weight, calm, usual, decayBin, ratioBin, delayedBin, shape, crossRe, crossIm, power0, power1, diffuse;
     std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
     float midPower = 0.0f, sidePower = 0.0f;
+    std::array<float, 2> recent {}; // power of the two channels
     std::int64_t reported = 0; // time of the last entry in the defect graph
     double heardLate = 0.0, heardAll = 0.0;
 };

@@ -133,7 +133,7 @@ void DePlosive::step (Detector& d, const ModuleContext& context, std::int64_t ti
 
     if (d.holdOff > 0)
         --d.holdOff;
-    if ((d.event == 0 || d.ending) && d.holdOff == 0 && excess > 0.0 && rise > ZR_TUNED (plosiveRise, 7.0) && d.focus.db > -62.0)
+    if ((d.event == 0 || d.ending) && d.holdOff == 0 && excess > 0.0 && rise > ZR_TUNED (plosiveRise, 7.0) && d.focus.db > -95.0)
     {
         if (d.event == 0)
             for (int b = 0; b < kBands; ++b)

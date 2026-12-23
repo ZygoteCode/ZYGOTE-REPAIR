@@ -123,6 +123,7 @@ void DeReverb::reset() noexcept
     self.reset();
     phase = step = steps = minimumCount = minimumAt = 0;
     midPower = sidePower = 0.0f;
+    recent = {};
     reported = 0;
     heardLate = heardAll = 0.0;
 }
@@ -365,6 +366,28 @@ void DeReverb::repair (SpectralFrame& frame) noexcept
         const float* i0 = frame.im[0];
         const float* r1 = channels == 2 ? frame.re[1] : r0;
         const float* i1 = channels == 2 ? frame.im[1] : i0;
+        if (channels == 2)
+        {
+            // A recording on one side of a stereo track is mono: middle and side would be the same signal twice.
+            const float keep = layout.coefficient (0.3);
+            for (int c = 0; c < 2; ++c)
+            {
+                float sum = 0.0f;
+                for (int k = 1; k < bins; ++k)
+                    sum += frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k];
+                recent[(std::size_t) c] = sum + keep * (recent[(std::size_t) c] - sum);
+            }
+            if (recent[1] < 1.0e-4f * recent[0])
+            {
+                r1 = r0;
+                i1 = i0;
+            }
+            else if (recent[0] < 1.0e-4f * recent[1])
+            {
+                r0 = r1;
+                i0 = i1;
+            }
+        }
         float mid = 0.0f, side = 0.0f;
         for (int k = 0; k < bins; ++k)
         {

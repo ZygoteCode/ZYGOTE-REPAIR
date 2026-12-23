@@ -102,7 +102,7 @@ void SpectralDePlosive::detect (const SpectralFrame& frame) noexcept
         around += (1.0 - std::exp (-step / ZR_TUNED (psAroundTime, 1.0))) * (bottom - around);
     const double explained = std::max (std::max (usualLow, mid + usualDifference) - airy, unsteady + low - powerToDb (bottom));
     holdOff = std::max (0, holdOff - 1);
-    if (event == 0 && holdOff == 0 && low > explained + margin && low - earlier > ZR_TUNED (psRise, 7.277) && low > -62.0)
+    if (event == 0 && holdOff == 0 && low > explained + margin && low - earlier > ZR_TUNED (psRise, 7.277) && low > -95.0)
     {
         event = 1;
         quiet = 0;
@@ -326,7 +326,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     const double margin = 6.0 - 12.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection);
     const int longest = std::max (3, (int) std::lround (2.0 * p.get (Param::PlosiveDuration) * 0.001 / step));
     holdOff = std::max (0, holdOff - 1);
-    if (event == 0 && holdOff == 0 && now - quietest > margin + 2.0 && now > voice.speechLevelDb - 24.0 && now > -62.0f)
+    if (event == 0 && holdOff == 0 && now - quietest > margin + 2.0 && now > voice.speechLevelDb - 24.0 && now > -95.0f)
     {
         event = 1;
         strongest = now;

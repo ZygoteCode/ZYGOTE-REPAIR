@@ -73,8 +73,9 @@ void VoiceAnalyzer::reset() noexcept
     floorPower.fill (1.0e-12);
     for (auto& s : subMin)
         s.fill (1.0e30);
-    subIndex = subCount = warm = voicedFrames = gatedFrames = 0;
+    subIndex = subCount = warm = voicedFrames = gatedFrames = spokenFrames = 0;
     speechLevel = -22.0; // assumed until a voice has been heard
+    firstLevel = -120.0;
     speechHold = 0.0;
     cohXX = cohYY = cohXY = 0.0;
     stereo = false;
@@ -248,6 +249,15 @@ void VoiceAnalyzer::analyse() noexcept
     {
         const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));
         speechLevel += rate * voicedActive * (f.levelDb - speechLevel);
+        // The level is assumed until a tenth of a second of voice has been heard. A quiet recording corrects it at once, not
+        // over the first sentences.
+        const int enough = (int) (0.1 * fs / hop);
+        if (spokenFrames < enough)
+        {
+            firstLevel = spokenFrames == 0 ? (double) f.levelDb : std::max (firstLevel, (double) f.levelDb);
+            if (++spokenFrames == enough && firstLevel < speechLevel - 6.0)
+                speechLevel = firstLevel;
+        }
         speechHold = 1.0;
     }
     f.speechLevelDb = (float) speechLevel;

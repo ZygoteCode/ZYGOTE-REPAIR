@@ -47,7 +47,7 @@ void DeClip::Level::push (float v, int shortest, int longest) noexcept
 
 void DeClip::Level::close (float after, int, int longest) noexcept
 {
-    if (runStart < 0.003f || run > longest)
+    if (runStart < 0.0005f || run > longest)
         return;
     const float in = runStart - before, out = last - after, flat = 6.0f * inside + 1.0e-4f * runStart;
     // A plateau on top of a peak, entered and left with a corner. The top of a slow sine has no corners.

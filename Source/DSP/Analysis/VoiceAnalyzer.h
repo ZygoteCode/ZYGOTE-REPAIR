@@ -87,8 +87,8 @@ private:
     std::array<std::array<double, kAverage>, kBands> recent {};
     std::array<double, kBands> smooth {}, currentMin {}, floorPower {};
     std::array<std::array<double, kSubWindows>, kBands> subMin {};
-    int subIndex = 0, subCount = 0, subLength = 40, warm = 0, voicedFrames = 0, gatedFrames = 0;
-    double speechLevel = -30.0;
+    int subIndex = 0, subCount = 0, subLength = 40, warm = 0, voicedFrames = 0, gatedFrames = 0, spokenFrames = 0;
+    double speechLevel = -30.0, firstLevel = -120.0; // slow level of the voice; loudest frame of its first tenth of a second
     double cohXX = 0.0, cohYY = 0.0, cohXY = 0.0;
     bool stereo = false;
     double speechHold = 0.0;

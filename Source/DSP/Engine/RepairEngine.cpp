@@ -240,7 +240,8 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
         for (auto& lane : laneDelay)
             lane[(std::size_t) c].prepare (maxLatency);
         dry[(std::size_t) c].prepare (maxLatency);
-        for (auto* v : { &rawBuffer, &dryBuffer, &wetBuffer, &sideBuffer, &detectorBuffer, &splitDryBuffer, &moduleDry })
+        offsetDelay[(std::size_t) c].prepare (maxLatency);
+        for (auto* v : { &rawBuffer, &dryBuffer, &wetBuffer, &sideBuffer, &detectorBuffer, &offsetBuffer, &splitDryBuffer, &moduleDry })
             (*v)[(std::size_t) c].assign ((std::size_t) kChunk, 0.0f);
     }
     for (auto& ring : referenceRing)
@@ -250,6 +251,8 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
     for (auto& v : laneBuffer)
         v.assign ((std::size_t) kChunk, 0.0f);
     ceiling.prepare (fs);
+    for (auto& o : offset)
+        o.prepare (fs);
     for (int m = 0; m < kNumModules; ++m)
     {
         if (auto& t = timeModules[(std::size_t) m])
@@ -274,6 +277,9 @@ void RepairEngine::reset() noexcept
 {
     analyzer.reset();
     clock = 0;
+    for (auto& o : offset)
+        o.reset();
+    offsetBack = 1.0f;
     for (int m = 0; m < kNumModules; ++m)
     {
         if (auto& t = timeModules[(std::size_t) m])
@@ -293,6 +299,7 @@ void RepairEngine::reset() noexcept
         split[(std::size_t) c].reset();
         splitDry[(std::size_t) c].reset();
         dry[(std::size_t) c].reset();
+        offsetDelay[(std::size_t) c].reset();
         for (auto& lane : laneDelay)
             lane[(std::size_t) c].reset();
     }
@@ -441,6 +448,8 @@ void RepairEngine::buildPlan() noexcept
     }
     buildChain (plan.after, after.data(), nAfter, latency, bank);
     latency += plan.after.latency;
+    for (auto& d : offsetDelay)
+        d.setDelay (latency);
     plan.ceiling = params.on (Param::CeilingOn);
     if (plan.ceiling)
         latency += ceiling.latency();
@@ -549,12 +558,14 @@ void RepairEngine::processChunk (float* const* io, int channels, const float* co
         dry[(std::size_t) c].processCrossfade (io[c], rawBuffer[(std::size_t) c].data(), n, oldLatency, fadeAt, (int) (0.006 * fs));
     }
     latencyFade = fadeAt;
+    const bool working = plan.before.count + plan.laneA.count + plan.laneB.count + plan.after.count > 0;
     for (int i = 0; i < n; ++i)
     {
         const float g = (float) inGain.next();
         for (int c = 0; c < channels; ++c)
         {
-            const float v = std::isfinite (io[c][i]) ? io[c][i] * g : 0.0f;
+            const float v = offset[(std::size_t) c].process (std::isfinite (io[c][i]) ? io[c][i] * g : 0.0f, working);
+            offsetBuffer[(std::size_t) c][(std::size_t) i] = offset[(std::size_t) c].current();
             wetBuffer[(std::size_t) c][(std::size_t) i] = v;
             if (! std::isfinite (rawBuffer[(std::size_t) c][(std::size_t) i]))
                 rawBuffer[(std::size_t) c][(std::size_t) i] = 0.0f;
@@ -651,6 +662,23 @@ void RepairEngine::processChunk (float* const* io, int channels, const float* co
         }
     }
     runChain (plan.after, x.data(), channels, n, sidechain);
+    std::array<double, kMaxChannels> gone {};
+    {
+        const float goal = params.on (Param::HumOn) || listening ? 0.0f : 1.0f, step = (float) (1.0 - std::exp (-1.0 / (0.05 * fs)));
+        const float start = offsetBack;
+        for (int c = 0; c < channels; ++c)
+        {
+            auto* o = offsetBuffer[(std::size_t) c].data();
+            offsetDelay[(std::size_t) c].process (o, o, n);
+            offsetBack = start;
+            for (int i = 0; i < n; ++i)
+            {
+                offsetBack += step * (goal - offsetBack);
+                x[(std::size_t) c][i] += o[i] * offsetBack;
+            }
+            gone[(std::size_t) c] = o[n - 1] * (1.0 - offsetBack);
+        }
+    }
     if (plan.ceiling)
         ceiling.process (x.data(), channels, n, params.get (Param::Ceiling));
 
@@ -660,7 +688,8 @@ void RepairEngine::processChunk (float* const* io, int channels, const float* co
         for (int c = 0; c < channels; ++c)
             for (int i = 0; i < n; ++i)
             {
-                d += (double) dryBuffer[(std::size_t) c][(std::size_t) i] * dryBuffer[(std::size_t) c][(std::size_t) i];
+                const double before = dryBuffer[(std::size_t) c][(std::size_t) i] - gone[(std::size_t) c];
+                d += before * before;
                 w += (double) x[(std::size_t) c][i] * x[(std::size_t) c][i];
             }
         const double seconds = n / fs;
