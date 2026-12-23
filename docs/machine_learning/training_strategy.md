@@ -109,9 +109,18 @@ Contro la base a pari passi: +1,23 ± 0,29 dB, PESQ +0,086 ± 0,025, ESTOI +0,01
 
 **Dove sbagliano tutte.** Tre delle 64 scene contengono risate, pianti o versi lunghi di chi parla (21 clip di prova): lì la 0.1 lascia un errore a −3, −11 e −8 dB, la ricetta nuova a −5, −13 e −14. Le registrazioni buone normali restano buone. Rimedio prima dell'addestramento: 214 persone in più che ridono, piangono e sospirano ([dataset_registry](../datasets/dataset_registry.md)).
 
+**Quanto costa perdere voce.** La ricetta nuova toglie di più, e con il rumore se ne andavano parti deboli della voce: nel canto il 9,1 % delle parti udibili (0.1: 3,2 %). Con la penalità sulla voce persa a 1,5 invece di 0,6, a pari passi:
+
+| | canto | lettori | due persone | in una stanza | voci di studio | errore | PESQ | ESTOI |
+|---|---|---|---|---|---|---|---|---|
+| 0,6 | 9,1 % | 11,0 % | 12,5 % | 5,9 % | 10,2 % | | | |
+| 1,5 | **4,4 %** | 9,1 % | 9,9 % | 4,6 % | 9,1 % | −0,38 ± 0,19 dB | −0,015 ± 0,018 | −0,0023 ± 0,0022 |
+
+Per la notte vale 1,0, la via di mezzo, e una voce su quattro canta invece di una su sette.
+
 ## Pilota
 
-La ricetta definitiva con i dati definitivi, 6000 passi, sulle stesse 80 scene (23 dicembre 2026):
+Forma e dati della notte (ma ancora con penalità 0,6 e meno canto), 6000 passi, sulle stesse 80 scene (23 dicembre 2026):
 
 | Rete | Minuti | errore | PESQ | ESTOI |
 |---|---|---|---|---|
