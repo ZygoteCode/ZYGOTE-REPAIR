@@ -288,7 +288,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network)
             break;
         case ModuleId::DeBleed:
             s.found = text ("The side-chain signal is %.0f dB below the voice", -r.removedDb);
-            set (Param::BleedModel, 0);
+            set (Param::BleedModel, network ? 4 : 0);
             set (Param::BleedStrength, strong ? 75 : 60);
             s.reason = "Follows the path from the side-chain into this microphone and subtracts it.";
             break;

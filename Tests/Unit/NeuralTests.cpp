@@ -368,3 +368,30 @@ TEST_CASE ("De-Reverb: network and prediction multiply, and nothing is lost on t
         CHECK (snrDb (dry, whole, from, n) > snrDb (dry, wet, from, n));
     }
 }
+
+TEST_CASE ("De-Bleed: the reference first, then the network; without a side-chain the network alone", "[neural][engine][bleed]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (6.0 * fs), from = (int) (3.0 * fs);
+    const auto wanted = voice (n, fs), other = voice (n, fs, 210.0);
+    std::vector<float> x (wanted);
+    for (int i = 40; i < n; ++i)
+        x[(size_t) i] += 0.4f * other[(size_t) (i - 40)];
+    const auto run = [&] (double model, bool side) {
+        RepairEngine e;
+        e.prepare (fs, 512);
+        e.setNetwork (ModuleId::DeBleed, constantNetwork (0.5f));
+        return render (with ({ { Param::BleedOn, 1 }, { Param::BleedModel, model }, { Param::BleedLeakage, 40 } }), x, x, fs, 512, &e, side ? &other : nullptr).left;
+    };
+    const auto reference = run (0, true), both = run (4, true), network = run (3, false), alone = run (4, false);
+    CHECK (snrDb (wanted, reference, from, n) > snrDb (wanted, x, from, n) + 3.0);
+    CHECK (alone == network);
+    double difference = 0.0, whole = 0.0;
+    for (int i = from; i < n; ++i)
+    {
+        difference += std::pow (both[(size_t) i] - 0.505f * reference[(size_t) i], 2.0); // 40 dB leave a hundredth
+        whole += reference[(size_t) i] * reference[(size_t) i];
+    }
+    INFO ("network after the reference against half of the reference: " << 10.0 * std::log10 (difference / whole) << " dB");
+    CHECK (difference < 1.0e-4 * whole);
+}

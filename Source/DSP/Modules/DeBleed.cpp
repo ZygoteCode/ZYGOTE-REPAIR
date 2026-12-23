@@ -381,7 +381,7 @@ void DeBleed::suppress (Channel& c, const SpectralFrame& frame) noexcept
     const float over = (float) ZR_TUNED (bleedOver, 1.0) * (0.3f + 3.2f * strength * strength), floor = fastDbToGain (-(float) p.get (Param::BleedLeakage));
     const float memory = std::pow (0.86f + 0.11f * artifact, (float) (layout.hopSeconds() / 0.008));
     // Bleed can start as suddenly as the wanted source: the gain closes at once, the smoothing lies in the prior.
-    const float attack = layout.coefficient (target == Drums ? 0.001 : 0.004), release = layout.coefficient (p.choice (Param::BleedModel) == 0 ? 0.012 : 0.002);
+    const float attack = layout.coefficient (target == Drums ? 0.001 : 0.004), release = layout.coefficient (p.choice (Param::BleedModel) % 4 == 0 ? 0.012 : 0.002);
     const float hit = target == Drums ? std::clamp (voice.onset / 8.0f, 0.0f, 1.0f) * preserve : 0.0f;
     double clean = 0.0, total = 1.0e-20;
     for (int k = 0; k < bins; ++k)
@@ -424,9 +424,14 @@ void DeBleed::suppress (Channel& c, const SpectralFrame& frame) noexcept
 void DeBleed::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
-    const int model = p.choice (Param::BleedModel), channels = frame.channels;
-    if (model == 3 && stage.ready() && networksKnow (p))
+    const int choice = p.choice (Param::BleedModel), channels = frame.channels;
+    const bool network = choice >= 3 && stage.ready() && networksKnow (p);
+    if (network && (choice == 3 || ! frame.hasReference))
         return answer (frame, bins, p.get (Param::BleedLeakage));
+    // With both, the reference comes first and the network cleans what its filter left.
+    const int model = choice == 4 ? 0 : choice;
+    const bool detector = frame.wantDetector;
+    frame.wantDetector = detector && ! network;
     const auto& voice = frame.context->voice->at (frame.time);
     const float n2 = (float) norm;
     if (model == 0 && ! frame.hasReference)
@@ -481,7 +486,7 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
             }
             profileBleed (ch, p);
         }
-        if (model == 2)
+        if (model >= 2)
             gate (ch, frame);
         else
             suppress (ch, frame);
@@ -514,6 +519,12 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     meter.reductionDb.store (reduction, std::memory_order_relaxed);
     meter.activity.store (std::clamp (reduction / 12.0f, 0.0f, 1.0f), std::memory_order_relaxed);
     meter.value.store (model == 1 ? (float) learned.count : 0.0f, std::memory_order_relaxed);
+    if (network)
+    {
+        frame.wantDetector = detector;
+        answer (frame, bins, p.get (Param::BleedLeakage));
+        meter.reductionDb.store (std::min (60.0f, reduction + meter.reductionDb.load (std::memory_order_relaxed)), std::memory_order_relaxed);
+    }
 }
 
 } // namespace zygote::repair

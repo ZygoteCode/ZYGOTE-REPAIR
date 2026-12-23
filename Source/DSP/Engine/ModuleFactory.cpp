@@ -66,7 +66,7 @@ bool usesNetwork (ModuleId m, const ParamSet& p) noexcept
         // Set to a network, whatever the content is; see networksKnow().
         case ModuleId::DePlosive: return p.choice (Param::PlosiveEngine) == 2;
         case ModuleId::DeWind: return p.choice (Param::WindEngine) > 0;
-        case ModuleId::DeBleed: return p.choice (Param::BleedModel) == 3;
+        case ModuleId::DeBleed: return p.choice (Param::BleedModel) >= 3;
         case ModuleId::DeNoise: return p.choice (Param::NoiseMode) >= 4;
         case ModuleId::DeReverb: return p.choice (Param::ReverbEngine) > 0;
         default: return false;
