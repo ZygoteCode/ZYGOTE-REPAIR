@@ -290,6 +290,12 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
                 for (int j = stop + 1; j < std::min (stop + 1 + span, size); ++j)
                     behind += (double) c.det[(std::size_t) j] * c.det[(std::size_t) j];
                 const double rise = powerToDb (behind) - powerToDb (before);
+                // The release of a P, T or K is a click by nature. It comes out of silence and something louder goes on
+                // after it; the ring of a true click dies away. It lasts a millisecond or two, most clicks less. Medians: a tick nearby must not hide the silence.
+                const float silence = median (c.det, std::max (0, start - span), start), later = median (c.det, stop + 1 + span / 2, std::min (stop + 1 + span, size));
+                const double enough = ZR_TUNED (onset0, 18.0) - ZR_TUNED (onsetLong, 6.0) * clamp01 ((length / fs - 0.0006) / 0.0006);
+                const double onset = std::max (0.0, 20.0 * std::log10 ((later + 1.0e-7) / (silence + 1.0e-7)) - enough);
+                multiplier *= 1.0f + set.transient * (float) (onset * ZR_TUNED (onset1, 1.0));
                 multiplier *= 1.0f + set.transient * (float) (std::max (0.0, rise - ZR_TUNED (rise0, 5.0)) * ZR_TUNED (rise1, 0.22));
             }
             if (set.level)

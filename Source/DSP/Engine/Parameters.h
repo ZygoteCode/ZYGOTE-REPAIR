@@ -6,7 +6,8 @@
 
 namespace zygote::repair
 {
-/** The twelve repair modules, in the default processing order. */
+/** The twelve repair modules. The default processing order is in the parameter table: almost this one, but the wind goes
+    before the plosives, or every gust would look like one. */
 enum class ModuleId
 {
     DeClip = 0,

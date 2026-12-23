@@ -44,6 +44,7 @@ void SpectralDePlosive::reset() noexcept
     past.fill (-90.0f);
     at = event = holdOff = quiet = 0;
     low = mid = -90.0;
+    around = 0.0;
     known = false;
     strongest = burstDb = -120.0f;
     share = talking = pitch = 0.0f;
@@ -95,7 +96,11 @@ void SpectralDePlosive::detect (const SpectralFrame& frame) noexcept
     for (int k = split + 1; k < std::max (split + 2, layout.bin (260.0) + 1); ++k)
         above += power[(std::size_t) k];
     const double airy = clamp01 ((powerToDb (bottom) - powerToDb (above) - ZR_TUNED (psAiryFrom, -7.0)) / ZR_TUNED (psAiryWidth, 6.0)) * ZR_TUNED (psAiry, 6.0);
-    const double explained = std::max (usualLow, mid + usualDifference) - airy;
+    // Wind and rumble have bursts all the time: only what stands out of the last seconds is a plosive.
+    const double unsteady = powerToDb (around) + ZR_TUNED (psAround, 4.0);
+    if (event == 0)
+        around += (1.0 - std::exp (-step / ZR_TUNED (psAroundTime, 1.0))) * (bottom - around);
+    const double explained = std::max (std::max (usualLow, mid + usualDifference) - airy, unsteady + low - powerToDb (bottom));
     holdOff = std::max (0, holdOff - 1);
     if (event == 0 && holdOff == 0 && low > explained + margin && low - earlier > ZR_TUNED (psRise, 7.277) && low > -62.0)
     {

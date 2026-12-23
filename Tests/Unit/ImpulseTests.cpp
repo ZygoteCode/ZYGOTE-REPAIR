@@ -74,6 +74,47 @@ TEST_CASE ("De-Click keeps percussive onsets", "[declick][transient]")
     CHECK (fidelity > 35.0);
 }
 
+TEST_CASE ("De-Click tells the release of a stop consonant from a click", "[declick][transient]")
+{
+    // Silence, a pulse of 1.5 ms, breath noise, voice: a P. The same pulse in a pause with nothing after it: a click.
+    const double fs = 48000.0;
+    const int n = 240000;
+    const auto spoken = voice (n, fs);
+    auto x = gaussian (n, 5u, 0.0002f);
+    auto breathNoise = gaussian (n, 6u, 0.5f); // dark, as it sounds behind closed lips
+    for (int pass = 0; pass < 3; ++pass)
+        for (int i = 1; i < n; ++i)
+            breathNoise[(size_t) i] = breathNoise[(size_t) i - 1] + 0.12f * (breathNoise[(size_t) i] - breathNoise[(size_t) i - 1]);
+    const auto pulse = [&x] (int at) {
+        for (int i = 0; i < 72; ++i)
+            x[(size_t) (at + i)] += 1.0f * (float) (std::exp (-i / 20.0) * std::cos (i * 0.12));
+    };
+    std::vector<int> consonants, clicks;
+    for (int k = 1; k < 12; k += 3)
+    {
+        const int from = 15360 * k + 5000, to = 15360 * k + 10560; // a syllable without its beginning
+        for (int i = from; i < to; ++i)
+            x[(size_t) i] += spoken[(size_t) i];
+        for (int i = from - 900; i < from; ++i)
+            x[(size_t) i] += breathNoise[(size_t) i];
+        pulse (from - 972);
+        consonants.push_back (from - 972);
+        pulse (to + 15000);
+        clicks.push_back (to + 15000);
+    }
+    const auto out = render (with ({ { Param::ClickOn, 1 } }), x, x, fs);
+    for (const int c : consonants)
+    {
+        INFO ("consonant at " << c << ": change " << -snrDb (x, out.left, c - 10, c + 100) << " dB");
+        CHECK (snrDb (x, out.left, c - 10, c + 100) > 30.0);
+    }
+    for (const int c : clicks)
+    {
+        INFO ("click at " << c << ": left " << rmsDb (out.left, c - 10, c + 100) << " of " << rmsDb (x, c - 10, c + 100) << " dB");
+        CHECK (rmsDb (out.left, c - 10, c + 100) < rmsDb (x, c - 10, c + 100) - 30.0);
+    }
+}
+
 TEST_CASE ("De-Crackle lowers dense crackle on music-like tones", "[decrackle]")
 {
     const double fs = 48000.0;

@@ -110,6 +110,11 @@ rifiutato. L'ultimo termine paga da solo la lunghezza: non serve una penalità a
 **Eccitazione della voce.** Se la zona dista un periodo da una chiusura glottidale, il residuo atteso viene dal periodo
 precedente e si sottrae prima del confronto: un impulso glottidale non è un click.
 
+**Click o consonante? [originale].** Il rilascio di una P, T o K è un click per natura. Lo tradisce ciò che sta attorno: esce dal
+silenzio e *dopo* continua qualcosa di più forte (soffio, voce), mentre la coda di un click vero si spegne. Si confrontano le mediane
+prima dell'evento e nella seconda metà del tratto che segue: oltre 18 dB di salita (12 per eventi più lunghi di 1,2 ms) la soglia cresce in
+fretta. Su 40 voci pulite il cambio più grande scende da −20 a −34 dB; la riparazione dei click veri resta uguale.
+
 **Thump.** Stesse formule sul segnale decimato di 16, dove un colpo a bassa frequenza è corto.
 
 ## 3. De-Ess
@@ -194,7 +199,9 @@ spettro medio.
 
 **Trovarla.** Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il
 suo livello medio attuale più la differenza abituale **[originale]**. Un evento comincia quando il livello basso supera
-questo valore di un margine e sale in fretta; finisce quando il soffio stimato torna sotto ciò che c'era prima, o quando dura
+questo valore di un margine e sale in fretta. Il margine scende di 6 dB se lo spettro è più forte in fondo, com'è l'aria; e un
+evento deve spiccare sull'ultimo secondo, perché vento e rumble hanno raffiche di continuo. Per lo stesso motivo il vento si toglie
+prima delle esplosive. L'evento finisce quando il soffio stimato torna sotto ciò che c'era prima, o quando dura
 troppo (vento, musica: da lì in poi non si tocca).
 
 **Motore spettrale: banco di forme [originale].** Un soffio è turbolenza filtrata: cambiano solo il livello $g$ e l'angolo $f_c$. Dodici
@@ -229,6 +236,11 @@ $$ \rho^2(k)=\frac{|\langle X(k,t)X^*(k,t-L)\rangle|^2}{\langle|X(k,t)|^2\rangle
 vicino a 1 per qualunque suono che mantiene la fase (note, armoniche), vicino a 0 per la turbolenza. Il modulo agisce
 solo se, mediata su 0,2 s, la quota di bassa frequenza *senza* memoria è alta: una linea di basso passa intatta (cambio
 misurato −138 dB), anche se i suoi attacchi per un attimo non hanno memoria. La retta serve a questa decisione.
+
+**Voce o aria? [originale].** Anche una voce maschile bassa e ruvida, alla fine di una frase, non ha memoria di fase. L'aria in
+movimento però è più forte *in fondo* (sotto 62 Hz), una voce alla sua fondamentale: sotto una voce conta solo la turbolenza con quella
+forma; in una pausa conta qualunque turbolenza (i registratori con taglio basso tolgono proprio il fondo). Mentre la voce copre tutto,
+la convinzione resta ferma: non è né una prova né il contrario. Prima di questa regola 11 voci pulite su 24 cambiavano, ora nessuna in modo udibile.
 
 **Quanto vento? Livello per forma [originale].** Una raffica cambia il livello del vento di continuo, la **forma** del suo spettro quasi
 per niente. Sotto 60 Hz la voce non esiste, quindi lì il livello $\Lambda(t)$ si sente sempre, anche mentre si parla. Nel rapporto

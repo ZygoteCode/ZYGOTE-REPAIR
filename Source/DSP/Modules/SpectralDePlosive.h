@@ -40,7 +40,7 @@ private:
     // detection
     std::array<float, kPast> past {}; // low level, dB
     int at = 0, event = 0, holdOff = 0, quiet = 0;
-    double low = -90, mid = -90, usualLow = -40, usualDifference = -2, before = -60;
+    double low = -90, mid = -90, usualLow = -40, usualDifference = -2, before = -60, around = 0;
     bool known = false;
     float strongest = -120.0f, share = 0.0f;
     std::int64_t since = 0;
