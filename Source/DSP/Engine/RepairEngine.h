@@ -87,6 +87,7 @@ public:
         std::array<float, kNumModules> reductionDb {}, activity {}, value {}, load {};
         std::array<int, kNumModules> moduleLatency {}, upstream {};
         std::array<bool, kNumModules> active {}, spectral {};
+        std::array<bool, kNumModules> alone {}; // set to a neural engine, but there is no model: the signal processing works
         std::array<float, kCurvePoints> noiseCurve {}, gainCurve {};
         bool curvesValid = false;
         std::int64_t time = 0; // input-clock time of the last input sample

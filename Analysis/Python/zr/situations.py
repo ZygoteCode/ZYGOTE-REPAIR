@@ -197,7 +197,7 @@ def make(recipe, seed, seconds=6.0):
     """(what the plug-in gets, what should come out, side-chain or None)"""
     for k in range(12):  # rare events may be missing by chance: then another recording
         y, t, side = _make(recipe, seed + 100003 * k, seconds)
-        if np.sum((y - t) ** 2) > 1e-6 * np.sum(t ** 2) or "=" not in recipe:
+        if np.sum((y - t) ** 2) > (3e-5 if "breath=" in recipe else 1e-6) * np.sum(t ** 2) or "=" not in recipe:
             break
     return y, t, side
 

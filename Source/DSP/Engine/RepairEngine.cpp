@@ -473,6 +473,7 @@ void RepairEngine::configureModules() noexcept
                 }
                 tele.active[m] = true;
                 tele.spectral[m] = s.spectral;
+                tele.alone[m] = usesNetwork ((ModuleId) m, params) && ! hasNetwork ((ModuleId) m);
                 tele.moduleLatency[m] = s.spectral ? (j == 0 ? s.layout.latency : 0) + s.lag[(std::size_t) j] * s.layout.hop : s.latency;
                 tele.upstream[m] = s.upstream;
             }
