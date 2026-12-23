@@ -146,6 +146,19 @@ TEST_CASE ("The assistant fixes a clipping level that a filter has blurred", "[a
     CHECK (p.get (Param::ClipThreshold) > wanted - 3.0);
 }
 
+TEST_CASE ("The assistant tells blasts of P and B from wind", "[assistant][plosive]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs);
+    auto x = voice (n, fs);
+    for (int k = 0; k < 7; ++k)
+        burst (x, (int) ((1.3 + 1.05 * k) * fs), (int) (0.07 * fs), 45.0, 60.0, fs, 0.5f, 20u + (std::uint32_t) k);
+    const auto r = examine (x, x, fs);
+    INFO (readings (r));
+    REQUIRE (used (r, ModuleId::DePlosive)); // before the wind is looked for, which would take the blasts away
+    CHECK (r.before[(size_t) ModuleId::DePlosive].perMinute > 25.0f);
+}
+
 TEST_CASE ("The assistant does not look for a mouth in music", "[assistant][music]")
 {
     const double fs = 48000.0;

@@ -25,8 +25,8 @@ First release.
 
 - Four networks of 1.5 million weights, trained from scratch for this plug-in on openly licensed data: noise, reverberation, wind with plosives, bleed. They run
   on the processor, inside the common transform, and never wait for a graphics card.
-- Neural and Hybrid engines in De-Noise, De-Reverb and De-Wind; neural engines in De-Plosive and De-Bleed. With *Content: Music* or *Mixed* the
-  signal processing works in their place.
+- Defaults follow the measurements: the network alone in De-Noise, De-Wind and De-Plosive; prediction and network one on top of the other in De-Reverb; reference first, then the
+  network where something leaks, in De-Bleed. The signal processing can be chosen everywhere, and works by itself with *Content: Music* or *Mixed*.
 - Models view: origin, licence, training data, measured result and checksum of every network; own files can be installed and removed.
   Damaged or foreign files are refused.
 
@@ -39,7 +39,7 @@ First release.
 ### Interface and presets
 
 - Overview with waveform, defect marks and spectrum, spectrogram, routing, performance, assistant and models; undo, A/B, delta, gain match.
-- Factory presets for more than a hundred situations. Each was tuned on some recordings and checked on others; one that did not help was left out.
+- 386 factory presets for 130 situations. Each was tuned on some recordings and checked on others; one that did not help was left out.
 
 ### Known limits
 

@@ -550,9 +550,12 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         if (nobody)
             settings.set (Param::Content, 1.0);
         music = settings.choice (Param::Content) == 1;
-        for (const auto m : kRound)
+        std::vector<ModuleId> round (std::begin (kRound), std::end (kRound));
+        bool bursts = false;
+        for (std::size_t k = 0; k < round.size(); ++k)
         {
             Examination e;
+            const auto m = round[k];
             const auto i = (std::size_t) m;
             if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)))
             {
@@ -567,6 +570,15 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                     report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
                 auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (settings), music);
+                // Wind blows most of the time. Air that comes in short bursts is more likely a P or a B: then these are looked for
+                // first, before anything has been taken away, and the wind once more in what they leave.
+                if (m == ModuleId::DeWind && s.use && e.reading.busy < 0.68f && ! bursts)
+                {
+                    bursts = true;
+                    std::swap (round[k], round[k + 1]);
+                    --k;
+                    continue;
+                }
                 if (music && ! s.settings.empty())
                     s.settings.emplace_back (Param::Content, 1.0f);
                 if (separate && ! s.settings.empty())
