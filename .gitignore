@@ -35,3 +35,4 @@ __pycache__/
 # Raw research notes stay local; the curated documents are in docs/
 /docs/research/notes/
 /ML/exports/
+/Presets/parts/

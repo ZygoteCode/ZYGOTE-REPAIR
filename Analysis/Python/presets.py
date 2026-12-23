@@ -1,0 +1,344 @@
+"""Builds and checks the factory presets.
+
+    python Analysis/Python/presets.py build [part/parts] [name=text] [plain | networks]
+                                                                        searches the settings, writes Presets/parts/*.json
+                                                                        (only those without, or with modules that have a network)
+    python Analysis/Python/presets.py join                              Presets/factory.json and docs/validation/preset_results.md
+
+Every preset belongs to a situation: a kind of voice with a kind of damage (zr/situations.py). Its settings are searched on
+four recordings of that situation and measured on four others, with other voices, noises and rooms. From the settings that
+work best come a gentle and a strong version. A preset that does not help on the second set is not written."""
+import json
+import os
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+
+from zr import metrics as ME, situations as S
+from zr.render import ROOT, Job, render, table
+
+FS, SECONDS = 48000, 6.0
+OUT = ROOT / "Presets"
+MODULE = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb",
+          "mouth": "Mouth De-Click", "breath": "De-Breath", "ess": "De-Ess"}
+NETS = {m: str(ROOT / "Models" / f) for m, f in (("De-Noise", "noise.zrn"), ("De-Reverb", "reverb.zrn"), ("De-Wind", "wind.zrn"), ("De-Plosive", "wind.zrn"), ("De-Bleed", "bleed.zrn")) if (ROOT / "Models" / f).exists()}
+
+# What the search may try for a module when a preset says nothing else: (settings, settings, ...), from careful to deep.
+GRID = {
+    "noise": [dict(noiseReduction=r) for r in (8, 12, 16, 20, 24)],
+    "reverb": [dict(reverbAmount=a, reverbTail=t) for a, t in ((45, 12), (60, 18), (75, 24), (90, 30))],
+    "click": [dict(clickSensitivity=s) for s in (30, 40, 50, 60)],
+    "crackle": [dict(crackleSensitivity=s, crackleDensity=d) for s, d in ((40, 40), (50, 50), (55, 65), (65, 80))],
+    "hum": [dict(humReduction=r, humHarmonics=h) for r, h in ((36, 16), (48, 16), (48, 32))],
+    "wind": [dict(windReduction=r) for r in (14, 20, 28)],
+    "plosive": [dict(plosiveSensitivity=s) for s in (40, 50, 65)],
+    "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((50, 12), (60, 18), (75, 26))],
+    "mouth": [dict(mouthSensitivity=s) for s in (40, 50, 65)],
+    "breath": [dict(breathReduction=r) for r in (8, 12, 18, 26)],
+    "ess": [dict(essTarget=t) for t in (-9, -12, -15)],
+    "clip": [dict(clipMethod="Autoregressive"), dict(clipMethod="Hybrid")],
+}
+ENGINE = {"noise": ("noiseMode", ("Voice", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive")}
+# How the gentle and the strong version follow from the best one.
+LESS = {"noiseReduction": 0.62, "reverbAmount": 0.7, "reverbTail": 0.65, "windReduction": 0.65, "breathReduction": 0.6, "bleedLeakage": 0.65, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.6}
+MORE = {"noiseReduction": 1.4, "reverbAmount": 1.3, "reverbTail": 1.4, "windReduction": 1.4, "breathReduction": 1.6, "bleedLeakage": 1.45, "bleedStrength": 1.25, "essRange": 1.4}
+SHIFT = {"clickSensitivity": (-10, 12), "crackleSensitivity": (-10, 12), "mouthSensitivity": (-12, 15), "plosiveSensitivity": (-12, 15), "essTarget": (2.5, -3), "breathSensitivity": (-10, 12)}
+
+V, N, R, C, B, E, L, D_, W, X = "Voice Restoration", "Noise", "De-Reverb", "Click & Mouth", "Breath", "De-Ess", "De-Clip", "De-Bleed", "Wind & Plosive", "Combined"
+# category | name | situation | modules, with fixed settings in brackets | what it is for | limits
+LIST = f"""
+{V} | Clean Studio Voice | any roomtone=42..50 ess=4 breath=3:-30..-22:8 | noise breath ess | Light polish for a voice that is already good. | Do not expect it to repair anything.
+{V} | Noisy Home Recording | any computer=20..28 room=.3..5:5..9 hum=50:36..44 | hum noise reverb | A voice recorded at home beside a computer. | Barking dogs and slamming doors stay.
+{V} | Bedroom Recording | any roomtone=26..34 room=.25..4:5..9 mouth=2:-34..-22 | noise reverb mouth | Soft room, soft noise, small mouth sounds. | A room with hard walls needs a De-Reverb preset.
+{V} | Laptop Microphone | any fan=18..26 room=.35..6:2..6 band=150..9000 | noise reverb | Thin, roomy and noisy sound of a built-in microphone. | What the microphone did not record cannot come back.
+{V} | USB Microphone | any hiss=26..34 roomtone=30..36 plosive=2:-6..2 | noise plosive | Hiss of a cheap converter, a few pops. | Whine with a fixed pitch may need more De-Hum harmonics.
+{V} | Dynamic Microphone | dark roomtone=30..38 plosive=3:-3..5 | plosive noise | Close speech with pops and a little preamplifier noise. | Tone is not changed: use an equaliser after it.
+{V} | Condenser Microphone | bright roomtone=28..36 mouth=3:-34..-20 ess=6 breath=3:-28..-20:8 | noise mouth breath ess | A detailed microphone shows everything: mouth, breath, S. | Not for noisy rooms.
+{V} | Broadcast Voice | close roomtone=34..42 breath=4:-26..-16:12 ess=7 plosive=2:-4..3 | plosive noise breath ess | Tight and even, ready for a compressor. | Meant for one speaker.
+{V} | Podcast Voice | any roomtone=26..34 room=.25..4:5..9 breath=3:-26..-18:10 plosive=2:-4..4 | plosive noise reverb breath | The usual small problems of a spoken recording. | For strong noise use the Noise presets.
+{V} | Audiobook Voice | any roomtone=32..40 mouth=4:-34..-20 breath=3:-28..-18:12 | noise mouth breath | Quiet pauses, no clicks, soft breaths over hours. | Keep the same preset for the whole book.
+{V} | Streaming Voice | any fan=20..28 typing=26..32 | noise[quality=Live] | Low latency for live speech beside a computer. | Single key strokes stay audible.
+{V} | Interview Voice | any roomtone=22..30 room=.35..6:3..7 | noise reverb | Two people in an ordinary room. | Every voice gets the same treatment.
+{V} | Telephone Voice | any band=300..3400 hiss=18..26 | noise | Narrow telephone sound with line noise. | The missing highs and lows stay missing.
+{V} | Video Call Voice | any fan=18..26 room=.3..55:3..7 band=100..8000 | noise[quality=Live] reverb | Speech from a call, low latency. | Drop-outs of the connection are not filled.
+{V} | Outdoor Voice | any outdoor=16..24 | wind noise | Speech in the open with distant traffic and some wind. | A passing motorcycle stays.
+{V} | Whisper Recording | whisper roomtone=18..26 | noise | Whispering has no pitch: noise is lowered with care. | Strong reduction would eat the whisper itself.
+{V} | Spoken Word | any roomtone=28..36 room=.3..5:4..8 breath=3:-26..-18:8 | noise reverb breath | Stage and poetry: the room is lowered, not removed. | Breaths stay on purpose.
+{V} | Male Voice | male roomtone=26..34 hum=50:32..40 plosive=2:-4..4 | hum plosive noise | Low voices hide hum and pops near their pitch. | A bass voice below 70 Hz: check the low end.
+{V} | Female Voice | female roomtone=26..34 ess=7 breath=3:-28..-20:8 | noise breath ess | Higher voices show S and breaths first. | Very dark voices do not need the De-Ess part.
+{V} | Bright Voice | bright hiss=28..36 ess=7 mouth=2:-34..-22 | noise mouth ess | Keeps the brightness, lowers what makes it sharp. | Does not darken the voice.
+{V} | Dark Voice | dark brown=24..32 room=.3..5:4..8 | noise reverb | Rumble and room under a dark voice. | Does not add brightness.
+{V} | Intimate Voice | close soft mouth=5:-32..-18 breath=4:-26..-16:8 roomtone=24..30 | noise mouth breath | Very close and quiet: mouth sounds and breath in front. | Breaths stay audible on purpose.
+{V} | Aggressive Voice | any clip=soft:7 plosive=3:0..7 ess=8 | clip plosive ess | Loud delivery that overloads the microphone a little. | Heavy clipping needs a De-Clip preset.
+{V} | Soft Voice | soft roomtone=16..24 hiss=26..32 | noise | A quiet voice close to the noise. | Raise the level after the repair, not before it.
+{V} | Compressed Voice | any aircon=30..36 comp=10 breath=3:-26..-18:10 | noise breath | Compression has pulled noise and breaths up. | The compression itself stays.
+{N} | Broadband Hiss | any hiss=16..28 | noise | Steady hiss of preamplifiers and converters. | Very bright voices: lower the reduction.
+{N} | Fan Noise | any fan=12..26 | noise | Fans of computers, projectors, rooms. | A rattling fan stays partly audible.
+{N} | Air Conditioning | any aircon=12..24 | noise | Low rush with a faint tone. | Switching on and off is followed within a second.
+{N} | Computer Noise | any computer=12..24 | noise | Fan, drive whine and a high tone together. | Very loud whine: add De-Hum.
+{N} | Street Noise | any street=10..20 | wind noise | Distant traffic with passing cars. | Horns and voices stay.
+{N} | Traffic Noise | any traffic=8..18 | wind noise | Low rumble of traffic. | Trucks passing close by are only lowered.
+{N} | Room Noise | any roomtone=16..28 | noise | The quiet sound every room has. | Some of it is left so that pauses do not sound dead.
+{N} | Static Noise | any static=14..24 | crackle noise | Crackling static with changing level. | Single loud cracks: use De-Click.
+{N} | Electrical Noise | any electrical=14..24 hum=50:24..34 | hum noise | Buzz of dimmers and power supplies. | Set 60 Hz where the mains has it.
+{N} | Background Crowd | any crowd=8..18 | noise | People talking behind the speaker. | Voices next to the microphone cannot be told from the speaker.
+{N} | Outdoor Noise | any outdoor=10..20 | wind noise | Traffic, air and distance. | Birds stay.
+{N} | Windy Recording | any wind=2..12 roomtone=26..32 | wind noise | Wind and general noise together. | Gusts that overload the microphone need De-Clip first.
+{N} | Hum 50 Hz | any hum=50:14..28 | hum[humMode=50 Hz] | Mains hum in Europe, Asia, Africa, Australia. | Not for 60 Hz countries.
+{N} | Hum 60 Hz | any hum=60:14..28 | hum[humMode=60 Hz] | Mains hum in the Americas and parts of Asia. | Not for 50 Hz countries.
+{N} | Harmonic Hum | any hum=50:14..26:28 | hum[humMode=Auto] | Buzz with many harmonics. | A bass that plays the same notes loses some of them.
+{N} | Radio Interference | any radio=14..24 | hum noise | Whistle and pulses of a transmitter. | A radio programme with speech cannot be separated.
+{N} | Recording Noise | any tape=16..28 | noise | Tape noise and noise of old recorders. | Wow and flutter are not corrected.
+{N} | High Noise Floor | any white=12..20 | noise | Recorded far too low, then turned up. | Below 10 dB of distance the voice suffers as well.
+{N} | Low SNR Recording | any pink=4..12 | noise | Voice and noise almost at the same level. | The voice becomes clearer, not natural.
+{N} | Extreme Noise | any street=0..6 white=6..12 | wind noise | Last resort to understand what is said. | Expect artefacts.
+{R} | Small Room | any room=.25..4:3..7 roomtone=36..44 | reverb | Short, boxy sound of a small room. | Strong colouration of the walls stays.
+{R} | Bedroom | any room=.3..45:3..7 roomtone=34..42 | reverb noise | A furnished room at some distance. | Closer is better than any repair.
+{R} | Kitchen | any room=.5..75:1..5 roomtone=32..40 | reverb noise | Hard surfaces, much bright tail. | Fridges: add a Noise preset.
+{R} | Bathroom | any room=.7..1.1:0..4 roomtone=36..44 | reverb | Tiles all around. | Its strong resonances are only lowered.
+{R} | Hall | any room=1.2..1.8:0..5 roomtone=34..42 | reverb | Long, dense tail. | Speech from the back row stays distant.
+{R} | Large Room | any room=.8..1.2:0..5 roomtone=34..42 | reverb | Meeting halls, classrooms. | Loudspeaker echoes stay.
+{R} | Studio Room | any room=.2..35:6..10 | reverb | A treated room that is still audible. | Little to do, little done.
+{R} | Office | any room=.45..7:2..6 aircon=28..36 | reverb noise | Office with ventilation. | Colleagues stay: see Background Crowd.
+{R} | Church | any room=2..3:0..5 roomtone=34..42 | reverb | Very long tail. | Overlapping words stay a little blurred.
+{R} | Outdoor Reflections | any room=.4..8:7..11 outdoor=24..30 | reverb wind noise | Walls and houses around the speaker. | A clear single echo is not removed.
+{R} | Long Reverb | any room=1.5..2.5:1..6 | reverb | For tails above one and a half seconds. | Too strong for small rooms.
+{R} | Early Reflection Control | any room=.3..5:0..4:18 | reverb[reverbEarly=60] | Acts sooner after the direct sound: less box. | The voice becomes drier and thinner.
+{R} | Late Tail Reduction | any room=.7..1.3:3..8:70 | reverb[reverbEarly=10] | Keeps the room, lowers only its tail. | Not for boxy sound.
+{R} | Dialogue Dereverb | any room=.4..8:1..6 roomtone=30..38 | reverb noise | Film dialogue recorded too far away. | Match the room of the other takes afterwards.
+{R} | Vocal Dereverb | sing room=.5..1:3..8 | reverb[reverbMode=Voice] | Sung voice, held notes stay whole. | Reverb added on purpose is removed as well.
+{C} | Light Clicks | any click=digital:.6:.15 | click | Few, quiet clicks. | Mouth sounds: see Mouth Clicks.
+{C} | Heavy Clicks | any click=digital:3:.7 | click | Many loud clicks. | Damage longer than a few milliseconds is only softened.
+{C} | Digital Clicks | any click=digital:2:.4 | click[clickMode=Digital] | Clock errors and bad cuts: single wrong samples. | Drop-outs: see Recording Glitches.
+{C} | Vinyl Clicks | any click=vinyl:2.5:.4 crackle=20:.12 | click[clickMode=Vinyl] crackle | Dust and scratches of a record. | Groove noise: add Surface Noise.
+{C} | Mouth Clicks | any mouth=4:-34..-18 | mouth | Tongue and lips between the words. | Very dry mouths: see Dry Mouth.
+{C} | Lip Smacks | any mouth=3:-26..-14 | mouth[mouthSize=26] | Louder, longer sounds when the mouth opens. | Kisses are left alone.
+{C} | Tongue Clicks | any mouth=3:-28..-16 | mouth[mouthSize=12] | Short clicks at the start of words. | T and K are protected.
+{C} | Dry Mouth | any mouth=8:-34..-18 | mouth | Dense small clicks through the whole take. | Water helps more.
+{C} | Repeated Clicks | any click=vinyl:6:.35 | click | A scratch or a cable that clicks all the time. | A regular tick of a clock needs editing.
+{C} | Crackle | any crackle=70:.18 | crackle | Constant small ticks. | Strong single clicks: add De-Click.
+{C} | Dense Crackle | any crackle=220:.3 | crackle | Heavy crackle of a worn record. | The highs become a little softer.
+{C} | Surface Noise | any crackle=60:.12 tape=20..28 | crackle noise | Crackle and groove noise together. | Rumble: add De-Wind.
+{C} | Recording Glitches | any glitch=3 click=digital:1:.4 | click | Short drop-outs and jumps of a digital transfer. | Gaps above 3 ms stay audible.
+{C} | Transient Repair | any click=thump:1.5:.5 | click[clickMode=Thump] | Knocks on the table or the stand. | A drum is also a knock: not for music.
+{C} | Extreme Click Repair | any click=vinyl:5:.8 crackle=150:.3 click=vinyl:5:.8 | click crackle | Badly scratched material. | Expect losses in the consonants.
+{B} | Natural Breath | any breath=4:-28..-16:7 | breath[breathMode=Natural] | Breaths a little lower, still breathing. | Will not make a voice breathless.
+{B} | Soft Breath | any breath=4:-32..-22:7 | breath[breathMode=Natural,breathSensitivity=60] | Quiet breaths that a compressor would raise. | Needs a quiet room.
+{B} | Strong Breath | any breath=4:-20..-10:14 | breath[breathMode=Controlled] | Loud, close breaths. | Breaths inside words stay.
+{B} | Loud Inhalation | any breath=3:-18..-8:14 | breath[breathMode=Controlled] | Gasps before a phrase. | Snorts and sniffs are only lowered.
+{B} | Long Exhalation | any breath=3:-24..-14:14 | breath[breathMode=Controlled,breathMax=2500] | Long breaths out after a phrase. | A voice fading into breath is protected.
+{B} | Podcast Breath | any breath=4:-26..-14:12 roomtone=32..38 | breath noise | Even breaths for conversation. | One setting for all speakers.
+{B} | Audiobook Breath | any breath=4:-28..-16:16 roomtone=36..42 | breath noise | Breaths almost gone, pauses stay natural. | Check whispered passages.
+{B} | Singing Breath | sing breath=3:-24..-12:9 | breath[breathMode=Natural] | Breaths of a singer, lowered with the phrase. | Breathy singing is protected.
+{B} | Breath Control | any breath=5:-30..-10:12 | breath[breathMode=Controlled] | Brings loud and quiet breaths to one level. | Does not remove them.
+{B} | Breath Removal | any breath=4:-28..-12 | breath[breathMode=Remove] | No breaths at all. | Sounds artificial in slow speech.
+{E} | Natural Sibilance | any ess=5 | ess | Slightly strong S brought in line. | Dull recordings need no De-Ess.
+{E} | Aggressive S | any ess=11 | ess | Piercing S and SH. | A lisp cannot be corrected.
+{E} | Bright Female S | female bright ess=8 | ess | High, sharp S above 6 kHz. | Not for low voices.
+{E} | Bright Male S | male bright ess=8 | ess | S between 4 and 7 kHz. | Not for high voices.
+{E} | Long Sibilance | any ess=8 | ess[essRelease=90] | S that lasts and lasts. | Fast speech: use Short Sibilance.
+{E} | Short Sibilance | any ess=8 | ess[essAttack=0.5,essRelease=30] | T, TS and short S. | May soften consonants of quiet voices.
+{E} | Singing Sibilance | sing ess=8 | ess | S in sung phrases, held notes stay. | Whistles are not S.
+{E} | Podcast De-Ess | close ess=7 roomtone=34..40 | ess noise | Close speech for headphones. | Not for telephone sound.
+{E} | Extreme Sibilance | any ess=14 | ess | S far above the voice. | Some sharpness stays, or the words would suffer.
+{L} | Soft Clipping | any clip=soft:9 | clip[clipSeverity=70] | Rounded peaks of a tape or a tube. | Rounded peaks have no exact edge: the gain is small.
+{L} | Hard Clipping | any clip=hard:9 | clip | Flat peaks. | Lower the output: the peaks come back.
+{L} | ADC Clipping | any clip=adc:7 | clip | Overloaded converter. | Rounded peaks before the converter: Soft Clipping.
+{L} | Digital Distortion | any clip=hard:13 | clip | Strong overload in the computer. | Data-reduced files clip in another way.
+{L} | Vocal Clipping | sing clip=hard:8 | clip | A singer louder than expected. | Distortion of the microphone itself stays.
+{L} | Music Clipping | sing music=8 clip=hard:8 | clip[clipMethod=Hybrid] | A mixture that was recorded too loud. | Loudness of a mastered song is not clipping.
+{L} | Extreme Clipping | any clip=hard:18 | clip[clipMethod=Hybrid] | Most peaks are gone. | A guess where nothing was recorded.
+{D_} | Drum Bleed | any bleed=drums:4..14 | bleed | Drums in the vocal microphone; side-chain: the drums. | Needs the drum signal in the side-chain.
+{D_} | Snare Bleed | any bleed=snare:4..14 | bleed | The snare in another microphone; side-chain: the snare. | Needs the side-chain.
+{D_} | Cymbal Bleed | any bleed=cymbals:6..16 | bleed | Cymbals over a voice; side-chain: overheads. | Needs the side-chain.
+{D_} | Vocal Bleed | any bleed=voice:6..16 | bleed | Another singer; side-chain: the other microphone. | Needs the side-chain.
+{D_} | Guitar Bleed | any bleed=guitar:6..16 | bleed | A guitar in the voice; side-chain: the guitar. | Needs the side-chain.
+{D_} | Room Microphone Bleed | any bleed=music:4..12 room=.4..7:3..7 | bleed | The band in a distant microphone. | The side-chain should be a dry mix.
+{D_} | Instrument Bleed | any bleed=instrument:6..16 | bleed | Any instrument with a microphone of its own. | Needs the side-chain.
+{D_} | Dialogue Bleed | any bleed=voice:8..18 roomtone=32..40 | bleed noise | Two speakers, two microphones. | Use one instance per microphone.
+{W} | Light Wind | any wind=14..24 | wind | A breeze at the microphone. | A wind shield is better.
+{W} | Heavy Wind | any wind=-4..6 | wind | Wind louder than the voice. | The lowest part of the voice is rebuilt only in part.
+{W} | Low-Frequency Wind | any wind=4..14 | wind[windFocus=400] | Rumble only; everything above stays as it is. | Rustling stays.
+{W} | Outdoor Dialogue | any wind=8..16 outdoor=18..26 | wind noise | Film dialogue outside. | Cloth noise of a lavalier stays.
+{W} | Microphone Wind | any wind=2..12 plosive=2:-3..4 | wind plosive | Breath and wind on an open capsule. | Handling noise: Transient Repair.
+{W} | Soft Plosives | any plosive=4:-9..-2 | plosive | Small pops of P and B. | Turning the microphone away is better.
+{W} | Heavy Plosives | any plosive=5:2..9 | plosive | Strong blasts. | Blasts that clip need De-Clip first.
+{W} | P and B Repair | any plosive=5:-4..5 | plosive | Everyday pops of close speech. | -
+{W} | Vocal Pop | sing plosive=3:-2..6 | plosive | Pops of a singer close to the microphone. | Kick drums in the same track are blasts as well.
+{W} | Extreme Plosive Repair | close plosive=6:4..11 | plosive | No pop shield, lips at the grille. | The first pitch period of the word may suffer.
+{X} | Full Podcast Repair | any fan=22..30 room=.3..5:4..8 breath=3:-24..-16:10 plosive=2:-3..4 mouth=2:-32..-20 ess=6 | plosive noise reverb mouth breath ess | Everything a home podcast needs. | Several small steps, about 70 ms of latency.
+{X} | Full Voiceover Repair | close roomtone=26..34 mouth=3:-32..-20 breath=3:-26..-16:12 ess=7 plosive=2:-3..4 | plosive noise mouth breath ess | Clean, close, no distractions. | Choose the take first, then repair it.
+{X} | Full Audiobook Repair | any roomtone=28..36 hum=50:36..42 mouth=4:-32..-20 breath=4:-28..-16:14 | hum noise mouth breath | For long recordings with the same problems. | Check every chapter.
+{X} | Outdoor Interview Repair | any street=16..24 wind=10..18 plosive=2:-3..4 | wind plosive noise | Street interviews. | The interviewer's voice gets the same treatment.
+{X} | Home Studio Repair | any computer=24..32 room=.25..4:5..9 hum=50:34..42 ess=5 | hum noise reverb ess | Computer, room and mains in a small studio. | -
+{X} | Professional Dialogue Repair | any roomtone=24..32 room=.4..7:3..7 click=digital:.6:.3 | click noise reverb | Location sound for film. | Leaves some room for the mix.
+{X} | Noisy Singing Voice | sing roomtone=20..28 breath=2:-24..-14:8 | noise breath | A good performance in a bad room. | Held notes are protected; very soft ones may lose air.
+{X} | Damaged Vocal Recording | any clip=hard:7 click=digital:1.5:.4 roomtone=24..32 | clip click noise | Overload, clicks and noise together. | De-Clip needs the original level: put it first.
+{X} | Vintage Voice | any band=150..6000 crackle=60:.15 tape=20..26 | crackle noise | Old records and tapes, character kept. | The narrow sound stays.
+{X} | Archival Dialogue | any band=120..7000 tape=14..22 hum=50:26..34 click=vinyl:1.5:.3 | click hum noise | Archives: hum, clicks and noise of the medium. | Keep a copy of the untouched transfer.
+{X} | Extreme Restoration | any clip=hard:9 street=8..14 room=.5..9:1..5 click=vinyl:1.5:.4 | clip click noise reverb | When nothing else is left of a moment. | Expect artefacts; listen to the difference.
+"""
+SPLITTERS = {"quality"}
+
+
+def parse():
+    out = []
+    for line in LIST.strip().splitlines():
+        c, name, situation, chain, text, limits = (p.strip() for p in line.split(" | "))
+        fixed, modules = {}, []
+        for token in __import__("re").findall(r"\w+(?:\[[^\]]*\])?", chain):
+            m, _, extra = token.partition("[")
+            modules.append(m)
+            for kv in extra.rstrip("]").split(","):
+                if "=" in kv:
+                    k, _, v = kv.partition("=")
+                    try:
+                        fixed[k] = float(v)
+                    except ValueError:
+                        fixed[k] = v
+        out.append(dict(category=c, name=name, situation=situation, modules=modules, fixed=fixed, text=text, limits="" if limits == "-" else limits))
+    return out
+
+
+def score(a):
+    m, t, y = a
+    k = int(0.5 * FS)
+    m, t, y = (np.asarray(v, np.float64)[k:] for v in (m, t, y))
+    e = lambda v: 10 * np.log10(np.sum((v * np.dot(v, t) / (np.dot(v, v) + 1e-12) - t) ** 2) + 1e-12)
+    try:
+        q = ME.pesq_wb(t, y, FS) - ME.pesq_wb(t, m, FS)
+    except Exception:
+        q = float("nan")
+    return e(m) - e(y), q, ME.estoi(t, y, FS) - ME.estoi(t, m, FS)
+
+
+def worth(r):
+    """One number for a set of recordings: quality, intelligibility, error, and a penalty for the worst one."""
+    return float(np.nanmean(r[:, 1]) + 3 * np.nanmean(r[:, 2]) + 0.06 * np.nanmean(r[:, 0]) + 0.02 * min(0.0, float(np.nanmin(r[:, 0]))))
+
+
+class Bench:
+    def __init__(self, pool, ranges, threads):
+        self.pool, self.ranges, self.threads = pool, ranges, threads
+        self.labels = {r["id"]: r["labels"] for r in ranges}
+        self.limits = {r["id"]: (r["min"], r["max"], r["default"]) for r in ranges}
+
+    def number(self, k, v):
+        return self.labels[k].index(v) if isinstance(v, str) else v
+
+    def run(self, settings, scenes):
+        """settings: list of dicts; returns [setting][scene](error, pesq, estoi) and the reports."""
+        jobs = [Job(m, sets={k: self.number(k, v) for k, v in s.items()}, nets=NETS, side=side, report=True, repeat=2) for s in settings for m, _, side in scenes]
+        out = render(jobs, self.threads)
+        r = list(self.pool.map(score, [(scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y) for i, (y, _) in enumerate(out)], chunksize=2))
+        return np.array(r, float).reshape(len(settings), len(scenes), 3), [out[i * len(scenes)][1] for i in range(len(settings))]
+
+
+def build(p, bench, seed):
+    scenes = list(bench.pool.map(_scene, [(p["situation"], seed + 13 * i) for i in range(8)]))
+    search, check = scenes[:4], scenes[4:]
+    base = {**{m + "On": 1 for m in p["modules"]}, **p["fixed"]}
+    # The usual middle first, then one module after the other: its amounts, then its engine.
+    for m in p["modules"]:
+        base.update({k: v for k, v in GRID[m][len(GRID[m]) // 2 - (len(GRID[m]) > 3)].items() if k not in p["fixed"]})
+    for m in p["modules"]:
+        options = [dict(base, **{k: v for k, v in g.items() if k not in p["fixed"]}) for g in GRID[m]]
+        if m in ENGINE and ENGINE[m][2] in NETS and ENGINE[m][0] not in p["fixed"]:
+            options += [dict(o, **{ENGINE[m][0]: ENGINE[m][1][1]}) for o in options]
+        r, _ = bench.run(options, search)
+        base = options[int(np.argmax([worth(q) for q in r]))]
+
+    def version(scale, side):
+        s = dict(base)
+        for k, v in base.items():
+            if k in p["fixed"] or isinstance(v, str):
+                continue
+            if k in scale:
+                v = v * scale[k]
+            elif k in SHIFT:
+                v = v + SHIFT[k][side]
+            else:
+                continue
+            lo, hi, _ = bench.limits[k]
+            s[k] = round(float(min(hi, max(lo, v))), 1)
+        for m in p["modules"]:
+            for k, f in scale.items():  # amounts the search did not touch
+                if k in bench.limits and k.startswith(m) and k not in s and m in ("ess", "mouth", "plosive"):
+                    lo, hi, d = bench.limits[k]
+                    s[k] = round(float(min(hi, max(lo, d * f))), 1)
+        return s
+
+    versions = [("", base), (" - Gentle", version(LESS, 0)), (" - Strong", version(MORE, 1))]
+    r, reports = bench.run([v for _, v in versions], check)
+    best = worth(r[0])
+    out = []
+    for (suffix, s), q, rep in zip(versions, r, reports):
+        e, pq, es = float(np.nanmean(q[:, 0])), float(np.nanmean(q[:, 1])), float(np.nanmean(q[:, 2]))
+        helps = (e > 0.2 or pq > 0.03) and es > -0.06 and (suffix != " - Strong" or worth(q) > best - 0.6)
+        same = suffix and all(s.get(k) == base.get(k) for k in set(s) | set(base))
+        out.append(dict(name=p["name"] + suffix, category=p["category"], description=p["text"] + {"": "", " - Gentle": " Gentle version: takes away less, changes less.", " - Strong": " Strong version: goes deeper, at the price of more risk."}[suffix],
+                        limitations=p["limits"], situation=p["situation"], modules=[MODULE[m] for m in p["modules"]], parameters=s, error=round(e, 2), pesq=round(pq, 3), estoi=round(es, 3), worst=round(float(np.nanmin(q[:, 0])), 2),
+                        latencyMs=round(1000 * rep["latency"] / FS, 1), load=round(100 * rep["load"], 1), helps=bool(helps), same=bool(same)))
+    return out
+
+
+def _scene(a):
+    return S.make(a[0], a[1], SECONDS)
+
+
+def main():
+    if sys.argv[1] == "join":
+        return join()
+    part, parts, name, kind = 0, 1, None, None
+    for a in sys.argv[2:]:
+        if a.startswith("name="):
+            name = a[5:].lower()
+        elif a in ("plain", "networks"):
+            kind = a
+        elif "/" in a:
+            part, parts = (int(v) for v in a.split("/"))
+    (OUT / "parts").mkdir(parents=True, exist_ok=True)
+    todo = [(i, p) for i, p in enumerate(parse()) if (name is None or name in p["name"].lower()) and i % parts == part
+            and (kind is None or any(m in ENGINE for m in p["modules"]) == (kind == "networks"))]
+    with ProcessPoolExecutor(int(os.environ.get("ZYREPAIR_WORKERS", "3"))) as pool:
+        bench = Bench(pool, table(), int(os.environ.get("ZYREPAIR_THREADS", "3")))
+        for i, p in todo:
+            file = OUT / "parts" / f"{i:03d}.json"
+            if file.exists() and name is None:
+                continue
+            t0 = time.time()
+            r = build(p, bench, 5000 + 211 * i)
+            file.write_text(json.dumps(r, indent=1))
+            print(f"{i:3d} {p['name']:28s} " + " | ".join(f"{q['error']:+5.1f} dB {q['pesq']:+.2f}{'' if q['helps'] else ' NO HELP'}{' same' if q['same'] else ''}" for q in r) + f"  {time.time() - t0:.0f} s", flush=True)
+
+
+def join():
+    """All presets that help into one bundle, and the figures into a document."""
+    rows, presets, left = [], [], []
+    for f in sorted((OUT / "parts").glob("*.json")):
+        for q in json.loads(f.read_text()):
+            if not q["helps"] or q["same"]:
+                left.append(q["name"])
+                continue
+            rows.append(q)
+            presets.append({"schema": "zygote-repair-preset", "schemaVersion": 1, "name": q["name"], "category": q["category"], "description": q["description"], "intendedSource": q["situation"],
+                            "expectedBehavior": f"On four recordings of this kind that were not used to find the settings: error {q['error']:+.1f} dB, quality (PESQ) {q['pesq']:+.2f}. Latency {q['latencyMs']:.0f} ms at 48 kHz.",
+                            "limitations": q["limitations"], "author": "ZYGOTE REPAIR", "version": "1.0.0", "parameters": q["parameters"]})
+    (OUT / "factory.json").write_text(json.dumps({"schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": presets}, indent=1), encoding="utf-8")
+    d = ["# Preset di fabbrica: misure", "", f"{len(presets)} preset. Per ogni situazione le impostazioni sono cercate su quattro registrazioni e misurate su altre quattro, con voci, rumori e stanze diversi",
+         "(`Analysis/Python/presets.py`). Errore: quanto si riduce la distanza dalla voce pulita (dB, positivo è meglio); PESQ ed ESTOI: variazione rispetto all'ingresso.",
+         "Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni bene a tutti. Un preset che non aiuta non viene scritto.", ""]
+    for c in dict.fromkeys(r["category"] for r in rows):
+        d += [f"## {c}", "", "| Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms | Carico % |", "|---|---|---|---|---|---|---|"]
+        d += [f"| {r['name']} | {', '.join(r['modules'])} | {r['error']:+.1f} ({r['worst']:+.1f}) | {r['pesq']:+.2f} | {r['estoi']:+.3f} | {r['latencyMs']:.0f} | {r['load']:.1f} |" for r in rows if r["category"] == c] + [""]
+    (ROOT / "docs" / "validation" / "preset_results.md").write_text("\n".join(d), encoding="utf-8")
+    print(f"{len(presets)} presets written, {len(left)} left out: {', '.join(left)}")
+
+
+if __name__ == "__main__":
+    main()

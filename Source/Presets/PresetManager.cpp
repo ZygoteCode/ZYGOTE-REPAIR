@@ -96,17 +96,27 @@ void PresetManager::loadFactoryPresets()
         const char* data = ZygoteRepairFactoryPresets::getNamedResource (ZygoteRepairFactoryPresets::namedResourceList[i], size);
         if (data == nullptr || size <= 0)
             continue;
-        PresetInfo info;
-        juce::var params;
-        info.json = juce::String::fromUTF8 (data, size);
-        if (parse (info.json, info, params).failed())
+        // One bundle holds them all (Presets/factory.json, written by Analysis/Python/presets.py).
+        juce::var bundle;
+        if (juce::JSON::parse (juce::String::fromUTF8 (data, size), bundle).failed() || ! bundle["presets"].isArray())
         {
-            jassertfalse; // factory presets are validated by the test suite
+            jassertfalse; // the factory presets are checked by the test suite
             continue;
         }
-        info.factory = true;
-        info.key = "factory:" + info.name;
-        factory.push_back (std::move (info));
+        for (const auto& entry : *bundle["presets"].getArray())
+        {
+            PresetInfo info;
+            juce::var params;
+            info.json = juce::JSON::toString (entry, true);
+            if (parse (info.json, info, params).failed())
+            {
+                jassertfalse;
+                continue;
+            }
+            info.factory = true;
+            info.key = "factory:" + info.name;
+            factory.push_back (std::move (info));
+        }
     }
     std::stable_sort (factory.begin(), factory.end(), [] (const PresetInfo& a, const PresetInfo& b) {
         return a.category != b.category ? a.category < b.category : a.name < b.name;

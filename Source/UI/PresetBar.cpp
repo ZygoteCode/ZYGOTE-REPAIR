@@ -79,6 +79,16 @@ void PresetBar::update()
     nameButton.setButtonText ((name.isNotEmpty() ? name : juce::String ("Init (no preset)")) + (modified ? "  *" : ""));
     nameButton.setTitle ("Current preset: " + (name.isNotEmpty() ? name : juce::String ("none")) + (modified ? ", modified" : ""));
     const int index = manager.getCurrentIndex();
+    juce::String about ("Click to choose a preset.");
+    if (index >= 0)
+    {
+        const auto& p = manager.getPresets()[(size_t) index];
+        about = p.name + " (" + p.category + ")\n" + p.description;
+        for (const auto& line : { p.expectedBehavior, p.limitations })
+            if (line.isNotEmpty())
+                about << "\n" << line;
+    }
+    nameButton.setTooltip (about);
     favButton.setButtonText (juce::String (juce::CharPointer_UTF8 (manager.isFavourite (index) ? "\xe2\x98\x85" : "\xe2\x98\x86")));
     favButton.setEnabled (index >= 0);
 }

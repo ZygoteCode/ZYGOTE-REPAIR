@@ -5,7 +5,7 @@
 add_library(zyrepair_plugin_shared INTERFACE)
 
 # Factory presets are embedded in the binary so the plugin never depends on installed files.
-file(GLOB_RECURSE ZYGOTE_FACTORY_PRESET_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/Presets/Factory/*.json")
+file(GLOB ZYGOTE_FACTORY_PRESET_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/Presets/factory.json")
 if (ZYGOTE_FACTORY_PRESET_FILES)
     juce_add_binary_data(zyrepair_factory_presets
         HEADER_NAME ZygoteRepairFactoryPresets.h
