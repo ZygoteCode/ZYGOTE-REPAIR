@@ -46,6 +46,21 @@ test (`Analysis/Python/zr/defects.py`): una rete non deve essere giudicata sul p
 perché la rete impari a lasciare stare una buona registrazione. Il 60 % delle voci gira fino a un quinto più veloce o più lento:
 altre altezze e altri tratti vocali oltre a quelli dei parlanti registrati.
 
+**Ciò che le raccolte non contengono.** Dopo i primi 180 minuti la rete del rumore era ottima sulle voci lette e disastrosa su altre: un sussurro spariva (−15 dB, PESQ −1,1), di due
+persone che parlano insieme una si indeboliva, i respiri naturali scendevano di 24 dB anche in registrazioni pulite. Per una rete, ciò che non ha mai sentito è rumore. Da
+allora le scene lo costruiscono, e tutto fa parte del **bersaglio**:
+
+| Che cosa | Come | Quota |
+|---|---|---|
+| sussurro | rumore con l'inviluppo della voce in tempo e frequenza (500-900 Hz di larghezza nascondono le armoniche), meno energia in basso | 8 % |
+| voce velata | la stessa cosa sommata alla voce | 5 % |
+| voce robotica | impulsi di altezza fissa, 70-320 Hz, con lo stesso inviluppo | 4 % |
+| due persone insieme | un secondo parlante da −8 a +1 dB | 8 % |
+| respiri | registrazioni CC0 negli spazi fra le parole, da −32 a −10 dB; un decimo resta fuori per le cifre finali | 40 % delle scene |
+| microfono sovraccarico | tangente iperbolica fra il 15 e il 70 % del picco | 5 % |
+
+La prova è separata (`Analysis/Python/voices.py`, altri generatori): [voice_results](../validation/voice_results.md).
+
 ## Perdita
 
 - guadagni per banda contro quelli ideali, pesati dove c'è segnale;
@@ -64,7 +79,7 @@ no. Quattro gruppi di scene sono in lavorazione insieme, così passi consecutivi
 ## Tempo
 
 RTX 2060, 6 GB: precisione mista, lotti da 28 scene, circa 0,21 s per passo, 76 s di audio a passo. Il tempo è un limite, non un
-risultato: 180 minuti per il rumore, 170 per il riverbero, 85 per vento ed esplosive, 40 per il bleed. Le ultime tre partono dai pesi
+risultato: 180 minuti per il rumore più 45 per le voci insolite, 150 per il riverbero, 62 per vento ed esplosive, 30 per il bleed. Le ultime partono dai pesi
 della prima. `python -m zygote_ml.night` le esegue in fila, riprende da dove era dopo un'interruzione, e si ferma se trova
 il file `ML/runs/stop`.
 

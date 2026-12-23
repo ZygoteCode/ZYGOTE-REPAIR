@@ -389,6 +389,10 @@ CC0). Su parlanti e respiri mai visti:
 Nel modulo completo, con le impostazioni di fabbrica: 26 respiri su 28 abbassati di oltre 3 dB; frame di consonante dentro le
 parole abbassati di oltre 3 dB: 1,2 % (24 % con il criterio a regole).
 
+**Sussurro.** Per questo modulo ogni parola sussurrata è un respiro. L'analisi condivisa misura quanta parte del tempo *attivo* ha un'altezza (memoria di 8 s di
+attività: le pause non contano): zero in un sussurro, da 0,2 a 0,9 in ogni altra voce provata, anche con rumore a 16 dB. Sotto 0,04-0,15 De-Breath resta fermo e De-Ess accetta S più forti di 9 dB, perché
+le vocali sussurrate sono deboli per natura.
+
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
 trascorso. *Natural* porta i respiri forti a un livello sotto la voce, *Controlled* li abbassa tutti della stessa quantità,
