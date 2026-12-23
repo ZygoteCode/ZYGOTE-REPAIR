@@ -182,6 +182,29 @@ void NetworkModule::combine (SpectralFrame& frame, int bins, const Shares& share
     finish (frame, bins);
 }
 
+/** frame: what the linear stage left of the original. */
+void NetworkModule::multiply (SpectralFrame& frame, int bins, float share) noexcept
+{
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const float* xr = stage.originalRe (c);
+        const float* xi = stage.originalIm (c);
+        const float* nr = netRe[(std::size_t) c].data();
+        const float* ni = netIm[(std::size_t) c].data();
+        float* re = frame.re[(std::size_t) c];
+        float* im = frame.im[(std::size_t) c];
+        for (int k = 0; k < bins; ++k)
+        {
+            // Ratio of the two; a linear stage never raises a bin, so its magnitude stays below one.
+            const float g = share / (xr[k] * xr[k] + xi[k] * xi[k] + 1.0e-20f);
+            const float a = 1.0f - share + g * (re[k] * xr[k] + im[k] * xi[k]), b = g * (im[k] * xr[k] - re[k] * xi[k]);
+            re[k] = nr[k] * a - ni[k] * b;
+            im[k] = nr[k] * b + ni[k] * a;
+        }
+    }
+    finish (frame, bins);
+}
+
 /** Meters, and the difference to the original when that is wanted. */
 void NetworkModule::finish (SpectralFrame& frame, int bins) noexcept
 {

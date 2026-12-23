@@ -320,10 +320,22 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
         meter.value.store (0.0f, std::memory_order_relaxed); // a network has no decay time
     }
     else
-        beside (frame, bins, reduction, { (float) ZR_TUNED (hyRoomUnsure, 0.2), (float) ZR_TUNED (hyRoomSure, 0.8), (float) ZR_TUNED (hyRoomRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
+        // First what follows from the past is taken out, with its phase; then the network cleans what no prediction reaches. The
+        // statistical stage still runs, because the prediction needs its idea of the direct sound: with neutral settings.
+        onTopOf (frame, bins, reduction, (float) (networkAlone (layout) ? ZR_TUNED (hyRoomLinear, 0.7) : ZR_TUNED (hyRoomLive, 1.0)), [this] (SpectralFrame& f) {
+            auto context = *f.context;
+            neutral = *context.params;
+            for (int q = (int) Param::ReverbCharacter; q <= (int) Param::ReverbArtifact; ++q)
+                neutral.set ((Param) q, paramInfo ((Param) q).defaultValue);
+            context.params = &neutral;
+            const auto* before = f.context;
+            f.context = &context;
+            repair (f, true);
+            f.context = before;
+        });
 }
 
-void DeReverb::repair (SpectralFrame& frame) noexcept
+void DeReverb::repair (SpectralFrame& frame, bool predictedOnly) noexcept
 {
     const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
@@ -530,8 +542,11 @@ void DeReverb::repair (SpectralFrame& frame) noexcept
                 im[k] = im[k] * share + cancel * estimateIm[(std::size_t) ch][i];
                 continue;
             }
-            re[k] *= g;
-            im[k] *= g;
+            if (! predictedOnly)
+            {
+                re[k] *= g;
+                im[k] *= g;
+            }
             after += (re[k] * re[k] + im[k] * im[k]) * n2;
         }
     }

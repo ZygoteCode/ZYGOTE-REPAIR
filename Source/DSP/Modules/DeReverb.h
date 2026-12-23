@@ -32,7 +32,8 @@ public:
 
 private:
     /** The DSP. */
-    void repair (SpectralFrame& frame) noexcept;
+    /** predictedOnly: takes out what follows from the past, and leaves the rest of the tail to the network. */
+    void repair (SpectralFrame& frame, bool predictedOnly = false) noexcept;
     static constexpr int kMaxDelay = 16;  // steps of 5.3 ms
     static constexpr int kMinima = 8;
     struct Channel
@@ -67,6 +68,7 @@ private:
     std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
     float midPower = 0.0f, sidePower = 0.0f;
     std::array<float, 2> recent {}; // power of the two channels
+    ParamSet neutral; // settings of the statistical stage while it works for the network
     std::int64_t reported = 0; // time of the last entry in the defect graph
     double heardLate = 0.0, heardAll = 0.0;
 };

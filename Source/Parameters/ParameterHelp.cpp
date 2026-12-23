@@ -135,7 +135,7 @@ constexpr Entry kHelp[] = {
 
     // ---- De-Reverb
     { Param::ReverbMode, "Voice: default. Music: gentle, without prediction. Room: early reflections too. Ambience: what the channels do not share. Hybrid: all together. Extreme Repair: longest filters, deepest reduction." },
-    { Param::ReverbEngine, "Signal processing, network, or both." },
+    { Param::ReverbEngine, "Hybrid: a linear prediction takes out what follows from the past, with its phase, then a network cleans the rest. Neural: the network alone. DSP: the prediction with a bank of room models, also for music." },
     { Param::ReverbAmount, "How firmly the reverberation is lowered." },
     { Param::ReverbEarly, "How soon after the direct sound the treatment begins: from about 66 ms (0 %) to 22 ms (100 %)." },
     { Param::ReverbTail, "Largest reduction of the tail." },

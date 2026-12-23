@@ -113,9 +113,36 @@ protected:
         combine (frame, bins, shares);
     }
 
+    /** Hybrid for a defect that a linear stage can take out with its phase (reverberation that follows from the past): the network
+        listens to the recording as it came and decides what is left of every bin; `linear` (frame) says how much of the bin was
+        predictable. The answer is the product, with `share` of the linear part. */
+    template <typename Linear>
+    void onTopOf (SpectralFrame& frame, int bins, double reductionDb, float share, Linear&& linear) noexcept
+    {
+        const bool detector = frame.wantDetector;
+        const auto time = frame.time;
+        frame.wantDetector = false;
+        stage.process (frame, (float) std::pow (10.0, -reductionDb / 20.0));
+        for (int c = 0; c < frame.channels; ++c)
+        {
+            float* re = frame.re[(std::size_t) c];
+            float* im = frame.im[(std::size_t) c];
+            std::copy (re, re + bins, netRe[(std::size_t) c].begin());
+            std::copy (im, im + bins, netIm[(std::size_t) c].begin());
+            std::copy (stage.originalRe (c), stage.originalRe (c) + bins, re);
+            std::copy (stage.originalIm (c), stage.originalIm (c) + bins, im);
+        }
+        frame.time = time - stage.lagSamples();
+        linear (frame);
+        frame.time = time;
+        frame.wantDetector = detector;
+        multiply (frame, bins, share);
+    }
+
     NeuralStage stage;
 
 private:
+    void multiply (SpectralFrame& frame, int bins, float share) noexcept;
     void combine (SpectralFrame& frame, int bins, const Shares& shares) noexcept;
     void finish (SpectralFrame& frame, int bins) noexcept;
 

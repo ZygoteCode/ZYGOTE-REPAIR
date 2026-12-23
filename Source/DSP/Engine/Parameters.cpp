@@ -116,7 +116,9 @@ bool inUse (Param p, const ParamSet& s) noexcept
     const bool alone = s.choice (Param::Content) == 0 && s.choice (Param::Quality) != 0;
     if (p >= Param::NoiseThreshold && p <= Param::NoiseArtifact && alone && s.choice (Param::NoiseMode) == 4)
         return false;
-    if (p >= Param::ReverbEarly && p <= Param::ReverbArtifact && p != Param::ReverbTail && alone && s.choice (Param::ReverbEngine) == 1)
+    if (p >= Param::ReverbCharacter && p <= Param::ReverbArtifact && s.choice (Param::Content) == 0 && s.choice (Param::ReverbEngine) > 0)
+        return false;
+    if (p == Param::ReverbEarly && alone && s.choice (Param::ReverbEngine) == 1)
         return false;
     if (p >= Param::WindDetection && p <= Param::WindStereo && p != Param::WindReduction && alone && s.choice (Param::WindEngine) == 1)
         return false;

@@ -337,3 +337,34 @@ TEST_CASE ("A whisper goes to the signal processing, a noise in a long pause doe
     CHECK (nobody < -13.0);  // the network alone: a gain of 0.2
     CHECK (voiced < -13.0);
 }
+
+TEST_CASE ("De-Reverb: network and prediction multiply, and nothing is lost on the way", "[neural][engine][dereverb]")
+{
+    // A network that lets everything pass leaves the work of the prediction; one that halves everything halves that.
+    const double fs = 48000.0;
+    const int n = (int) (6.0 * fs), from = (int) (3.0 * fs);
+    const auto dry = voice (n, fs);
+    std::vector<float> wet (dry);
+    const auto noise = gaussian ((int) (0.8 * fs), 5, 1.0f);
+    for (int i = (int) (0.02 * fs); i < (int) (0.8 * fs); i += 97) // a sparse room, 0.8 s
+    {
+        const float g = 0.12f * noise[(size_t) i] * (float) std::exp (-6.9 * i / (0.8 * fs));
+        for (int k = i; k < n; ++k)
+            wet[(size_t) k] += g * dry[(size_t) (k - i)];
+    }
+    const auto run = [&] (float gain, double quality) {
+        RepairEngine e;
+        e.prepare (fs, 512);
+        e.setNetwork (ModuleId::DeReverb, constantNetwork (gain));
+        return render (with ({ { Param::ReverbOn, 1 }, { Param::ReverbEngine, 2 }, { Param::ReverbTail, 40 }, { Param::Quality, quality } }), wet, wet, fs, 512, &e).left;
+    };
+    for (const double quality : { 0.0, 1.0 })
+    {
+        const auto whole = run (0.999f, quality), half = run (0.5f, quality);
+        INFO ("quality " << quality << ": level against the input " << rmsDb (whole, from, n) - rmsDb (wet, from, n) << " dB, half " << rmsDb (half, from, n) - rmsDb (whole, from, n) << " dB");
+        CHECK (rmsDb (whole, from, n) < rmsDb (wet, from, n) - 0.05);
+        CHECK (rmsDb (whole, from, n) > rmsDb (wet, from, n) - 6.0);
+        CHECK (std::abs (rmsDb (half, from, n) - rmsDb (whole, from, n) + 6.0) < 0.6);
+        CHECK (snrDb (dry, whole, from, n) > snrDb (dry, wet, from, n));
+    }
+}
