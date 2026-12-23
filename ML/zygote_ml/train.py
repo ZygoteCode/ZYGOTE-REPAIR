@@ -327,7 +327,7 @@ class Trainer:
         print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per step of {self.net.pace} frames, delay {self.delay}, {(a.minutes * 60 - self.spent) / 60:.1f} min to go", flush=True)
         log = open(self.dir / "log.txt", "a", encoding="utf-8")
         since = saved = time.time()  # since: of the steps alone, for their speed
-        tick, busy, first = begun or since, 0.0, self.step
+        tick, busy, first, short = begun or since, 0.0, self.step, 0
         total, count = torch.zeros((), device=self.dev), 0
         norms, cut, most, sizes = collections.deque(maxlen=2000), 0, 1.0, []  # sizes of the slopes, how many were cut down, to which size, and those still on the card
         while self.spent < a.minutes * 60 and self.step < a.steps:
@@ -339,8 +339,24 @@ class Trainer:
             for o in self.opts:
                 for g in o.param_groups:
                     g["lr"] = self.rate() * g.get("times", 1.0)
-            l = self.loss(self.net, self.scene())
-            sizes.append(self.steps(l, most))
+            l = None
+            try:
+                l = self.loss(self.net, self.scene())
+                sizes.append(self.steps(l, most))
+                short = 0
+            except torch.OutOfMemoryError:  # for a moment somebody else needs the card: the figures of the network before this one, a window that opens
+                l = None
+                short += 1
+                if short > 60:
+                    raise
+            if l is None:  # out here the step that failed holds no memory any more; its scenes are given up
+                for o in self.opts:
+                    o.zero_grad(set_to_none=True)
+                self.groups = [None] * GROUPS
+                torch.cuda.empty_cache()
+                print(f"{time.strftime('%H:%M:%S')} no memory at step {self.step}: a moment's rest", flush=True)
+                time.sleep(5)
+                continue
             self.step += 1
             total += l.detach()
             count += 1

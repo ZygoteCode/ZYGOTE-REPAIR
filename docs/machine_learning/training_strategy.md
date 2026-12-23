@@ -79,6 +79,8 @@ Conseguenza da dichiarare: una parte del guadagno in PESQ ed ESTOI viene dal fat
 
 **`night.py --rehearsal`** percorre tutta la notte con mezzo minuto per rete, sotto altri nomi: caricamento, pesi di partenza presi dalla rete precedente, addestramento, cifre, situazioni difficili. Quello che si romperebbe alle tre di notte si rompe lì.
 
+Il 23 dicembre ha trovato quello che i controlli singoli non potevano vedere: una rete Live che sente due registrazioni non stava in memoria accanto al giudizio di quella prima. Ora sente una scena in meno per volta, e un addestramento a cui manca memoria per un momento aspetta e riprova.
+
 **L'orologio conta tutto**, anche caricamento e validazione: un addestramento finisce quando ha promesso. Se il computer è occupato i passi sono meno, i minuti no.
 
 **`stress.py`** cerca le situazioni in cui una rete fa danni e la media non lo dice: sussurro, voce robotica, canto, due persone, risate, versi di persone mai sentite, respiri, telefono, voce bassissima, registrazione pulita. Una rete nuova entra solo se non perde più voce della precedente.

@@ -45,7 +45,7 @@ PLAN = {
                ("reverb-grid-s", "reverb", S, 20, "reverb-grid-b", "reverb-grid-b"),
                ("music-grid-b", "music", B, 20, "reverb-grid-b", "")],  # De-Reverb for instruments
     "live": [("noise-grid-live", "noise", L, 80, "", "noise-voice-whisper"),
-             ("reverb-grid-live", "reverb", L, 20, "noise-grid-live", "reverb-voice"),
+             ("reverb-grid-live", "reverb", [*L, "--batch", "5"], 20, "noise-grid-live", "reverb-voice"),  # it hears two recordings
              ("wind-grid-live", "wind", L, 20, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
 }
