@@ -106,7 +106,7 @@ Ogni prova: 3000 passi da zero (circa 14 minuti), sempre la stessa scaletta, 64 
 
 Contro la base a pari passi: +1,23 ± 0,29 dB, PESQ +0,086 ± 0,025, ESTOI +0,0191 ± 0,0035. In un quarto d'ora la rete nuova si fa capire meglio di quella della 0.1 dopo quasi quattro ore. L'immagine dell'altezza non porta niente di misurabile e resta fuori.
 
-**Dove sbagliano tutte.** Tre delle 64 scene contengono risate, pianti o versi lunghi di chi parla (21 clip di prova): lì la 0.1 lascia un errore a −3, −11 e −8 dB, la ricetta nuova a −5, −13 e −14. Le registrazioni buone normali restano buone.
+**Dove sbagliano tutte.** Tre delle 64 scene contengono risate, pianti o versi lunghi di chi parla (21 clip di prova): lì la 0.1 lascia un errore a −3, −11 e −8 dB, la ricetta nuova a −5, −13 e −14. Le registrazioni buone normali restano buone. Rimedio prima dell'addestramento: 214 persone in più che ridono, piangono e sospirano ([dataset_registry](../datasets/dataset_registry.md)).
 
 ## Quanto dura
 

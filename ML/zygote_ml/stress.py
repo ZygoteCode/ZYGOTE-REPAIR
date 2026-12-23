@@ -38,6 +38,10 @@ def kinds(m):
         x = plain(m.speakers)
         return mixed(x / loudness(x)[:, None] * 0.05)
 
+    def bursting():
+        x = plain(m.bursts)
+        return mixed(x / loudness(x)[:, None] * 0.05)
+
     def breathing():
         s = plain(m.books)
         return mixed(s + 2.0 * m.breathing(s), 15, 25)
@@ -64,7 +68,7 @@ def kinds(m):
 
     return {"readers": lambda: mixed(plain(m.books)), "studio voices": lambda: mixed(plain(m.speech)), "Mandarin": lambda: mixed(plain(m.readers)), "in a room": room,
             "whispering": lambda: mixed(m.revoiced(plain(m.books), ~true), 8, 18), "robot voice": lambda: mixed(m.revoiced(plain(m.books), true)), "singing": lambda: mixed(plain(m.singing)),
-            "two people": two, "laughing, coughing": laughing, "breaths": breathing, "telephone": telephone, "very quiet recording": quiet,
+            "two people": two, "laughing, coughing": laughing, "laughs and cries of others": bursting, "breaths": breathing, "telephone": telephone, "very quiet recording": quiet,
             "noise louder than the voice": lambda: mixed(plain(m.books), -6, 0), "clean recording": lambda: mixed(plain(m.speech), 50, 60), "nobody speaks": nobody}
 
 

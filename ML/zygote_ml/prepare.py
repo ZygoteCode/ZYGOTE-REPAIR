@@ -159,6 +159,49 @@ def clip(path):
     return np.clip(x * (0.05 / np.sqrt(np.mean(np.sort(e)[len(e) // 2:]))) * 32768, -32767, 32767).astype(np.int16)
 
 
+ASIDE = {"08", "12", "23"}  # three of the thirty moods of EmoGator that nobody brings to a repair
+
+
+def burster(folder):
+    """The laughter, sighs, cries and other sounds of one person, with short rests between them. Only who recorded in a quiet room: what is under a
+    voice here, a network learns to keep."""
+    clips = []
+    for p in sorted(Path(folder).glob("*.mp3")):
+        try:
+            x = read(p) if p.name[:2] not in ASIDE else np.zeros(0, np.float32)
+        except Exception:
+            continue
+        if len(x) >= FS // 3 and np.isfinite(x).all():
+            clips.append(x)
+    if len(clips) < 20:
+        return None
+    power = [np.sort((x[: len(x) // 480 * 480].reshape(-1, 480) ** 2).mean(1)) for x in clips]
+    floor = np.median([np.percentile(e[e > 1e-12], 4) if (e > 1e-12).any() else 1e-12 for e in power])
+    span = 10 * np.log10(np.array([e[int(0.8 * len(e)):].mean() + 1e-13 for e in power]) / floor)
+    if np.median(span) < 48:
+        return None
+    r, out = np.random.default_rng(share(Path(folder).name, 1 << 30)), []
+    for x, s in zip(clips, span):
+        if s < 45:
+            continue
+        e = envelope(x)
+        on = np.flatnonzero(e > max(e.max() * 1e-4, floor * 10))
+        x = x[max(0, on[0] - 480): on[-1] + 480].copy() if len(on) else x[:0]
+        if len(x) < FS // 4:
+            continue
+        ramp = np.arange(480) / 480
+        x[:480] *= ramp
+        x[-480:] *= ramp[::-1]
+        e = envelope(x)
+        x = x * (0.05 * 10 ** (r.uniform(-4, 4) / 20) / np.sqrt(np.mean(np.sort(e)[len(e) // 2:])))
+        out += [x, np.zeros(int(FS * r.uniform(0.15, 0.9)), np.float32)]
+    if not out:
+        return None
+    y = np.concatenate(out)
+    edge = quality(y)[1]
+    return (np.clip(y * 32768, -32767, 32767).astype(np.int16), dict(range=round(float(np.median(span)), 1), edge=round(float(edge)))) if edge >= 9000 else None
+
+
 def notes(path):
     """A single note as a player would use it: three pieces of it, most of them short, each damped by hand, with little rests between."""
     try:
@@ -225,6 +268,7 @@ def more_pools():
         yield f"events.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and not crowd & set(clips[k]["labels"])], source
         yield f"crowds.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and crowd & set(clips[k]["labels"])], source
         yield f"speakers.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "speaker"], source
+        yield f"bursts.{split}", burster, [p for p in sorted((DATA / "emogator").glob("*")) if p.is_dir() and part(p.name) == split], "EmoGator (Apache 2.0)"
         yield f"music.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "instrument"], source
         # Of the six guitar players one is kept for validation and the final figures; of the single notes, a tenth.
         guitar = [p for p in sorted((DATA / "guitarset").rglob("*.wav")) if (split == "train") == (not p.name.startswith("05")) and (split == "train" or (share(p.name, 2) == 0) == (split == "valid"))]
