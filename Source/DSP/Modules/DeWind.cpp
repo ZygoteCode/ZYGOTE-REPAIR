@@ -298,7 +298,7 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const int engine = p.choice (Param::WindEngine);
-    if (engine == 0 || ! stage.ready() || ! networksKnow (p))
+    if (engine == 0 || ! stage.ready())
         repair (frame);
     else if (engine == 1 && networkAlone (layout))
     {

@@ -21,22 +21,21 @@ B = ["--width", "96", "--blocks", "4", "--across", "48", "--pace", "2", "--batch
 L = ["--live", "--batch", "12"]
 S = ["--width", "96", "--blocks", "8", "--across", "48", "--pace", "2", "--look", "1", "--plain", "4", "--batch", "8", "--tag=-s"]  # begins as Balanced, and learns to look ahead
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with
-# Eight hours in all. In Studio wind, plosives, and mouth noises use the networks of Balanced.
+# Eight hours in all. In Studio the other modules use the networks of Balanced.
 PLAN = {
     "balanced": [("noise-grid-b", "noise", B, 150, "", "noise-voice-whisper"),
                  ("reverb-grid-b", "reverb", B, 60, "noise-grid-b", "reverb-voice"),
                  ("clip-grid-b", "clip", B, 40, "noise-grid-b", ""),
                  ("bleed-grid-b", "bleed", B, 40, "noise-grid-b", "bleed-voice"),
                  ("wind-grid-b", "wind", B, 30, "noise-grid-b", "wind-voice"),
-                 ("mouth-grid-b", "mouth", B, 25, "noise-grid-b", "")],
+                 ("mouth-grid-b", "mouth", B, 25, "noise-grid-b", ""),
+                 ("music-grid-b", "music", B, 25, "reverb-grid-b", "")],  # De-Reverb for instruments
     "live": [("noise-grid-live", "noise", L, 40, "noise-grid", "noise-voice-whisper"),
              ("reverb-grid-live", "reverb", L, 25, "noise-grid-live", "reverb-voice"),
              ("wind-grid-live", "wind", L, 15, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
     "studio": [("noise-grid-s", "noise", S, 30, "noise-grid-b", "noise-voice-whisper"),
-               ("reverb-grid-s", "reverb", S, 25, "reverb-grid-b", "reverb-voice"),
-               ("clip-grid-s", "clip", S, 10, "clip-grid-b", ""),
-               ("bleed-grid-s", "bleed", S, 10, "bleed-grid-b", "bleed-voice")],
+               ("reverb-grid-s", "reverb", S, 25, "reverb-grid-b", "reverb-voice")],
 }
 
 
@@ -45,7 +44,7 @@ def done(run):
 
 
 def possible(task, init):
-    pairs = task not in ("clip", "reverb") or all((CACHE / f"pairs.{task}.{split}.json").exists() for split in ("train", "valid"))
+    pairs = task not in ("clip", "reverb", "music") or all((CACHE / f"pairs.{task}.{split}.json").exists() for split in ("train", "valid"))
     return pairs and (not init or done(init) or init == "noise-grid")
 
 

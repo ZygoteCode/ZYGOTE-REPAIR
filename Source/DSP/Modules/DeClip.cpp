@@ -319,7 +319,7 @@ int DeClip::configure (const ParamSet& p, Quality q, int) noexcept
         return 0;
     }
     method = p.choice (Param::ClipMethod);
-    if (method == kNeural && (! hasNetwork (q) || ! networksKnow (p)))
+    if (method == kNeural && ! hasNetwork (q, p.choice (Param::Content) != 0))
         method = 1;
     const int length = p.choice (Param::ClipLookahead);
     if (method == 0)
@@ -336,7 +336,7 @@ int DeClip::configure (const ParamSet& p, Quality q, int) noexcept
     latency = solved = reach + hop;
     if (method == kNeural)
     {
-        lane.configure (q);
+        lane.configure (q, p.choice (Param::Content) != 0);
         latency += lane.latency();
     }
     else if (method >= 2)

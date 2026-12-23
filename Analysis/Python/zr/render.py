@@ -68,7 +68,8 @@ def render(jobs: list[Job], threads: int = 5) -> list:
             if j.dump:
                 a += ["--dump", str(d / f"d{k}.bin")]
             for n, v in j.nets.items():
-                a += ["--net", f"{n}={v}"]
+                for f in [v] if isinstance(v, (str, Path)) else v:
+                    a += ["--net", f"{n}={f}"]
             for n, v in j.sets.items():
                 a += ["--set", f"{n}={v}"]
             for n, v in j.tune.items():

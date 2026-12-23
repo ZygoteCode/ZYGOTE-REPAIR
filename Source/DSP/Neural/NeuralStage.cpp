@@ -1,6 +1,7 @@
 #include "DSP/Neural/NeuralStage.h"
 
 #include "DSP/Core/FastMath.h"
+#include "DSP/Core/Tune.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,10 +18,10 @@ void NeuralStage::prepare (int maxBinsIn, bool second)
         v.assign (second ? (std::size_t) maxBins : 0, 1.0f);
     for (auto& f : features)
         f.prepare (maxBins);
-    for (auto* group : { &pastRe, &pastIm })
+    for (auto* group : { &pastRe, &pastIm, &partnerRe, &partnerIm })
         for (auto& v : *group)
             v.assign ((std::size_t) maxBins * kHistory, 0.0f);
-    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1] })
+    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1], &partnerGain[0], &partnerGain[1] })
         v->assign ((std::size_t) maxBins, 0.0f);
     reset();
 }
@@ -38,10 +39,15 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
 {
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.quality != layout.quality;
     layout = l;
-    const int p = place (l.wanted);
+    const int p = place (l.wanted, l.music);
     auto* const before = used;
     used = p < 0 ? nullptr : &nets[(std::size_t) p];
-    listening = listens (l.wanted);
+    auto* const with = partner;
+    const auto& other = nets[kPartner][0];
+    partner = used != nullptr && ! l.music && l.wanted == Quality::Studio && other.ready() && other.get()->kind != (*used)[0].get()->kind && other.get()->delay (false) <= delayFrames (l.wanted, false)
+                  ? &nets[kPartner]
+                  : nullptr;
+    listening = listens (l.wanted, l.music);
     // In Live such a network gets frames of its own, one per step (SpectralFrame::listenRe).
     auto heard = l;
     if (listening)
@@ -49,10 +55,10 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
     for (auto& f : features)
         f.configure (heard);
     spacing = std::clamp ((int) std::lround (0.0053333 / l.hopSeconds()), 1, (kHistory - 1) / (NetworkModel::kOrder - 1));
-    delay = delayFrames (l.wanted);
+    delay = delayFrames (l.wanted, l.music);
     for (auto& f : features)
         f.setAhead (delay > 0);
-    if (changed || before != used)
+    if (changed || before != used || with != partner)
         reset();
 }
 
@@ -63,15 +69,29 @@ void NeuralStage::reset() noexcept
     for (auto& pair : nets)
         for (auto& n : pair)
             n.reset();
-    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm })
+    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &partnerRe, &partnerIm })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);
-    for (auto* group : { &gain, &share })
+    for (auto* group : { &gain, &share, &partnerGain })
         for (auto& g : *group)
             std::fill (g.begin(), g.end(), 1.0f);
     at = 0;
     answered = { false, false };
     apart = false;
+    twins = true;
+}
+
+void NeuralStage::part() noexcept
+{
+    twins = false;
+    features[1] = features[0]; // the sizes are the same: nothing is allocated
+    for (auto* pair : { used, partner })
+        if (pair != nullptr)
+            (*pair)[1] = (*pair)[0];
+    gain[1] = gain[0];
+    share[1] = share[0];
+    partnerGain[1] = partnerGain[0];
+    answered[1] = answered[0];
 }
 
 void NeuralStage::process (SpectralFrame& frame, float limit, const Second* second) noexcept
@@ -96,8 +116,17 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
     const auto& hearRe = listening ? frame.listenRe : std::array<const float*, kMaxChannels> { frame.re[0], frame.re[1] };
     const auto& hearIm = listening ? frame.listenIm : std::array<const float*, kMaxChannels> { frame.im[0], frame.im[1] };
     apart = frame.channels == 2 && frame.context != nullptr && ! frame.context->linked;
+    if (! apart)
+        twins = true;
+    else if (twins && hearRe[0] != nullptr)
+    {
+        const auto same = [bins] (const std::array<const float*, kMaxChannels>& v) { return std::equal (v[0], v[0] + bins, v[1]); };
+        if (! same (hearRe) || ! same (hearIm) || (two && (! same (second->re) || ! same (second->im))))
+            part();
+    }
+    const bool both = apart && ! twins;
     if (hearRe[0] != nullptr)
-        for (std::size_t d = 0; d < (apart ? 2u : 1u); ++d)
+        for (std::size_t d = 0; d < (both ? 2u : 1u); ++d)
         {
             const float* re = hearRe[d];
             const float* im = hearIm[d];
@@ -133,66 +162,84 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                 features[d].bands().spread (net[d].bandGains(), gain[d].data());
                 if (two)
                     features[d].bands().spread (net[d].shares(), share[d].data());
+                if (partner != nullptr)
+                {
+                    (*partner)[d].run (features[d].get(), features[d].low());
+                    features[d].bands().spread ((*partner)[d].bandGains(), partnerGain[d].data());
+                }
                 answered[d] = true;
             }
         }
 
-    const float wet = 1.0f - limit;
-    constexpr int kLow = NetworkModel::kLow;
     for (int c = 0; c < frame.channels; ++c)
     {
-        const auto d = (std::size_t) (apart ? c : 0);
-        const auto& answer = net[d];
-        const float* g40 = gain[d].data();
+        const auto d = (std::size_t) (both ? c : 0);
         // The filter over some frames fits only the window it was trained with.
-        const int taps = answer.get()->taps(), tap = answer.get()->firstTap();
-        const bool filtered = ! listening && answered[d] && taps > 0;
-        const float a = filtered ? answer.amount() : 0.0f, b = 1.0f - a;
-        const int low = filtered ? std::min (kLow, bins) : 0;
-        const float* xr = frameRe (c, delay);
-        const float* xi = frameIm (c, delay);
+        const bool filtered = ! listening && answered[d];
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
-        const float* const sr = two ? secondRe[(std::size_t) c].data() + (std::ptrdiff_t) ((at + kHistory - delay) % kHistory) * maxBins : nullptr;
-        const float* const si = two ? secondIm[(std::size_t) c].data() + (std::ptrdiff_t) ((at + kHistory - delay) % kHistory) * maxBins : nullptr;
-        if (two)
-        {
-            const float* w = share[d].data();
-            for (int k = low; k < bins; ++k)
-            {
-                const float g = wet * g40[k], u = w[k], v = 1.0f - u;
-                yr[k] = limit * xr[k] + g * (u * xr[k] + v * sr[k]);
-                yi[k] = limit * xi[k] + g * (u * xi[k] + v * si[k]);
-            }
-        }
-        else
-            for (int k = low; k < bins; ++k)
-            {
-                const float g = limit + wet * g40[k];
-                yr[k] = g * xr[k];
-                yi[k] = g * xi[k];
-            }
-        if (low == 0)
+        apply (net[d], gain[d].data(), two ? share[d].data() : nullptr, filtered, limit, c, delay, yr, yi);
+        if (partner == nullptr)
             continue;
-        // Bins below 6 kHz: the filter, mixed with the band gain.
-        for (int k = 0; k < low; ++k)
+        const auto place = [this] (int back) { return (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; };
+        const auto now = place ((*partner)[d].get()->delay (false)), then = place (delay);
+        auto& pr = partnerRe[(std::size_t) c];
+        auto& pi = partnerIm[(std::size_t) c];
+        apply ((*partner)[d], partnerGain[d].data(), nullptr, filtered, limit, c, (*partner)[d].get()->delay (false), pr.data() + now, pi.data() + now);
+        const float w = (float) ZR_TUNED (partnerShare, 0.5);
+        for (int k = 0; k < bins; ++k)
         {
-            const float g = limit + wet * b * g40[k];
+            yr[k] += w * (pr[(std::size_t) (then + k)] - yr[k]);
+            yi[k] += w * (pi[(std::size_t) (then + k)] - yi[k]);
+        }
+    }
+}
+
+void NeuralStage::apply (const NetworkState& answer, const float* g40, const float* w, bool filtered, float limit, int c, int back, float* yr, float* yi) const noexcept
+{
+    constexpr int kLow = NetworkModel::kLow;
+    const int bins = layout.bins, taps = answer.get()->taps(), tap = answer.get()->firstTap();
+    const float wet = 1.0f - limit, a = filtered && taps > 0 ? answer.amount() : 0.0f, b = 1.0f - a;
+    const int low = filtered && taps > 0 ? std::min (kLow, bins) : 0;
+    const bool two = w != nullptr;
+    const float* xr = frameRe (c, back);
+    const float* xi = frameIm (c, back);
+    const float* const sr = two ? secondRe[(std::size_t) c].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins : nullptr;
+    const float* const si = two ? secondIm[(std::size_t) c].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins : nullptr;
+    if (two)
+        for (int k = low; k < bins; ++k)
+        {
+            const float g = wet * g40[k], u = w[k], v = 1.0f - u;
+            yr[k] = limit * xr[k] + g * (u * xr[k] + v * sr[k]);
+            yi[k] = limit * xi[k] + g * (u * xi[k] + v * si[k]);
+        }
+    else
+        for (int k = low; k < bins; ++k)
+        {
+            const float g = limit + wet * g40[k];
             yr[k] = g * xr[k];
             yi[k] = g * xi[k];
         }
-        for (int i = 0; i < taps + (two ? 1 : 0); ++i)
+    if (low == 0)
+        return;
+    // Bins below 6 kHz: the filter, mixed with the band gain.
+    for (int k = 0; k < low; ++k)
+    {
+        const float g = limit + wet * b * g40[k];
+        yr[k] = g * xr[k];
+        yi[k] = g * xi[k];
+    }
+    for (int i = 0; i < taps + (two ? 1 : 0); ++i)
+    {
+        const float* qr = answer.filter() + (std::ptrdiff_t) (2 * i) * kLow;
+        const float* qi = qr + kLow;
+        const float* pr = i < taps ? frameRe (c, (tap + i) * spacing) : sr;
+        const float* pi = i < taps ? frameIm (c, (tap + i) * spacing) : si;
+        const float s = wet * a;
+        for (int k = 0; k < low; ++k)
         {
-            const float* qr = answer.filter() + (std::ptrdiff_t) (2 * i) * kLow;
-            const float* qi = qr + kLow;
-            const float* pr = i < taps ? frameRe (c, (tap + i) * spacing) : sr;
-            const float* pi = i < taps ? frameIm (c, (tap + i) * spacing) : si;
-            const float s = wet * a;
-            for (int k = 0; k < low; ++k)
-            {
-                yr[k] += s * (qr[k] * pr[k] - qi[k] * pi[k]);
-                yi[k] += s * (qr[k] * pi[k] + qi[k] * pr[k]);
-            }
+            yr[k] += s * (qr[k] * pr[k] - qi[k] * pi[k]);
+            yi[k] += s * (qr[k] * pi[k] + qi[k] * pr[k]);
         }
     }
 }

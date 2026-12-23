@@ -233,7 +233,7 @@ def fetch(name, sentences):
         else:
             {"librivox": more.fetch_librivox, "fsd50k_cc0": more.fetch_fsd50k}[name](request)
         return
-    ext = {"zip": ".zip", "tar.bz2": ".tar.bz2"}[e["kind"]]
+    ext = {"zip": ".zip", "tar.bz2": ".tar.bz2", "tar": ".tar.gz"}[e["kind"]]
     archive = download(name, e["url"], DATA / "archives" / (name + ext), e.get("bytes"), e.get("md5"))
     target = DATA / name
     if (target / ".complete").exists():
@@ -246,7 +246,7 @@ def fetch(name, sentences):
                 z.extract(n, target)
                 count += 1
     else:
-        with tarfile.open(archive, "r:bz2") as t:
+        with tarfile.open(archive, "r:*") as t:
             for m in t:
                 if m.isfile() and list(safe_members([m.name], target)):
                     t.extract(m, target, filter="data")

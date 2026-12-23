@@ -169,11 +169,11 @@ void RepairEngine::setNetworks (ModuleId m, const NetworkSet& set)
     built = false;
 }
 
-void RepairEngine::setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights)
+void RepairEngine::setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights, int place)
 {
     auto set = weights == nullptr ? NetworkSet {} : networks[(std::size_t) m];
     if (weights != nullptr)
-        set[(std::size_t) weights->quality()] = std::move (weights);
+        set[(std::size_t) (place < 0 ? weights->quality() : place)] = std::move (weights);
     setNetworks (m, set);
 }
 
@@ -182,7 +182,8 @@ bool RepairEngine::hasNetwork (ModuleId m) const noexcept
     const auto& s = spectralModules[(std::size_t) m];
     const auto& t = timeModules[(std::size_t) m];
     const auto q = (Quality) params.choice (Param::Quality);
-    return (s != nullptr && s->hasNetwork (q)) || (t != nullptr && t->hasNetwork (q));
+    const bool music = params.choice (Param::Content) != 0;
+    return (s != nullptr && s->hasNetwork (q, music)) || (t != nullptr && t->hasNetwork (q, music));
 }
 
 float RepairEngine::voicePresence (ModuleId m) const noexcept
@@ -191,7 +192,7 @@ float RepairEngine::voicePresence (ModuleId m) const noexcept
     return s != nullptr ? s->voicePresence() : -1.0f;
 }
 
-bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m) && networksKnow (params); }
+bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m); }
 
 bool RepairEngine::worksOnSpectra (ModuleId m) const noexcept { return usesSpectrum (m, params); }
 
@@ -372,6 +373,7 @@ void RepairEngine::buildChain (Chain& chain, const ModuleId* list, int count, in
     chain.count = 0;
     chain.latency = 0;
     const auto quality = (Quality) params.choice (Param::Quality);
+    const bool music = params.choice (Param::Content) != 0;
     for (int i = 0; i < count;)
     {
         auto& s = chain.stages[(std::size_t) chain.count++];
@@ -385,15 +387,16 @@ void RepairEngine::buildChain (Chain& chain, const ModuleId* list, int count, in
             {
                 const bool mine = worksWithNetwork (list[i]);
                 const auto& module = *spectralModules[(std::size_t) list[i]];
-                s.lag[(std::size_t) s.count] = mine ? module.networkDelay (quality) : 0;
+                s.lag[(std::size_t) s.count] = mine ? module.networkDelay (quality, music) : 0;
                 s.modules[(std::size_t) s.count++] = list[i];
                 network = network || mine;
-                listens = listens || (mine && module.networkListens (quality));
+                listens = listens || (mine && module.networkListens (quality, music));
             }
             // The networks know one resolution: Studio uses the window of Balanced when one of them is in the group.
             s.window = network && quality == Quality::Studio ? (int) Quality::Balanced : (int) quality;
             s.layout = layoutFor ((Quality) s.window);
             s.layout.wanted = quality;
+            s.layout.music = music;
             s.listens = listens;
             s.bank = std::min (bank++, kMaxBanks - 1);
             s.latency = s.layout.latency;
@@ -508,7 +511,7 @@ void RepairEngine::configureModules() noexcept
                 tele.active[m] = true;
                 tele.spectral[m] = s.spectral;
                 const bool live = (Quality) params.choice (Param::Quality) == Quality::Live && ((ModuleId) m == ModuleId::DeClip || (ModuleId) m == ModuleId::MouthDeClick);
-                tele.alone[m] = ! usesNetwork ((ModuleId) m, params) ? Alone::No : (! networksKnow (params) ? Alone::OtherContent : (hasNetwork ((ModuleId) m) ? Alone::No : (live ? Alone::LiveQuality : Alone::NoModel)));
+                tele.alone[m] = ! usesNetwork ((ModuleId) m, params) || hasNetwork ((ModuleId) m) ? Alone::No : (params.choice (Param::Content) != 0 ? Alone::OtherContent : (live ? Alone::LiveQuality : Alone::NoModel));
                 tele.moduleLatency[m] = s.spectral ? (j == 0 ? s.layout.latency : 0) + s.lag[(std::size_t) j] * s.layout.hop : s.latency;
                 tele.upstream[m] = s.upstream;
             }

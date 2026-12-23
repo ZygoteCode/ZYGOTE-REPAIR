@@ -166,6 +166,26 @@
       "use": "excluded",
       "licence": "CC BY-NC 4.0 in its licence file, CC BY 4.0 in the metadata",
       "reason": "non-commercial"
+    },
+    "guitarset": {
+      "title": "GuitarSet, microphone recordings",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Xi, Bittner, Pauwels, Ye, Bello, zenodo 3371780",
+      "content": "acoustic guitar, 6 players, 360 excerpts, three hours, dry",
+      "kind": "zip",
+      "url": "https://zenodo.org/api/records/3371780/files/audio_mono-mic.zip/content",
+      "md5": "275966d6610ac34999b58426beb119c3"
+    },
+    "tinysol": {
+      "title": "TinySOL",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Emanuele, Ghisi, Lostanlen, Lévy, Fineberg, Maresz, zenodo 3685367",
+      "content": "2913 single notes of 14 orchestral instruments, dry",
+      "kind": "tar",
+      "url": "https://zenodo.org/api/records/3685367/files/TinySOL.tar.gz/content",
+      "md5": "36030a7fe389da86c3419e5ee48e3b7f"
     }
   }
 }

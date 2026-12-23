@@ -492,7 +492,7 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     const int mode = p.choice (Param::NoiseMode);
     const double reduction = p.get (Param::NoiseReduction);
-    if (mode < Neural || ! stage.ready() || ! networksKnow (p))
+    if (mode < Neural || ! stage.ready())
         repair (frame);
     else
     {

@@ -107,7 +107,7 @@ def loudness(x, frame=960):
 
 
 class Mixer:
-    MORE = {"clip": 1, "reverb": 1}  # task: further signals a network hears beside the first
+    MORE = {"clip": 1, "reverb": 1, "music": 1}  # task: further signals a network hears beside the first
 
     def sources(self):
         return {k: v.info["source"] for k, v in vars(self).items() if isinstance(v, Pool)}
@@ -124,8 +124,10 @@ class Mixer:
             self.events, self.crowds, self.speakers = pool("events", 4), pool("crowds", 5), pool("speakers", 6)
             if task == "wind":
                 self.gusts = pool("gusts", 7)
-            if task == "bleed":
+            if task in ("bleed", "music"):
                 self.music = pool("music", 8)
+            if task == "music":
+                self.tones = pool("tones", 9)
             self.spaces = np.load(CACHE / f"spaces.{split}.npy", mmap_mode="r")
             self.order = np.random.default_rng(seed).permutation(len(self.spaces))
             self.rooms = torch.from_numpy(np.array(self.spaces[np.sort(self.order[:480])])).to(device)
@@ -352,12 +354,12 @@ class Mixer:
         x = self.colour(x, 6.0)
         return x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
 
-    def responses(self, b, early=0.05, measured=0.45):
+    def responses(self, b, early=0.05, measured=0.45, longest=1.6):
         """(response, its first 50 ms): measured or computed rooms, and noise with frequency-dependent decay."""
         measured = 0.75 if self.more else measured
         n = self.rooms.shape[1]
         t = torch.arange(n, device=self.device) / FS
-        t60, split = self.u(0.15, 1.6, b, 1), self.u(0.35, 1.0, b, 1)
+        t60, split = self.u(0.15, longest, b, 1), self.u(0.35, 1.0, b, 1)
         low = self.shaped(b, n, lambda f: 1 / (1 + (f[None] / 2500) ** 4))
         high = self.shaped(b, n, lambda f: (f[None] / 2500) ** 4 / (1 + (f[None] / 2500) ** 4) * 0.5)
         begin = self.u(0.002, 0.02, b, 1)
@@ -393,7 +395,8 @@ class Mixer:
         h, _ = self.responses(b)
         s = torch.where(self.chance(0.35, b) > 0, convolve(s, h), s)  # a room is not noise: it stays
         # One in twelve is almost clean: the network has to learn to leave a good recording alone.
-        snr = torch.where(self.chance(0.08, b) > 0, self.u(40, 70, b, 1), self.u(-5, 32, b, 1))
+        # Half of the others are hard cases: that is where a network can still learn something about being understood.
+        snr = torch.where(self.chance(0.08, b) > 0, self.u(40, 70, b, 1), torch.where(self.chance(0.5, b) > 0, self.u(-6, 14, b, 1), self.u(-5, 32, b, 1)))
         v = self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-snr / 20)
         return self.level(s + v, s)
 
@@ -445,6 +448,25 @@ class Mixer:
         v = self.sounds(b, n) * loudness(wet)[:, None] * 10 ** (-self.u(18, 45, b, 1) / 20) * self.chance(0.6, b)
         return self.level(wet + v, near + v)
 
+    def make_music(self, b, n):
+        return self.paired(b, n)
+
+    def raw_music(self, b, n):
+        """Instruments in rooms and halls, a quarter of them with a singer. The target keeps what comes within 50 ms of the direct sound."""
+        y = torch.zeros(b, n, device=self.device)
+        for k in range(4):
+            kind = self.u(0, 1, b, 1)
+            v = torch.where(kind < 0.55, self.tones.varied(b, n, self.g), torch.where(kind < 0.85, self.music.varied(b, n, self.g), 0.05 * self.instruments(b, n)))
+            y = y + v / loudness(v)[:, None].clamp(min=1e-4) * 10 ** (self.u(-12, 0, b, 1) / 20) * (1.0 if k == 0 else self.chance((0.6, 0.45, 0.3)[k - 1], b))
+        s = self.spoken(b, n, 1.0)
+        y = y / loudness(y)[:, None] + s / loudness(s)[:, None].clamp(min=1e-4) * 10 ** (self.u(-6, 8, b, 1) / 20) * self.chance(0.25, b)
+        y = self.colour(y, 6.0)
+        h, e = self.responses(b, measured=0.6, longest=3.0)
+        dry = self.chance(0.1, b)
+        wet, near = torch.where(dry > 0, y, convolve(y, h)), torch.where(dry > 0, y, convolve(y, e))
+        v = self.sounds(b, n) * loudness(wet)[:, None] * 10 ** (-self.u(30, 60, b, 1) / 20) * self.chance(0.5, b)
+        return self.level(wet + v, near + v)
+
     def bursts(self, s, n):
         """Air bursts of p, b and t: low-passed turbulence with a fast rise, 15 - 120 ms long, mostly where the voice begins."""
         b = s.shape[0]
@@ -479,7 +501,8 @@ class Mixer:
             r = self.gusts.varied(b, n, self.g)
             low = self.shaped_like(r, lambda f: 1 / (1 + (f[None] / self.u(40, 400, b, 1)) ** 2))
             r = r / loudness(r)[:, None] + low / loudness(low)[:, None] * self.u(0, 3, b, 1)
-            w = torch.where(self.chance(0.25, b) > 0, r + w / loudness(w)[:, None] * self.u(0, 0.7, b, 1), w)
+            # Half of the scenes: the network of version 0.1 knew the computed wind only, and left most recorded wind alone.
+            w = torch.where(self.chance(0.5, b) > 0, r + w / loudness(w)[:, None] * self.u(0, 0.7, b, 1), w)
         w = w / loudness(w)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20)
         kind = self.u(0, 1, b, 1)  # a tenth without any defect
         w = w * ((kind > 0.1) & (kind < 0.75)).float() + self.bursts(s, n) * (kind > 0.55).float()

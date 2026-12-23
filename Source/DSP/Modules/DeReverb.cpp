@@ -321,7 +321,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     const double reduction = p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3);
     if (ZR_TUNED (revLinearOnly, 0.0) > 0.5) // tuning builds: makes the recordings the network is trained on
         linearStage (frame);
-    else if (engine == 0 || ! stage.ready() || ! networksKnow (p))
+    else if (engine == 0 || ! stage.ready())
         repair (frame);
     else if (stage.hasAid())
         together (frame, reduction, engine == 2);

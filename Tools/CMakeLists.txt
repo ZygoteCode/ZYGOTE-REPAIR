@@ -10,6 +10,8 @@ set_target_properties(zyrepair_render PROPERTIES FOLDER "ZYGOTE")
 if (ZYGOTE_BUILD_PLUGIN)
     add_executable(zyrepair_bench_host BenchHost/Main.cpp RenderTool/WavFile.cpp)
     target_include_directories(zyrepair_bench_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(zyrepair_bench_host SYSTEM PRIVATE
+        "${ZYGOTE_JUCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK")
     target_compile_definitions(zyrepair_bench_host PRIVATE
         JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(zyrepair_bench_host PRIVATE

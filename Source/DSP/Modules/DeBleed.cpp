@@ -474,7 +474,7 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const int choice = p.choice (Param::BleedModel), channels = frame.channels;
-    const bool network = choice >= 3 && stage.ready() && networksKnow (p);
+    const bool network = choice >= 3 && stage.ready();
     if (network && choice == 3)
         return answer (frame, bins, p.get (Param::BleedLeakage));
     // With both, the reference comes first and the network cleans what its filter left.

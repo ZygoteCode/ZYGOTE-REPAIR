@@ -81,6 +81,15 @@ static std::shared_ptr<const NetworkModel> loadNetwork (const std::string& file)
     return known[file] = m;
 }
 
+/** "file": the place of its quality; "+file": answers along with the network of Studio; "*file": for music. */
+static int takePlace (std::string& file)
+{
+    const int place = file.rfind ('+', 0) == 0 ? (int) kPartner : (file.rfind ('*', 0) == 0 ? (int) kForMusic : -1);
+    if (place >= 0)
+        file.erase (0, 1);
+    return place;
+}
+
 static int runAssistant (const std::string& file, const tools::AudioData& audio, const tools::AudioData* reference, const ParamSet& base,
                          const std::vector<std::pair<std::string, std::string>>& networks)
 {
@@ -92,11 +101,14 @@ static int runAssistant (const std::string& file, const tools::AudioData& audio,
             s[c] = reference->channels[(std::size_t) std::min (c, reference->numChannels() - 1)].data();
     RepairAssistant assistant;
     assistant.threads = 1; // the batch has its own
-    for (const auto& [name, model] : networks)
+    for (auto [name, model] : networks)
+    {
+        const int place = takePlace (model);
         for (int m = 0; m < kNumModules; ++m)
             if (name == moduleName ((ModuleId) m))
                 if (auto weights = loadNetwork (model))
-                    assistant.networks[(std::size_t) m][(std::size_t) weights->quality()] = std::move (weights);
+                    assistant.networks[(std::size_t) m][(std::size_t) (place < 0 ? weights->quality() : place)] = std::move (weights);
+    }
     const double start = threadSeconds();
     const auto r = assistant.run (x, channels, audio.numSamples(), audio.sampleRate, s[0] != nullptr ? s : nullptr, base);
     std::ostringstream os;
@@ -227,14 +239,15 @@ static int runJob (const std::vector<std::string>& args)
     RepairEngine engine;
     engine.setParameters (p);
     engine.prepare (audio.sampleRate, block);
-    for (const auto& [name, file] : networks)
+    for (auto [name, file] : networks)
     {
+        const int place = takePlace (file);
         const auto weights = loadNetwork (file);
         if (weights == nullptr)
             return 1;
         for (int m = 0; m < kNumModules; ++m)
             if (name == moduleName ((ModuleId) m))
-                engine.setNetwork ((ModuleId) m, weights);
+                engine.setNetwork ((ModuleId) m, weights, place);
     }
     std::vector<float> silence ((std::size_t) block, 0.0f);
 

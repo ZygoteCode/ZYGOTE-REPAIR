@@ -123,11 +123,13 @@ void DeBreath::reset() noexcept
     plan.fill (0.0f);
     decided = 0;
     start = last = -1;
-    levelSum = noiseSum = sureSum = 0.0;
+    levelSum = noiseSum = roomSum = sureSum = 0.0;
     net.reset();
     members = 0;
     confirmed = rejected = false;
     wantedDb = 0.0f;
+    quietest.fill (kUnknown);
+    second = inSecond = 0;
     for (auto& l : line)
         std::fill (l.begin(), l.end(), 0.0f);
     pos = toneWrite = toneRead = quiet = 0;
@@ -144,6 +146,22 @@ int DeBreath::configure (const ParamSet& p, Quality q, int freeLookahead) noexce
     lag = q == Quality::Live ? 0 : BreathNet::kAhead;
     latency = q == Quality::Live ? 0 : std::clamp (lookahead - freeLookahead, 0, (int) line[0].size() - 4);
     return latency;
+}
+
+/** The shared analysis takes the quietest moment of the last 1.6 seconds for the noise. Where somebody goes on talking in a room, that is
+    the tail of the last word, as loud as a breath, and nothing of the breath would be lowered. The lowest of these values over eight
+    seconds has seen a pause. */
+double DeBreath::roomLevel (const VoiceFrame& v) noexcept
+{
+    if (++inSecond >= (int) (fs / hop))
+    {
+        inSecond = 0;
+        second = (second + 1) % (int) quietest.size();
+        quietest[(std::size_t) second] = kUnknown;
+    }
+    if (v.noiseDb > -110.0f && decided > 40) // no digital silence, and not before the analysis has settled
+        quietest[(std::size_t) second] = std::min (quietest[(std::size_t) second], v.noiseDb);
+    return std::min (v.noiseDb, *std::min_element (quietest.begin(), quietest.end()));
 }
 
 /** End of a candidate: what is known now decides about it. */
@@ -178,7 +196,7 @@ void DeBreath::finish (std::int64_t end, bool intoVoice, const ModuleContext& co
     }
     start = last = -1;
     members = 0;
-    levelSum = noiseSum = sureSum = 0.0;
+    levelSum = noiseSum = roomSum = sureSum = 0.0;
     confirmed = rejected = false;
 }
 
@@ -189,6 +207,7 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     const double frameSeconds = hop / fs;
     const double sensitivity = p.unit (Param::BreathSensitivity), protect = p.unit (Param::BreathVoice);
     plan[(std::size_t) (frame & (kFrames - 1))] = 0.0f;
+    const double room = p.choice (Param::Networks) == 1 ? (double) v.noiseDb : roomLevel (v); // sessions of version 0.1 keep their sound
 
     // To this module whispered words are breaths: it keeps still while somebody whispers.
     const double evidence = probability * (1.0 - v.whisper) * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
@@ -217,6 +236,7 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     ++members;
     levelSum += v.levelDb;
     noiseSum += v.noiseDb;
+    roomSum += room;
     sureSum += evidence;
 
     if (evidence < keep)
@@ -231,7 +251,9 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     if (rejected)
         return;
 
-    const double level = levelSum / members, noise = noiseSum / members, natural = p.unit (Param::BreathNatural);
+    // The surer the network, the more counts the level of the room itself: what may as well be the tail of a word stays above that.
+    const double sure = sureSum / members, trust = smoothstep (sure, ZR_TUNED (brRoom0, 0.8), ZR_TUNED (brRoom1, 0.95));
+    const double level = levelSum / members, noise = (noiseSum + trust * (roomSum - noiseSum)) / members, natural = p.unit (Param::BreathNatural);
     double r = p.get (Param::BreathReduction);
     switch (p.choice (Param::BreathMode))
     {
@@ -245,7 +267,6 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     wantedDb = (float) r;
 
     // The surer the network, the sooner. A loud hiss has to last longer than a consonant.
-    const double sure = sureSum / members;
     const double minimum = 0.001 * p.get (Param::BreathMinimum) * (1.0 - ZR_TUNED (brFast, 0.6) * smoothstep (sure, ZR_TUNED (brSure0, 0.6), ZR_TUNED (brSure1, 0.95)))
                            + protect * ZR_TUNED (brLoud, 0.03) * smoothstep (level - v.speechLevelDb, -22.0, -10.0);
     if (! confirmed && duration >= minimum && sure > 0.8 * begin)

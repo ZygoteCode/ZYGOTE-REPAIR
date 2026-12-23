@@ -17,11 +17,16 @@
 // parameters as the plug-in shows them after setting, and the processing time.
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <pluginterfaces/base/ipluginbase.h>
+
 #include "../RenderTool/WavFile.h"
 
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 using zygote::tools::AudioData;
 
@@ -51,8 +56,50 @@ juce::String jsonEscape (const juce::String& s)
     return juce::JSON::toString (juce::var (s), true);
 }
 
+/** The effects in a file, read from its factory without creating any of them. A shell with hundreds of plug-ins would otherwise create
+    each one, with its licence window, to learn how many channels it has. */
+std::vector<juce::PluginDescription> classesOf (const juce::String& path)
+{
+    std::vector<juce::PluginDescription> found;
+    if (! juce::File (path).existsAsFile())
+        return found; // a bundle: one plug-in, the usual way is fine
+    static juce::DynamicLibrary library; // stays open: shells do not like to be unloaded
+    if (! library.open (path))
+        return found;
+    if (auto* start = reinterpret_cast<bool (*)()> (library.getFunction ("InitDll")))
+        start();
+    auto* get = reinterpret_cast<Steinberg::IPluginFactory* (*)()> (library.getFunction ("GetPluginFactory"));
+    auto* factory = get != nullptr ? get() : nullptr;
+    for (int i = 0; factory != nullptr && i < factory->countClasses(); ++i)
+    {
+        Steinberg::PClassInfo info {};
+        factory->getClassInfo (i, &info);
+        if (std::strcmp (info.category, "Audio Module Class") != 0)
+            continue;
+        juce::PluginDescription d;
+        d.name = juce::String::fromUTF8 (info.name);
+        d.pluginFormatName = "VST3";
+        d.fileOrIdentifier = path;
+        std::uint32_t hash = 0; // the number JUCE knows a class by
+        for (const auto c : info.cid)
+            hash = hash * 31u + (std::uint32_t) c;
+        d.deprecatedUid = (int) hash;
+        found.push_back (d);
+    }
+    return found;
+}
+
 std::unique_ptr<juce::PluginDescription> findType (const juce::String& path, const juce::String& name, bool list)
 {
+    if (const auto inside = classesOf (path); inside.size() > 1)
+    {
+        for (const auto& d : inside)
+            if (list)
+                std::printf ("%s\n", d.name.toRawUTF8());
+            else if (d.name.equalsIgnoreCase (name))
+                return std::make_unique<juce::PluginDescription> (d);
+        return nullptr;
+    }
     juce::VST3PluginFormat format;
     juce::OwnedArray<juce::PluginDescription> types;
     format.findAllTypesForFile (types, path);

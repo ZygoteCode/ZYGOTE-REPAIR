@@ -16,7 +16,7 @@ juce::String amount (int weights)
 }
 ModuleId moduleOfTask (const juce::String& task)
 {
-    return task == "noise" ? ModuleId::DeNoise : (task == "reverb" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : (task == "clip" ? ModuleId::DeClip : (task == "mouth" ? ModuleId::MouthDeClick : ModuleId::DeBleed))));
+    return task == "noise" ? ModuleId::DeNoise : (task == "reverb" || task == "music" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : (task == "clip" ? ModuleId::DeClip : (task == "mouth" ? ModuleId::MouthDeClick : ModuleId::DeBleed))));
 }
 } // namespace
 
@@ -60,6 +60,8 @@ void ModelsView::rebuild()
             Row r;
             r.task = e.task;
             r.name = e.modules.isNotEmpty() ? e.modules : juce::String (repair::moduleName (moduleOfTask (e.task)));
+            if (e.task == "music")
+                r.name << ", music";
             r.colour = colourOf (moduleOfTask (e.task));
             rows.push_back (std::move (r));
         }
@@ -75,6 +77,8 @@ void ModelsView::rebuild()
             if (e.minutes > 0.0)
                 c.details << ", trained for " << juce::roundToInt (e.minutes) << " min (" << e.steps << " steps)";
             c.details << ".\n";
+            if ((e.place == Place::Studio || e.place == Place::Balanced) && store.hasPartner (e.task))
+                c.details << "In Studio the network of version 0.1 answers along: the mean of the two errs less than either.\n";
         }
         if (e.error.isNotEmpty())
             c.details << e.error << "\n";

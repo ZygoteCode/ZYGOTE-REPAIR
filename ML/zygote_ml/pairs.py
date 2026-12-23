@@ -3,6 +3,7 @@ reconstruction, the reverberant one after the linear prediction. The plug-in eng
 
     python -m zygote_ml.pairs clip 12              twelve hours -> ML/cache/pairs.clip.<split>.npy
     python -m zygote_ml.pairs reverb 16
+    python -m zygote_ml.pairs music 5
 
 Three rows of 16-bit samples: after the signal processing, the target, the recording as it was. Scenes of 16 s one after the other.
 An interrupted run goes on where it was. While the computer is busy with other things one thread has to do."""
@@ -21,7 +22,8 @@ from .mixer import CACHE, FS, Mixer
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 16
-WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1})}
+WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),
+        "music": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1})}  # a prediction takes held notes for echoes: the network decides
 
 
 def threads() -> int:

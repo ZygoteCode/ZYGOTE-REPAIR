@@ -63,7 +63,7 @@ bool usesNetwork (ModuleId m, const ParamSet& p) noexcept
 {
     switch (m)
     {
-        // Set to a network, whatever the content is; see networksKnow().
+        // Set to a network, whether there is one for the content and the quality or not: see RepairEngine::worksWithNetwork().
         case ModuleId::DeClip: return p.choice (Param::ClipShape) == 0 && p.choice (Param::ClipMethod) == 4;
         case ModuleId::MouthDeClick: return p.choice (Param::MouthEngine) == 2;
         case ModuleId::DePlosive: return p.choice (Param::PlosiveEngine) == 2;

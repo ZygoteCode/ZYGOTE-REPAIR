@@ -18,8 +18,8 @@ namespace zygote::repair
     once per 256 samples (at 48 kHz): a gain for each of 40 bands, and for every bin below 6 kHz a complex filter over a few
     frames. Both are applied to each channel, so the stereo image stays. In Balanced the answer belongs to the frame two steps
     before the newest one, 10.7 ms of look-ahead; in Studio it may lie further back; in Live it belongs to the newest frame and
-    holds for the three after it. Every quality can have a network of its own. Everything runs on the audio thread; nothing is
-    allocated after prepare() and setModels(). */
+    holds for the three after it. Every quality can have a network of its own, and in Studio a second one of another kind can answer
+    along: the result is their mean. Everything runs on the audio thread; nothing is allocated after prepare() and setModels(). */
 class NeuralStage
 {
 public:
@@ -27,17 +27,17 @@ public:
     void prepare (int maxBinsIn, bool second = false);
     /** The networks of the three qualities (null: none). Allocates; never while process() may run. */
     void setModels (const NetworkSet& set);
-    /** The network that works in a quality: its own; without one that of Balanced, if it can. */
-    [[nodiscard]] const NetworkModel* model (Quality q) const noexcept { return place (q) < 0 ? nullptr : nets[(std::size_t) place (q)][0].get(); }
+    /** The network that works in a quality: its own; without one that of Balanced, if it can. For music only the one made for it. */
+    [[nodiscard]] const NetworkModel* model (Quality q, bool music) const noexcept { return place (q, music) < 0 ? nullptr : nets[(std::size_t) place (q, music)][0].get(); }
     /** In the layout given to configure(). */
     [[nodiscard]] bool ready() const noexcept { return used != nullptr; }
     void configure (const SpectralLayout& l) noexcept;
     void reset() noexcept;
 
     /** Frames of the layout between the newest frame and the one process() gives back. */
-    [[nodiscard]] int delayFrames (Quality q) const noexcept { return model (q) == nullptr ? 0 : model (q)->delay (q == Quality::Live); }
+    [[nodiscard]] int delayFrames (Quality q, bool music) const noexcept { return model (q, music) == nullptr ? 0 : model (q, music)->delay (q == Quality::Live); }
     /** The network wants SpectralFrame::listenRe: it was not trained for the frames of Live. */
-    [[nodiscard]] bool listens (Quality q) const noexcept { return q == Quality::Live && model (q) != nullptr && ! model (q)->live; }
+    [[nodiscard]] bool listens (Quality q, bool music) const noexcept { return q == Quality::Live && model (q, music) != nullptr && ! model (q, music)->live; }
 
     /** Takes a frame and replaces it by the network's version of the frame delayFrames() before it. `limit`: how much of the
         original always remains (amplitude, 0 = none), as a reduction in dB would leave it. `second`: the same frame of a second
@@ -54,7 +54,9 @@ public:
     [[nodiscard]] const float* originalRe (int channel) const noexcept { return frameRe (channel, delay); }
     [[nodiscard]] const float* originalIm (int channel) const noexcept { return frameIm (channel, delay); }
     /** Probability that a voice sounds in the answered frame, in one of the channels at least. */
-    [[nodiscard]] float presence() const noexcept { return used == nullptr ? 0.0f : (apart ? std::max ((*used)[0].presence(), (*used)[1].presence()) : (*used)[0].presence()); }
+    [[nodiscard]] float presence() const noexcept { return used == nullptr ? 0.0f : (apart && ! twins ? std::max ((*used)[0].presence(), (*used)[1].presence()) : (*used)[0].presence()); }
+    /** Two networks answer (Studio). */
+    [[nodiscard]] bool hasPartner() const noexcept { return partner != nullptr; }
     /** The network was trained for this very quality of Live: it can work without the signal processing beside it. */
     [[nodiscard]] bool madeForLive() const noexcept { return used != nullptr && (*used)[0].get()->live; }
     /** The channels were answered one by one. */
@@ -67,30 +69,37 @@ private:
     static constexpr int kHistory = NetworkModel::kMaxDelay + NetworkModel::kMaxTaps / 2 + 1; // in Live four steps of four frames, and the newest
 
     using Pair = std::array<NetworkState, kMaxChannels>;
-    [[nodiscard]] int place (Quality q) const noexcept
+    [[nodiscard]] int place (Quality q, bool music) const noexcept
     {
+        if (music)
+            return q != Quality::Live && nets[kForMusic][0].ready() ? (int) kForMusic : -1;
         if (nets[(std::size_t) q][0].ready())
             return (int) q;
         const auto* balanced = nets[1][0].get();
         return balanced != nullptr && (q == Quality::Studio || balanced->kind != NetworkModel::Kind::Grid) ? 1 : -1;
     }
 
+    /** The channels differ from now on: the second one goes on with everything the first has heard. */
+    void part() noexcept;
+    /** What the last answer of a network makes of the frame `back` frames before the newest one. with, share: the second version of the
+        recording, or null. */
+    void apply (const NetworkState& answer, const float* bandGain, const float* share, bool filtered, float limit, int channel, int back, float* yr, float* yi) const noexcept;
+
     [[nodiscard]] const float* frameRe (int channel, int back) const noexcept { return pastRe[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
     [[nodiscard]] const float* frameIm (int channel, int back) const noexcept { return pastIm[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
 
     SpectralLayout layout;
     std::array<NetworkFeatures, kMaxChannels> features; // the second set works only while the channels are apart
-    std::array<Pair, 3> nets; // one place per quality
-    Pair* used = nullptr;
+    std::array<Pair, 5> nets; // as in NetworkSet
+    Pair *used = nullptr, *partner = nullptr;
     int maxBins = 0, at = 0, delay = 0, spacing = 1;
     bool apart = false, listening = false;
+    bool twins = true; // both channels have been the same so far (one voice on a stereo track): one network answers for both
     std::array<bool, kMaxChannels> answered { false, false };
     std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, gain, secondRe, secondIm, share;
+    std::array<std::vector<float>, kMaxChannels> partnerRe, partnerIm, partnerGain; // its answers wait until the other network has come to the same frame
     std::vector<float> midRe, midIm;
 };
-
-/** The networks were trained on voices: they take anything else away. With other content the signal processing works instead. */
-[[nodiscard]] inline bool networksKnow (const ParamSet& p) noexcept { return p.choice (Param::Content) == 0; }
 
 
 /** Base of the spectral modules that have a network. */
@@ -98,9 +107,9 @@ class NetworkModule : public SpectralModule
 {
 public:
     void setNetworks (const NetworkSet& set) override { stage.setModels (set); }
-    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return stage.model (q) != nullptr; }
-    [[nodiscard]] int networkDelay (Quality q) const noexcept override { return stage.delayFrames (q); }
-    [[nodiscard]] bool networkListens (Quality q) const noexcept override { return stage.listens (q); }
+    [[nodiscard]] bool hasNetwork (Quality q, bool music) const noexcept override { return stage.model (q, music) != nullptr; }
+    [[nodiscard]] int networkDelay (Quality q, bool music) const noexcept override { return stage.delayFrames (q, music); }
+    [[nodiscard]] bool networkListens (Quality q, bool music) const noexcept override { return stage.listens (q, music); }
     [[nodiscard]] float voicePresence() const noexcept override { return stage.ready() ? stage.presence() : -1.0f; }
 
 protected:

@@ -14,8 +14,11 @@ namespace zygote::repair
 inline constexpr int kMaxChannels = 2;
 
 struct NetworkModel;
-/** The networks of one module, one place for each quality (Live, Balanced, Studio). */
-using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 3>;
+/** The networks of one module: one place for each quality (Live, Balanced, Studio); then a network of another kind that answers along
+    with that of Studio, because the errors of two networks that have little in common partly cancel in the mean; then the one for music. All
+    others were trained on voices and take anything else away. */
+using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 5>;
+inline constexpr std::size_t kPartner = 3, kForMusic = 4;
 
 /** Shared state handed to every module. Pointers stay valid for the duration of the call. */
 struct ModuleContext
@@ -54,7 +57,7 @@ public:
     virtual void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept = 0;
     /** As in SpectralModule. */
     virtual void setNetworks (const NetworkSet&) {}
-    [[nodiscard]] virtual bool hasNetwork (Quality) const noexcept { return false; }
+    [[nodiscard]] virtual bool hasNetwork (Quality, bool) const noexcept { return false; }
 
     ModuleMeter meter;
 };
@@ -66,6 +69,7 @@ struct SpectralLayout
     int size = 1024, hop = 256, latency = 1024, bins = 513;
     Quality quality = Quality::Balanced; // of the transform
     Quality wanted = Quality::Balanced;  // as it was chosen: Studio takes the transform of Balanced where a network works
+    bool music = false;                  // instruments, or a voice among them (Param::Content)
     [[nodiscard]] double hopSeconds() const noexcept { return hop / sampleRate; }
     [[nodiscard]] double binHz() const noexcept { return sampleRate / size; }
     /** Per-frame coefficient of a one-pole smoother with time constant tau. */
@@ -104,11 +108,12 @@ public:
     virtual void processFrame (SpectralFrame& frame) noexcept = 0;
     /** Weights for the modules that have a network. Allocates, never while the engine may process. */
     virtual void setNetworks (const NetworkSet&) {}
-    [[nodiscard]] virtual bool hasNetwork (Quality) const noexcept { return false; }
+    /** One that can work in this quality, for voices or for music. */
+    [[nodiscard]] virtual bool hasNetwork (Quality, bool) const noexcept { return false; }
     /** Frames by which the answer of the network lies behind the newest one. */
-    [[nodiscard]] virtual int networkDelay (Quality) const noexcept { return 0; }
+    [[nodiscard]] virtual int networkDelay (Quality, bool) const noexcept { return 0; }
     /** The network of this quality hears through SpectralFrame::listenRe. */
-    [[nodiscard]] virtual bool networkListens (Quality) const noexcept { return false; }
+    [[nodiscard]] virtual bool networkListens (Quality, bool) const noexcept { return false; }
     /** Probability that a voice sounds now, as the network of the module hears it; below zero without one. */
     [[nodiscard]] virtual float voicePresence() const noexcept { return -1.0f; }
 

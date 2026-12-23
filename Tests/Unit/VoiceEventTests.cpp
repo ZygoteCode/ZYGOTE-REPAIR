@@ -159,6 +159,31 @@ TEST_CASE ("De-Breath: natural, controlled and removed breaths", "[debreath]")
         }
 }
 
+TEST_CASE ("De-Breath: the tail of a word in a room is not the tone of the room", "[debreath]")
+{
+    // Phrases of 1.5 s, half a second between them, never silent: the room rings on. Only the first second and a half is quiet.
+    const double fs = 48000.0;
+    const int n = samples (8.0, fs), quiet = samples (1.5, fs);
+    auto x = voice (n, fs);
+    const auto room = gaussian (n, 5, 3.0e-5f), ringing = gaussian (n, 6, 0.012f);
+    std::vector<float> breath ((size_t) n, 0.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = std::fmod (i / fs - 1.5 + 2.0, 2.0);
+        x[(size_t) i] = (i < quiet || t > 1.5 ? 0.0f : x[(size_t) i]) + room[(size_t) i] + (i < quiet ? 0.0f : ringing[(size_t) i]);
+    }
+    for (int k = 0; k < 3; ++k)
+        burst (breath, samples (1.5 + 2.0 * k + 1.56, fs), samples (0.36, fs), 1700.0, 1800.0, fs, 0.06f, (std::uint32_t) (k + 1));
+    x = plus (x, breath);
+    const int from = samples (5.16, fs), to = samples (5.36, fs);
+    const auto now = render (with ({ { Param::BreathOn, 1 }, { Param::BreathMode, 1 }, { Param::BreathReduction, 18 } }), x, x, fs);
+    const auto then = render (with ({ { Param::BreathOn, 1 }, { Param::BreathMode, 1 }, { Param::BreathReduction, 18 }, { Param::Networks, 1 } }), x, x, fs);
+    const double before = rmsDb (x, from, to), after = rmsDb (now.left, from, to), old = rmsDb (then.left, from, to);
+    INFO (before << " -> " << after << " dB, with the rule of version 0.1 " << old << " dB");
+    CHECK (after < before - 7.0);
+    CHECK (old > before - 5.0); // sessions of that version keep their sound
+}
+
 TEST_CASE ("Mouth De-Click removes clicks in the pauses and keeps the voice", "[mouth]")
 {
     for (const double fs : { 44100.0, 48000.0, 96000.0 })

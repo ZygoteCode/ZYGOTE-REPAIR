@@ -29,7 +29,7 @@ public:
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
     void setNetworks (const NetworkSet& set) override { lane.setModels (set); }
-    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return lane.has (q); }
+    [[nodiscard]] bool hasNetwork (Quality q, bool music) const noexcept override { return lane.has (q, music); }
 
 private:
     static constexpr int kBands = 11, kFrames = 256; // frames kept, power of two (170 ms)

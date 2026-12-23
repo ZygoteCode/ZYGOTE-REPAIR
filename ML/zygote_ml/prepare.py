@@ -135,6 +135,32 @@ def clip(path):
     return np.clip(x * (0.05 / np.sqrt(np.mean(np.sort(e)[len(e) // 2:]))) * 32768, -32767, 32767).astype(np.int16)
 
 
+def notes(path):
+    """A single note as a player would use it: three pieces of it, most of them short, each damped by hand, with little rests between."""
+    try:
+        x = read(path)
+    except Exception:
+        return None
+    e = envelope(x)
+    if len(x) < FS // 4 or not np.isfinite(x).all() or e.max() < 1e-6:
+        return None
+    x = x[np.flatnonzero(e > e.max() * 0.03)[0]:]
+    r, out = np.random.default_rng(share(Path(path).name, 1 << 30)), []
+    for _ in range(3):
+        n = min(len(x), int(FS * 10 ** r.uniform(-0.85, 0.4)))
+        fall = min(n, int(FS * 10 ** r.uniform(-2, -0.9)))
+        y = x[:n].copy()
+        y[n - fall:] *= np.linspace(1, 0, fall) ** 2
+        out += [y / (np.abs(y).max() + 1e-9) * r.uniform(0.3, 1.0), np.zeros(int(FS * r.uniform(0, 0.25)), np.float32)]
+    y = np.concatenate(out)
+    return np.clip(y * (0.05 / np.sqrt(np.mean(np.sort(envelope(y))[len(envelope(y)) // 2:]))) * 32768, -32767, 32767).astype(np.int16)
+
+
+def tone(path):
+    """Dry instruments: single notes of TinySOL, whole pieces of GuitarSet."""
+    return notes(path) if "tinysol" in Path(path).parts else clip(path)
+
+
 def more_pools():
     """The collections of release 0.2. A twentieth of the readers and clips is kept for validation, another for the final figures."""
     part = lambda n: {3: "valid", 7: "final"}.get(share(n, 20), "train")
@@ -150,6 +176,9 @@ def more_pools():
         yield f"crowds.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and crowd & set(clips[k]["labels"])], source
         yield f"speakers.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "speaker"], source
         yield f"music.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "instrument"], source
+        # Of the six guitar players one is kept for validation and the final figures; of the single notes, a tenth.
+        guitar = [p for p in sorted((DATA / "guitarset").rglob("*.wav")) if (split == "train") == (not p.name.startswith("05")) and (split == "train" or (share(p.name, 2) == 0) == (split == "valid"))]
+        yield f"tones.{split}", tone, sorted(guitar + [p for p in (DATA / "tinysol").rglob("*.wav") if part(p.name) == split], key=lambda p: share(p.name, 1 << 30)), "GuitarSet, TinySOL (CC BY 4.0)"
         yield f"gusts.{split}", clip, [file(k) for k in mine if "Wind" in clips[k]["labels"]], source  # recorded wind, also part of the events
 
 

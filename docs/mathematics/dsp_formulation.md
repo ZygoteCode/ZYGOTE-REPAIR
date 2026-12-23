@@ -474,6 +474,15 @@ stanze da 0,3 a 2 s. Ora sei voci su dieci dell'addestramento stanno in una stan
 0,4 e 1 s il resto del segnale cambiava così di −63 e −59 dB invece di −34 e −30, con gli stessi respiri veri trovati. Voci a banda stretta nell'addestramento hanno tolto l'ultimo punto debole: a 7,8 kHz
 le S tagliate passavano per respiri (resto −24 dB, ora −84), a 3,8 kHz sfuggivano 7 respiri su 16.
 
+**Il livello della stanza [originale].** *Natural* lascia il respiro un po' sopra il tono della stanza, quindi serve sapere quanto è forte quel tono. L'analisi condivisa prende il momento più quieto degli ultimi
+1,6 secondi. Ma dove qualcuno parla senza fermarsi in una stanza, quel momento è la coda dell'ultima parola, forte quanto un respiro: la rete lo riconosceva quasi sempre (sicurezza da 0,9 a 1), e la
+regola non lasciava abbassare niente. Ora il livello $N$ usato qui passa dal minimo su 1,6 s al minimo su otto secondi, $N_8$, tanto quanto la rete è sicura:
+
+$$ N = N_{1,6} + \big(N_8 - N_{1,6}\big)\;\mathrm{smoothstep}(p;\,0{,}8,\,0{,}95). $$
+
+Così la coda di una parola, su cui la rete è incerta, resta protetta come prima. Su sedici voci nuove con 25 respiri veri, abbassati di oltre 3 dB nella 0.1 e adesso: voci asciutte 25 e 25; stanza da 0,4 s 16 e **21**; da 1 s 11 e
+**15**; stanze misurate dal vero 12 e **17**. I frame toccati fuori dai respiri: 1,1 e 1,1 %, 0,95 e 1,0 %, 0,9 e 1,3 %, 1,9 e 2,9 %. Le sessioni salvate con la 0.1 tengono la regola di allora (*Networks: Version 0.1*).
+
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
 trascorso. *Natural* porta i respiri forti a un livello sotto la voce, *Controlled* li abbassa tutti della stessa quantità,

@@ -1,43 +1,46 @@
 # Dai pesi al plug-in
 
 ```
-stato di addestramento (PyTorch) -> controllo -> file .zrn -> controllo nel plug-in
-                                 \-> ONNX -> controllo del grafo -> ONNX Runtime contro PyTorch
+stato di addestramento (PyTorch) -> file .zrn -> ricontrollo nel plug-in, sul computer dell'utente
 ```
 
-`python -m zygote_ml.export noise-voice` fa tutto (`ML/zygote_ml/export.py`).
+`python -m zygote_ml.export noise-grid-b` fa tutto (`ML/zygote_ml/export.py`).
 
-## Due uscite, due scopi
+**ONNX non c'è più.** La 0.1 esportava anche un grafo ONNX, come seconda verifica e per chi volesse usare la rete altrove. La rete della 0.2 ha una memoria che corre lungo il tempo e una che corre lungo lo
+spettro, a frame singoli: il grafo ONNX di una struttura così è grande, lento e diverso da ciò che suona nel plug-in. La seconda verifica la fanno i frame di prova dentro al file, calcolati da PyTorch e ripetuti dal
+motore in C++. Nessuna dipendenza da ONNX Runtime, né nel plug-in né nell'ambiente di addestramento.
 
-- **`.zrn`** è quello che usa il plug-in: un formato proprio, letto da un motore proprio di poche centinaia di righe
-  (`Source/DSP/Neural`). Motivi: nel callback audio non si può allocare né aspettare, la rete deve avanzare di un frame alla volta con la
-  sua memoria, e un motore generale aggiungerebbe al VST3 più di dieci megabyte.
-- **ONNX** serve a chi vuole usare la rete altrove e come seconda verifica: ONNX Runtime e PyTorch devono dare lo stesso risultato.
+## Perché un motore proprio
+
+Nel callback audio non si può allocare né aspettare; la rete avanza un frame alla volta con la sua memoria; un motore generale aggiungerebbe al VST3 più di dieci megabyte. Il motore
+(`Source/DSP/Neural`) è di poche centinaia di righe e legge due strutture: quella della 0.1 (`Voice`) e quella della 0.2 (`Grid`).
 
 ## Il file .zrn
 
-| Parte | Contenuto |
+| Parte | Contenuto della versione 2 |
 |---|---|
-| intestazione | `ZRN1`, testo JSON: nome, compito, versione, struttura, frequenza, dati e licenze, passi, minuti, validazione |
-| struttura | tipo, gruppi, strati, canali |
-| pesi | matrici a 8 bit con una scala per riga; il resto in mezza precisione |
-| frame di prova | 40 frame di ingresso con l'uscita che PyTorch calcola con gli stessi pesi |
+| intestazione | `ZRN2`, testo JSON: nome, compito, struttura, frequenza, dati di addestramento, passi, minuti, validazione, risultato misurato |
+| compito | quale modulo può usarlo, e se è fatto per Live |
+| struttura | larghezza, blocchi, blocchi che guardano avanti, anticipo, passo, parti dello spettro, seconda registrazione |
+| pesi | mezza precisione (16 bit); ogni parte dello spettro porta l'elenco di ciò che ascolta |
+| frame di prova | 48 frame di ingresso con le risposte di PyTorch, calcolate con gli stessi pesi arrotondati |
 | firma | FNV-1a a 64 bit di tutto il file |
+
+I file della 0.1 (`ZRN1`, pesi a 8 bit) si leggono ancora: servono a *Networks: Version 0.1*, e alle sessioni salvate con quella versione.
 
 ## Controlli prima che un modello suoni
 
 1. firma e dimensioni: un file tagliato o cambiato viene rifiutato con un messaggio;
-2. struttura conosciuta, numero di pesi giusto;
-3. i 40 frame di prova si ricalcolano **sul computer dell'utente** e devono tornare;
+2. struttura conosciuta, numero di pesi giusto, nessun valore che non sia un numero;
+3. i frame di prova si ricalcolano **sul computer dell'utente** e devono tornare;
 4. solo allora il modulo può usarlo. Senza modello valido il modulo lavora con il DSP.
 
 I test provano file corrotti in ogni parte, tagliati a ogni lunghezza e con strutture impossibili.
 
 ## Precisione
 
-I pesi a 8 bit si sommano in aritmetica intera: il risultato è identico bit per bit fra le versioni SSE2 e AVX2. Contro PyTorch a 32 bit
-l'uscita audio coincide entro 52-70 dB, molto sotto la differenza fra due reti qualsiasi. Il passaggio a 8 bit ha dimezzato il carico
-(da 11,6 a 5,3 % di un core): il costo era leggere i pesi dalla memoria, non moltiplicare.
+I pesi stanno nel file a 16 bit e in memoria a 32. Ingresso e uscita della rete coincidono con PyTorch entro un centomillesimo; l'audio finito entro 43-88 dB, secondo la struttura: il limite è il pavimento
+di −48 dB del modo in cui si misura il livello, non i conti. I pesi a 8 bit della 0.1 servivano a leggere meno memoria; quelli della 0.2 sono pochi e si usano 32 volte a frame, quindi restano nella cache.
 
 ## GPU
 

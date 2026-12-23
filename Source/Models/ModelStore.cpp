@@ -24,7 +24,8 @@ struct Task
     const char* name;
     std::initializer_list<ModuleId> modules;
 };
-const Task kTasks[] = { { "noise", { ModuleId::DeNoise } }, { "reverb", { ModuleId::DeReverb } }, { "wind", { ModuleId::DeWind, ModuleId::DePlosive } }, { "bleed", { ModuleId::DeBleed } }, { "clip", { ModuleId::DeClip } }, { "mouth", { ModuleId::MouthDeClick } } };
+const Task kTasks[] = { { "noise", { ModuleId::DeNoise } }, { "reverb", { ModuleId::DeReverb } }, { "wind", { ModuleId::DeWind, ModuleId::DePlosive } }, { "bleed", { ModuleId::DeBleed } }, { "clip", { ModuleId::DeClip } }, { "mouth", { ModuleId::MouthDeClick } },
+                       { "music", { ModuleId::DeReverb } } }; // the last one works while Content is set to music
 constexpr Place kPlaces[] = { Place::Live, Place::Balanced, Place::Studio, Place::Classic };
 
 const Task* find (const juce::String& name)
@@ -154,6 +155,19 @@ void ModelStore::refresh()
     changes.fetch_add (1, std::memory_order_relaxed);
 }
 
+bool ModelStore::hasPartner (const juce::String& task) const
+{
+    bool old = false, fresh = false, foreign = false;
+    for (const auto& e : list)
+        if (e.task == task && e.isReady())
+        {
+            old = old || e.place == Place::Classic;
+            fresh = fresh || e.place == Place::Balanced || e.place == Place::Studio;
+            foreign = foreign || (e.installed && e.place != Place::Live);
+        }
+    return old && fresh && ! foreign;
+}
+
 std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (bool classic) const
 {
     std::array<repair::NetworkSet, repair::kNumModules> n {};
@@ -164,15 +178,24 @@ std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (bool c
         for (const auto& e : list)
             if (e.task == t.name)
                 (e.place == Place::Classic ? old : set[(std::size_t) e.place]) = e.weights;
+        if (juce::String (t.name) == "music")
+        {
+            if (! classic)
+                for (const auto m : t.modules)
+                    n[(std::size_t) m][repair::kForMusic] = set[1];
+            continue;
+        }
         // The network of version 0.1 served every quality from the place of Balanced. A quality without a network of its own keeps it.
         if (classic)
-            set = { nullptr, old, nullptr };
+            set = { nullptr, old, nullptr, nullptr, nullptr };
         else
         {
             if (set[0] == nullptr)
                 set[0] = old;
             if (set[1] == nullptr)
                 set[1] = old;
+            if (hasPartner (t.name))
+                set[repair::kPartner] = old;
         }
         for (const auto m : t.modules)
             n[(std::size_t) m] = set;

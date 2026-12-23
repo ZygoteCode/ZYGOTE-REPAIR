@@ -300,7 +300,7 @@ class Trainer:
 
 def arguments():
     p = argparse.ArgumentParser()
-    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed", "clip", "mouth"])
+    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed", "clip", "mouth", "music"])
     p.add_argument("--live", action="store_true")
     p.add_argument("--width", type=int, default=64)
     p.add_argument("--blocks", type=int, default=4)

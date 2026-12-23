@@ -74,10 +74,11 @@ void MouthDeClick::reset() noexcept
 int MouthDeClick::configure (const ParamSet& p, Quality q, int) noexcept
 {
     reset();
-    rebuilding = p.choice (Param::MouthEngine) == kRebuild && lane.has (q) && networksKnow (p);
+    const bool music = p.choice (Param::Content) != 0;
+    rebuilding = p.choice (Param::MouthEngine) == kRebuild && lane.has (q, music);
     if (rebuilding)
     {
-        lane.configure (q);
+        lane.configure (q, music);
         return latency = lane.latency();
     }
     const double eventSize = 0.001 * p.get (Param::MouthSize), step = hop / fs;

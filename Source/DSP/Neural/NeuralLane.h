@@ -35,8 +35,8 @@ public:
     }
     void setModels (const NetworkSet& set) { stage.setModels (set); }
     /** In Live a module keeps to what it can do within a few milliseconds. */
-    [[nodiscard]] bool has (Quality q) const noexcept { return q != Quality::Live && stage.model (q) != nullptr; }
-    void configure (Quality q) noexcept
+    [[nodiscard]] bool has (Quality q, bool music) const noexcept { return q != Quality::Live && stage.model (q, music) != nullptr; }
+    void configure (Quality q, bool music) noexcept
     {
         SpectralLayout l;
         l.sampleRate = fs;
@@ -44,6 +44,7 @@ public:
         l.hop = length / 4;
         l.bins = length / 2 + 1;
         l.wanted = q;
+        l.music = music;
         stage.configure (l);
     }
     void reset() noexcept { stage.reset(); }

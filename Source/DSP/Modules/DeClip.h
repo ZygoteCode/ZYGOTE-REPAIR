@@ -35,7 +35,7 @@ public:
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
     void setNetworks (const NetworkSet& set) override { lane.setModels (set); }
     /** In Live the autoregressive solution stays alone: the network needs 32 ms more. */
-    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return lane.has (q); }
+    [[nodiscard]] bool hasNetwork (Quality q, bool music) const noexcept override { return lane.has (q, music); }
 
 private:
     /** Finds the level at which one polarity is cut off: plateaus with sharp corners at the same height. */

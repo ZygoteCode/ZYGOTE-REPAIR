@@ -26,7 +26,7 @@ from zr.render import Job, render  # noqa: E402
 FS, HOP = 48000, 256
 STORE = M.DATA / "breath_frames.npz"
 HEADER = ROOT / "Source" / "DSP" / "Modules" / "BreathModel.h"
-INPUTS, INNER, HIDDEN = 37, 16, 32
+INPUTS, INNER, HIDDEN = 37, 24, 48
 OFFSETS = (-46, -34, -24, -16, -11, -7, -4, -2, 0)
 PAST = -min(OFFSETS)
 
@@ -287,10 +287,10 @@ def train(future, epochs=14, seed=1):
     opt = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-3)
     steps = epochs * (len(index) // 2048)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 6e-3, total_steps=steps + 1)
-    # Breaths, consonants and the rest count one, one and a half and a half.
+    # Breaths, consonants, and the rest (voice, and the room after it) count one, one and a half, and one.
     count = lambda m: float(m.sum())
     b, h = y[index] == 1, hard[index]
-    w = torch.where(y == 1, 1.0 / count(b), torch.where(hard, 1.5 / count(h), 0.5 / count(~b & ~h))) * len(index) / 3
+    w = torch.where(y == 1, 1.0 / count(b), torch.where(hard, 1.5 / count(h), 1.0 / count(~b & ~h))) * len(index) / 3.5
     begin = time.time()
     for e in range(epochs):
         for b in torch.randperm(len(index)).split(2048)[: len(index) // 2048]:
@@ -317,7 +317,7 @@ def train(future, epochs=14, seed=1):
 def header(models):
     from .tiny import array
     out = ["#pragma once\n", "// Written by ML/zygote_ml/breath.py. Weights of Z-BreathNet, trained by this project on VCTK voices (CC BY 4.0) with",
-           "// breaths and noises from Freesound (CC0). Layers: 37 values of a frame -> 16, frames side by side -> 32 -> 1.\n", "namespace zygote::repair::breathmodel", "{",
+           "// breaths and noises from Freesound (CC0), and on readers of LibriVox (public domain).", f"// Layers: 37 values of a frame -> {INNER}, frames side by side -> {HIDDEN} -> 1.\n", "namespace zygote::repair::breathmodel", "{",
            f"inline constexpr int kInputs = {INPUTS}, kInner = {INNER}, kHidden = {HIDDEN};\n"]
     for tag, (offsets, layers) in models.items():
         out.append(f"inline constexpr int k{tag}Offsets[{len(offsets)}] {{ {', '.join(map(str, offsets))} }};")
@@ -332,4 +332,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "data":
         make()
     else:
-        header({"Now": train(False), "Ahead": train(True)})
+        import pickle
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(2) as pool:
+            models = dict(zip(("Now", "Ahead"), pool.map(train, (False, True))))
+        (M.DATA / "breath_models.pkl").write_bytes(pickle.dumps(models))
+        header(models)

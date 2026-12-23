@@ -528,6 +528,49 @@ TEST_CASE ("Every kind of network answers for the frame the latency says", "[neu
         }
 }
 
+TEST_CASE ("In Studio a second network answers along, for the same moment", "[neural][engine][grid]")
+{
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    for (const int quality : { 1, 2 })
+        for (const bool partner : { false, true })
+        {
+            RepairEngine engine;
+            engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 20 }, { Param::Quality, quality } }));
+            engine.prepare (48000.0, 256);
+            engine.setNetwork (ModuleId::DeNoise, passingNetwork (false, quality == 2 ? 2 : 0, 2, false)); // takes everything as it is
+            if (partner)
+                engine.setNetwork (ModuleId::DeNoise, constantNetwork (0.5f), (int) kPartner); // answers six frames earlier, takes half
+            engine.applyNow();
+            engine.reset();
+            const int latency = engine.latency();
+            INFO ("quality " << quality << ", partner " << partner);
+            CHECK (latency == (quality == 2 ? 2560 : 1536)); // the partner costs no time
+            auto left = clean, right = clean;
+            {
+                const ScopedAllocationCounter counter;
+                for (int at = 0; at + 256 <= n; at += 256)
+                {
+                    float* io[2] { left.data() + at, right.data() + at };
+                    engine.process (io, 2, nullptr, 256);
+                }
+                CHECK (counter.allocations() == 0);
+            }
+            double xy = 0.0, xx = 0.0, yy = 0.0;
+            for (int i = 12000; i < 47000; ++i)
+            {
+                const double x = clean[(size_t) (i - latency)], y = left[(size_t) i];
+                xy += x * y;
+                xx += x * x;
+                yy += y * y;
+            }
+            const double gain = xy / xx, rest = 10.0 * std::log10 ((yy - gain * xy) / yy + 1.0e-20);
+            INFO ("gain " << gain << ", rest " << rest << " dB");
+            CHECK (std::abs (gain - (partner && quality == 2 ? 0.5 * (1.0 + 0.1 + 0.9 * 0.5) : 1.0)) < 0.01); // in Balanced it stays out
+            CHECK (rest < -50.0); // a mean of two different moments would leave more
+        }
+}
+
 TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive result, later", "[neural][engine][declip]")
 {
     const int n = 96000;
@@ -746,4 +789,25 @@ TEST_CASE ("Two microphones in one file: channels that are not linked have a net
     CHECK (apart.right == right.right);
     CHECK_FALSE (linked.left == left.left);
     CHECK (rmsDb (left.left, 48000, n) < rmsDb (a, 48000, n) - 1.0);
+
+    // The same voice on both sides at first: one network answers for both. When the sides part, the second one knows all that was before.
+    auto later = a;
+    std::copy (b.begin() + 60000, b.end(), later.begin() + 60000);
+    const auto alone = run (later, later, 0), parted = run (a, later, 1);
+    CHECK (parted.left == left.left);
+    CHECK (parted.right == alone.right);
+    RepairEngine e;
+    e.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseChannels, 1 } }));
+    e.prepare (fs, 512);
+    e.setNetwork (ModuleId::DeNoise, m);
+    e.applyNow();
+    e.reset();
+    auto l = a, r = later;
+    const ScopedAllocationCounter counter;
+    for (int at = 0; at + 512 <= n; at += 512)
+    {
+        float* io[2] { l.data() + at, r.data() + at };
+        e.process (io, 2, nullptr, 512);
+    }
+    CHECK (counter.allocations() == 0);
 }
