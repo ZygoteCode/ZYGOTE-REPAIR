@@ -247,8 +247,9 @@ def build(p, bench, seed):
         base.update({k: v for k, v in GRID[m][len(GRID[m]) // 2 - (len(GRID[m]) > 3)].items() if k not in p["fixed"]})
     for m in p["modules"]:
         options = [dict(base, **{k: v for k, v in g.items() if k not in p["fixed"]}) for g in GRID[m]]
-        if m in ENGINE and ENGINE[m][2] in NETS and ENGINE[m][0] not in p["fixed"]:
-            options += [dict(o, **{ENGINE[m][0]: mode}) for mode in ENGINE[m][1][1:] for o in options]
+        if m in ENGINE and ENGINE[m][0] not in p["fixed"]:
+            modes = ENGINE[m][1] if ENGINE[m][2] in NETS else ENGINE[m][1][:1]
+            options = [dict(o, **{ENGINE[m][0]: mode}) for mode in modes for o in options]
         r, _ = bench.run(options, search)
         base = options[int(np.argmax([worth(q) for q in r]))]
 

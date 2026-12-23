@@ -116,7 +116,7 @@ constexpr Entry kHelp[] = {
     { Param::BleedLearn, "Hold while only the bleed is heard (Learned Profile)." },
 
     // ---- De-Noise
-    { Param::NoiseMode, "Voice: default for speech and singing. Spectral: neutral. Broadband: hiss only, keeps every tone. Adaptive: changing noise. Neural and Hybrid use the network." },
+    { Param::NoiseMode, "Neural: a network that knows voices takes everything else away, also noise that changes. Hybrid: the same with the signal processing beside it; laughter, effects and music are lowered less. Without a network: Voice for speech and singing, Spectral neutral, Broadband for hiss (keeps every tone), Adaptive for changing noise." },
     { Param::NoiseReduction, "Largest reduction. A little noise left behind sounds more natural than none." },
     { Param::NoiseThreshold, "Moves the decision between noise and signal, in dB." },
     { Param::NoiseSensitivity, "How firmly everything near the noise level is lowered." },

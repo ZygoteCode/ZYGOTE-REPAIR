@@ -288,8 +288,9 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network)
             const int reduction = (int) std::lround (std::clamp (52.0f - r.value, 6.0f, strong ? 24.0f : 18.0f));
             s.found = text ("Noise %.0f dB below the voice", r.value);
             set (Param::NoiseReduction, reduction);
-            set (Param::NoiseMode, network ? 5 : 1);
+            set (Param::NoiseMode, network ? 4 : 1);
             s.reason = text ("%d dB of reduction bring it to %.0f dB below the voice.", reduction, r.value + (float) reduction);
+            s.reason += network ? " By a network that knows voices." : "";
             break;
         }
         case ModuleId::DeReverb:
@@ -320,7 +321,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network)
             break;
         default: break;
     }
-    if (network && (m == ModuleId::DeWind || m == ModuleId::DeNoise || m == ModuleId::DeReverb))
+    if (network && (m == ModuleId::DeWind || m == ModuleId::DeReverb))
         s.reason += " Network and signal processing together.";
     if (! s.shown)
         s.settings.clear();
