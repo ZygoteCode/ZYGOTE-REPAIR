@@ -14,8 +14,8 @@ it proposes. C++20, JUCE, free software (AGPL-3.0). Windows 10/11 x64.
 |---|---|---|
 | **De-Noise** | steady and changing noise | statistical, neural, hybrid |
 | **De-Reverb** | the tail of a room | linear prediction with a bank of room models, neural, hybrid |
-| **De-Wind** | moving air, low rumble | level times shape of the turbulence, neural, hybrid |
-| **De-Plosive** | blasts of P, B and T | bank of burst shapes, four-band filter (lowest latency), neural |
+| **De-Wind** | moving air, low rumble | neural, level times shape of the turbulence, hybrid |
+| **De-Plosive** | blasts of P, B and T | neural, bank of burst shapes, four-band filter (lowest latency) |
 | **De-Bleed** | other sources in the microphone | side-chain reference, learned spectra, blind gate, neural without a reference |
 | **De-Clip** | overloaded peaks; finds the level by itself | smooth, autoregressive, sparse, hybrid |
 | **De-Click** | clicks, scratches, knocks | standard, digital, vinyl, thump |
@@ -45,7 +45,7 @@ Four networks of 1.5 million weights each were trained from scratch on one RTX 2
 VocalSet, the CC0 Freesound part of the DNS Challenge, MOTUS rooms). They run on the processor, inside the common spectral transform,
 with 8-bit weights and integer sums: no graphics card, no other program, no internet.
 
-- **Neural** lets the network decide alone. It is the default of De-Noise.
+- **Neural** lets the network decide alone. It is the default of De-Noise, De-Wind and De-Plosive.
 - **Hybrid** keeps the signal processing beside it, answering the same frame. What is neither a voice nor steady noise (laughter, effects,
   music) is lowered less.
 - In **De-Reverb** the two work one on top of the other, by default: a linear prediction takes out what follows from the past, with its phase, and
@@ -59,14 +59,15 @@ into the training, and are [checked separately](docs/validation/voice_results.md
 The MODELS view shows where every network comes from and what it was measured to do. A model is used only after its checksum, its structure and
 its own test frames have been verified on your computer.
 
-Mean gain on voices, noises and rooms that were used neither for training nor for tuning (24 noisy recordings; 14 in seven measured rooms):
+Mean gain with voices, noises and rooms the networks never heard (24 noisy recordings; 14 in seven measured rooms; 20 with wind or plosives):
 
 | | Signal processing alone | With the network (default) |
 |---|---|---|
 | De-Noise: error / PESQ / ESTOI | +5.4 dB / +0.60 / +0.017 | +7.9 dB / +1.02 / +0.064 |
 | De-Reverb: error / PESQ / ESTOI | +2.8 dB / +0.66 / +0.072 | +3.8 dB / +1.11 / +0.105 |
+| De-Wind with De-Plosive: error / PESQ / ESTOI | +9.6 dB / +0.52 / +0.002 | +15.6 dB / +1.30 / +0.049 |
 
-The networks for wind and bleed are in training; until they arrive the signal processing works alone there. All modules:
+The network for bleed is in training; until it arrives the signal processing works alone there. All modules:
 [module results](docs/validation/module_results.md).
 
 ## What is different
@@ -114,7 +115,7 @@ side-chain for De-Bleed.
 
 - What was not recorded cannot come back. Where a repair is a guess, the documentation says so.
 - The figures are automatic measures on speech with known damage. They do not replace listening, and no listening test with a panel
-  has been made yet.
+  has been made yet. Voices, noises and rooms were recordings; wind and plosives were made by two different models of turbulence.
 - The networks know voices. For music choose *Content: Music*: noise, hum, clicks, crackle and clipping are repaired without them. De-Wind,
   De-Plosive and De-Breath listen for a voice and would take a kick drum for wind; taking a hall away from music hardly works.
 - Very loud babble, a second voice that should go, and sounds like laughter are cases where a network can be wrong: compare with *Hybrid*.

@@ -57,7 +57,8 @@ moltiplicano ([formulazione, 9.4](../mathematics/dsp_formulation.md)). Su 18 sce
 
 **Vento ed esplosive.** Qui la rete vince da sola. Su 20 scene di taratura (12 di vento, 8 di esplosive): DSP +9,6 dB e PESQ +0,52, rete **+15,6 e +1,30**, insieme +13,8 e +1,19: il DSP porta via con il
 vento anche una parte della voce, e la media glielo lascia fare. La rete sa anche scendere di più senza danni, quindi la riduzione di fabbrica è 30 dB invece di 20: il vento non è un tono di stanza che
-conviene lasciare. Su voci senza vento, anche sussurrate, robotiche o al telefono, il cambiamento sta a −73 dB o meno. In *Live* il DSP torna accanto: +8,9 dB invece di +7,2.
+conviene lasciare. Su voci senza vento, anche sussurrate, robotiche o al telefono, il cambiamento sta a −73 dB o meno. Il vento di addestramento e scene è sintetico; con un vento sintetico di tutt'altra fattura (turbolenza di von Kármán, raffiche a code pesanti,
+capsula sovraccarica, vibrazioni del supporto) su 12 voci: DSP +8,0 dB e +0,45, rete +11,1 e +1,12. Una registrazione di vento vero non è ancora stata provata. In *Live* il DSP torna accanto: +8,9 dB invece di +7,2.
 
 **In Live.** La finestra asimmetrica che permette 5 ms di latenza mostra alla rete uno spettro che non ha mai visto: da sola peggiorava una scena su otto di 7 dB. In Live
 quindi il gruppo le dà ogni 256 campioni un secondo spettro dello stesso segnale, attraverso la finestra dell'addestramento, e della risposta si usano solo i guadagni (il filtro
