@@ -54,7 +54,7 @@ La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2
 | De-Clip: scene suonate più in fretta o più piano, e gli angoli del taglio si smussavano | | le registrazioni tagliate restano com'erano; dove mancano gli acuti, mancavano alla voce prima del taglio |
 | Hybrid di De-Noise e De-Wind usava accanto alle reti nuove le quote della 0.1 | 7,0 dB contro gli 8,5 della rete da sola (16 registrazioni, pilota) | quote proprie per le reti nuove: 8,3 |
 | un trabocco a 16 bit nelle pendenze di un ottimizzatore scriveva valori non numerici nei pesi dell'altro | in prova: tutte le matrici perse in un solo passo | `steps.py`: un passo traboccato da qualunque parte non cambia nulla; gli altri passi sono identici bit per bit a prima |
-| su registrazioni già buone ogni rete lasciava un errore udibile, per quanto addestrata | da 22 a 25 dB sotto la voce (0.1: 23,0; pilota da 150 minuti: 25,0) | la rete dice di ogni banda quanta parte passa intatta: [dsp_formulation 12.1](../mathematics/dsp_formulation.md) |
+| lasciare stare una registrazione già buona si impara tardi | tre registrazioni con il rumore a −35 dB: errore fra −28 e −33 dopo un quarto d'ora, −34 o −35 dopo 150 minuti | la rete dice di ogni banda quanta parte passa intatta: −34 o −35 dopo un quarto d'ora ([dsp_formulation 12.1](../mathematics/dsp_formulation.md)) |
 | clip di addestramento "sorelle" di quelle di prova: stesso autore, titolo quasi uguale | 1 192 clip | tolte: avrebbero abbellito le nostre cifre |
 
 **Il modello dell'orecchio era tarato troppo piano.** La perdita comprende un modello semplice dell'udito, scritto da zero sulla descrizione di ITU-T P.862 (`ear.py`). Con il livello sbagliato il rumore residuo nelle pause finiva sotto la soglia di udibilità, e nessuno imparava a toglierlo. Ora le due voci
@@ -99,11 +99,14 @@ Ogni prova: 3000 passi da zero (circa 14 minuti), sempre la stessa scaletta, 64 
 | Rete | Minuti | errore | PESQ | ESTOI |
 |---|---|---|---|---|
 | base nuova | 14 | +4,22 dB | +0,357 | +0,0211 |
-| **tutte le scelte insieme, con l'immagine dell'altezza** | 14 | **+4,94 dB** | **+0,439** | **+0,0406** |
+| tutte le scelte insieme, con l'immagine dell'altezza | 14 | +4,94 dB | +0,439 | +0,0406 |
+| **tutte le scelte insieme, con la quota intatta** | 14 | **+5,45 dB** | **+0,443** | **+0,0402** |
 | rete della 0.1 | 230 | +5,58 dB | +0,491 | +0,0316 |
 | primo pilota della 0.2 | 150 | +6,09 dB | +0,618 | +0,0506 |
 
-Contro la base a pari passi: +0,72 ± 0,30 dB, PESQ +0,082 ± 0,024, ESTOI +0,0195 ± 0,0036. In un quarto d'ora la rete nuova si fa capire meglio di quella della 0.1 dopo quasi quattro ore.
+Contro la base a pari passi: +1,23 ± 0,29 dB, PESQ +0,086 ± 0,025, ESTOI +0,0191 ± 0,0035. In un quarto d'ora la rete nuova si fa capire meglio di quella della 0.1 dopo quasi quattro ore. L'immagine dell'altezza non porta niente di misurabile e resta fuori.
+
+**Dove sbagliano tutte.** Tre delle 64 scene contengono risate, pianti o versi lunghi di chi parla (21 clip di prova): lì la 0.1 lascia un errore a −3, −11 e −8 dB, la ricetta nuova a −5, −13 e −14. Le registrazioni buone normali restano buone.
 
 ## Quanto dura
 

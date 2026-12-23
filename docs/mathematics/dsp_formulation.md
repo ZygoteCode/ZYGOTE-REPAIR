@@ -525,8 +525,8 @@ con $P$ la potenza corrente del bin. La fase di $\tau$ è lo scarto di frequenza
 
 ### 12.1 Quota intatta [originale nella forma]
 
-**Il problema.** Un filtro i cui coefficienti escono da una rete non è mai esattamente "prendi il frame com'è". Su registrazioni già buone (rumore oltre 30 dB sotto la voce) ogni rete provata lasciava un errore da 22 a 25 dB sotto la voce: quella della 0.1 dopo
-230 minuti di addestramento, il primo pilota della 0.2 dopo 150, le prove dopo 14. Più tempo non lo toglie: è la forma dell'uscita.
+**Il problema.** Un filtro i cui coefficienti escono da una rete non è mai esattamente "prendi il frame com'è". Impararlo costa tempo: su tre registrazioni già buone (rumore 35 dB sotto la voce) una rete lasciava dopo un quarto d'ora di addestramento un errore fra −28 e −33 dB, e solo dopo 150 minuti
+arrivava al livello del rumore che c'era.
 
 **Il rimedio.** La rete dice in più, per ognuna delle 40 bande, quanta parte passa com'è arrivata:
 
@@ -534,6 +534,9 @@ $$ Z=r\,B+(1-r)\,Y,\qquad B=w\,X+(1-w)\,S . $$
 
 $Y$ è la risposta di prima (filtro e guadagni), $X$ la registrazione, $S$ la seconda versione per le reti che ne sentono due, $w$ la quota fra le due che la rete dà già. L'errore del filtro si moltiplica per $1-r$: con $r=0{,}9$ scende di 20 dB, e dove $r\to1$ la registrazione passa intatta.
 La riduzione massima scelta dall'utente continua a valere. Costa 40 numeri per frame.
+
+**Quanto rende.** Prova del 23 dicembre 2026, 3000 passi, 64 scene mai sentite, contro la stessa ricetta con l'immagine dell'altezza al suo posto: errore +0,51 ± 0,15 dB, PESQ e ESTOI uguali (+0,004 ± 0,012 e −0,0004 ± 0,0016). Quelle registrazioni arrivano al livello del loro rumore (−34 e −35 dB) già dopo un quarto
+d'ora. Non aiuta dove la rete scambia per rumore ciò che non conosce: una risata lunga o un pianto restano a −5 dB.
 
 ## 13. Limiti dichiarati
 
