@@ -75,6 +75,9 @@ bordo). Contano come tagliati i campioni entro 0,6 dB dal livello per $B>17$ kHz
 | ricerca di piatti | +10,3 | +4,2 | +0,3 | 0,0 | 0,0 | 0,0 |
 | con il livello sfocato | +10,3 | +8,3 | +6,1 | +3,7 | +3,8 | +1,1 |
 
+Da solo il modulo ha bisogno di qualche picco per trovare il livello, e la prima sillaba resta com'è. L'assistente lo misura prima e lo fissa come soglia: su sei file tagliati e passati a 16 kHz, dal primo
+campione, +9,2 dB invece di +5,2.
+
 **Informazione disponibile.** Di un campione tagliato si sa solo che $|y|\ge\theta$. Solo quei campioni cambiano, e
 possono solo crescere.
 

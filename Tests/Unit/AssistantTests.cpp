@@ -120,6 +120,32 @@ TEST_CASE ("The assistant tells rounded peaks from flat ones", "[assistant]")
     CHECK (r.after[(size_t) ModuleId::DeClip].spread > r.before[(size_t) ModuleId::DeClip].spread + 1.0f);
 }
 
+TEST_CASE ("The assistant fixes a clipping level that a filter has blurred", "[assistant][blurred]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs);
+    auto cut = voice (n, fs);
+    float peak = 0.0f;
+    for (const float v : cut)
+        peak = std::max (peak, std::abs (v));
+    const float level = 0.35f * peak;
+    for (auto& v : cut)
+        v = std::clamp (v, -level, level);
+    const auto intact = examine (cut, cut, fs);
+    REQUIRE (used (intact, ModuleId::DeClip));
+    CHECK (RepairAssistant::applied ({}, intact.suggestions).on (Param::ClipAuto));
+    const auto coded = lowPassed (cut, 11000.0, fs);
+    const auto r = examine (coded, coded, fs);
+    INFO (readings (r));
+    REQUIRE (used (r, ModuleId::DeClip));
+    const auto p = RepairAssistant::applied ({}, r.suggestions);
+    CHECK_FALSE (p.on (Param::ClipAuto));
+    const double wanted = 20.0 * std::log10 (level);
+    INFO ("level " << wanted << " dB, threshold " << p.get (Param::ClipThreshold));
+    CHECK (p.get (Param::ClipThreshold) < wanted);
+    CHECK (p.get (Param::ClipThreshold) > wanted - 3.0);
+}
+
 TEST_CASE ("The assistant does not look for a mouth in music", "[assistant][music]")
 {
     const double fs = 48000.0;

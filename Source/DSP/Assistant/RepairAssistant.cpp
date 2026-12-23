@@ -1,5 +1,6 @@
 #include "DSP/Assistant/RepairAssistant.h"
 
+#include "DSP/Core/FastMath.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Engine/RepairEngine.h"
 
@@ -328,6 +329,12 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     {
         std::erase_if (values, [] (float v) { return v < -100.0f; }); // moments without a known level
         r.value = values.empty() ? -120.0f : middle (values);
+        // Nothing passes a level where a converter cut; after a filter something always does.
+        int over = 0;
+        for (const auto& x : in)
+            for (int t = skip; t < n; ++t)
+                over += std::abs (x[(std::size_t) t]) > 1.02f * fastDbToGain (r.value) ? 1 : 0;
+        r.blurred = r.value > -100.0f && over > 8;
     }
     else if (! values.empty())
         r.value = middle (std::vector<float> (values.begin() + (std::ptrdiff_t) (values.size() / 2), values.end()));
@@ -365,6 +372,12 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
             }
             s.found = text ("Clipped at %.1f dB, %.0f %% of the time", r.value, 100.0 * r.busy);
             set (Param::ClipMethod, clear ? 3 : 1);
+            if (r.blurred && r.value > -23.5f)
+            {
+                // By itself the module needs some peaks to find such a level: this way the first word is repaired as well.
+                set (Param::ClipAuto, 0);
+                set (Param::ClipThreshold, r.value);
+            }
             s.reason = clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.";
             break;
         case ModuleId::DeCrackle:
