@@ -215,10 +215,19 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
     c.turbulent = (float) (turbulent / all) + steady * (c.turbulent - (float) (turbulent / all));
     c.level = (float) powerToDb (2.0 * modelled);
     const double sensitivity = p.unit (Param::WindDetection);
-    const double threshold = voice.speechLevelDb + ZR_TUNED (windThreshold, -26.0) - 28.0 * (sensitivity - 0.5);
+    const double threshold = voice.speechLevelDb + ZR_TUNED (windThreshold, -32.0) - 28.0 * (sensitivity - 0.5);
     double evidence = smoothstep (c.level - threshold, -5.0, 5.0) * smoothstep (slope, 1.0, 1.8) * smoothstep (c.turbulent, ZR_TUNED (windTurbulentLow, 0.36), ZR_TUNED (windTurbulentHigh, 0.56));
+    // Moving air is strongest at the very bottom, a voice at its pitch, however low and rough it is.
+    double bottom = 1.0e-13, above = 1.0e-13;
+    const int split = std::max (1, (int) std::floor (62.0 / layout.binHz()));
+    for (int k = 1; k < std::max (split + 2, layout.bin (260.0) + 1); ++k)
+        (k <= split ? bottom : above) += c.average[(std::size_t) k];
+    const double airy = clamp01 ((powerToDb (bottom) - powerToDb (above) - ZR_TUNED (windAiryFrom, -5.0)) / ZR_TUNED (windAiryWidth, 5.0));
+    // In a pause any turbulence will do (recorders with a low cut); under a voice it is neither proof nor the opposite.
+    const double unknown = (1.0 - pause) * (1.0 - airy);
+    evidence *= 1.0 - unknown;
     // Wind belongs to the scene: it is believed after a moment and stays for more than a second.
-    const float up = layout.coefficient (ZR_TUNED (windUp, 0.08)), down = layout.coefficient (ZR_TUNED (windDown, 1.0)), pace = evidence > c.scene ? up : down;
+    const float up = layout.coefficient (ZR_TUNED (windUp, 0.08)), down = layout.coefficient (ZR_TUNED (windDown, 1.0) * (1.0 + ZR_TUNED (windHold, 9.0) * unknown)), pace = evidence > c.scene ? up : down;
     const float s = 1.0f - (1.0f - pace) * (1.0f - 0.9f * talking); // a voice says little about the wind
     c.scene = (float) evidence + s * (c.scene - (float) evidence);
     c.presence = (float) smoothstep (c.scene, 0.2, 0.55);
