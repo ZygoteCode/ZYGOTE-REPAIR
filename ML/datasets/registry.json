@@ -216,6 +216,47 @@
       "kind": "more",
       "url": "https://huggingface.co/datasets/AISHELL/AISHELL-3",
       "bytes": 3300000000
+    },
+    "emogator": {
+      "title": "EmoGator, vocal bursts",
+      "use": "train",
+      "licence": "Apache License 2.0 (of the repository that holds the recordings; there is no other one for the audio)",
+      "attribution": "Fred W. Buhl, arXiv 2301.00508",
+      "content": "laughs, sighs, moans, groans of 357 people in 30 moods, 32130 clips; 238 people with a quiet background are used, without three of the moods",
+      "kind": "zip",
+      "url": "https://codeload.github.com/fredbuhl/EmoGator/zip/refs/heads/main",
+      "size": 503296369,
+      "md5": "cc9052c31113aebafb2af5ad635c82d6"
+    },
+    "nonspeech7k": {
+      "title": "Nonspeech7k",
+      "use": "excluded",
+      "licence": "CC BY-NC-SA 4.0",
+      "reason": "non-commercial"
+    },
+    "vivae": {
+      "title": "VIVAE",
+      "use": "excluded",
+      "licence": "CC BY-NC 4.0",
+      "reason": "non-commercial"
+    },
+    "deeply_nonverbal": {
+      "title": "Deeply Nonverbal Vocalization Dataset",
+      "use": "excluded",
+      "licence": "CC BY-NC-ND 4.0",
+      "reason": "non-commercial"
+    },
+    "vocalsound": {
+      "title": "VocalSound",
+      "use": "excluded",
+      "licence": "CC BY-SA",
+      "reason": "share-alike: not clear enough for shipped weights"
+    },
+    "recanvo": {
+      "title": "ReCANVo",
+      "use": "excluded",
+      "licence": "CC BY 3.0 US",
+      "reason": "private situations of people who do not speak, with the noise of homes and schools"
     }
   }
 }
