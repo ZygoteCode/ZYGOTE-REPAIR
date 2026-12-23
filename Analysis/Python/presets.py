@@ -300,17 +300,20 @@ def _scene(a):
 def main():
     if sys.argv[1] == "join":
         return join()
-    part, parts, name, kind = 0, 1, None, None
+    part, parts, name, kind, ready = 0, 1, None, None, None
     for a in sys.argv[2:]:
         if a.startswith("name="):
             name = a[5:].lower()
         elif a in ("plain", "networks"):
             kind = a
+        elif a.startswith("nets="):  # only situations whose networks are among these: nets=noise,reverb
+            ready = set(a[5:].split(","))
         elif "/" in a:
             part, parts = (int(v) for v in a.split("/"))
     (OUT / "parts").mkdir(parents=True, exist_ok=True)
     todo = [(i, p) for i, p in enumerate(parse()) if (name is None or name in p["name"].lower()) and i % parts == part
-            and (kind is None or any(m in ENGINE for m in p["modules"]) == (kind == "networks"))]
+            and (kind is None or any(m in ENGINE for m in p["modules"]) == (kind == "networks"))
+            and (ready is None or set() < {m for m in p["modules"] if m in ENGINE} <= ready)]
     with ProcessPoolExecutor(int(os.environ.get("ZYREPAIR_WORKERS", "3"))) as pool:
         bench = Bench(pool, table(), int(os.environ.get("ZYREPAIR_THREADS", "3")))
         for i, p in todo:

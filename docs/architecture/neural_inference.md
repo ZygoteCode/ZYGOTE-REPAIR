@@ -48,8 +48,14 @@ Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede
 Rete e DSP sbagliano in modo diverso. Il DSP non inventa e non rovina una voce che conosce male, ma non riconosce i rumori che cambiano; la
 rete il contrario. Nelle modalità *Hybrid* i due risultati si combinano nello stesso frame.
 
-**Chi decide, bin per bin.** Il DSP dice da solo quanto è sicuro: dove toglie molto ha riconosciuto rumore stazionario o niente voce, e lì la rete sa
-fare di più (tiene la voce che il DSP coprirebbe); dove non toglie niente c'è una voce chiara, e la mano più prudente è la sua. Con $R$ rapporto fra potenza dopo e
+**Quando la rete da sola.** Una rete ben addestrata sbaglia meno della media con il DSP. In De-Noise, su quattordici tipi di rumore quasi tutti mai sentiti in
+addestramento, *Neural* porta il PESQ a +1,17, *Hybrid* a +1,03, il DSP a +0,63: per questo *Neural* è la scelta di fabbrica. *Hybrid* è la mano prudente: ciò che non è né voce né
+rumore stazionario (risate, effetti, musica di fondo) scende al massimo di pochi dB, perché lì il DSP non toglie nulla e il suo voto conta di più.
+
+**Contenuto.** Le reti conoscono solo voci, parlate e cantate. Con *Content* su Music o Mixed lavora il DSP al loro posto, con la sua latenza, e il pannello lo dice.
+
+**Chi decide, bin per bin.** Il DSP dice da solo quanto è sicuro: dove toglie molto ha riconosciuto rumore stazionario, e lì la rete sa
+fare di più (tiene la voce che il DSP coprirebbe); dove non toglie niente c'è una voce chiara oppure qualcosa che non conosce, e la mano più prudente è la sua. Con $R$ rapporto fra potenza dopo e
 prima del DSP, mediato su sette bin e sui frame passati, la quota del DSP è
 
 $$ w=0{,}2+0{,}6\;\min\!\left(1,\max\!\left(0,\;1+\frac{10\log_{10}R}{4}\right)\right),\qquad \hat X=w\,X_{DSP}+(1-w)\,X_{rete}. $$
