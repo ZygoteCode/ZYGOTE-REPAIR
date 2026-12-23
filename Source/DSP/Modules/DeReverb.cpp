@@ -33,7 +33,7 @@ void DeReverb::prepare (double, int maxBinsIn)
             v->assign (n, 0.0f);
         c.history.assign (n * kMaxDelay, 0.0f);
     }
-    for (auto* v : { &power, &harmonic, &work, &weight, &decayBin, &ratioBin, &delayedBin, &shape, &crossRe, &crossIm, &power0, &power1, &diffuse })
+    for (auto* v : { &power, &harmonic, &work, &weight, &calm, &usual, &decayBin, &ratioBin, &delayedBin, &shape, &crossRe, &crossIm, &power0, &power1, &diffuse })
         v->assign (n, 0.0f);
     prefix.assign (n + 1, 0.0f);
     for (auto* set : { &estimateRe, &estimateIm })
@@ -118,7 +118,7 @@ void DeReverb::reset() noexcept
             std::fill (v->begin(), v->end(), 0.0f);
         std::fill (c.gain.begin(), c.gain.end(), 1.0f);
     }
-    for (auto* v : { &crossRe, &crossIm, &power0, &power1, &diffuse, &weight })
+    for (auto* v : { &crossRe, &crossIm, &power0, &power1, &diffuse, &weight, &usual })
         std::fill (v->begin(), v->end(), 0.0f);
     self.reset();
     phase = step = steps = minimumCount = minimumAt = 0;
@@ -384,7 +384,20 @@ void DeReverb::repair (SpectralFrame& frame) noexcept
         const float* re[kMaxChannels] = { frame.re[0], channels == 2 ? frame.re[1] : nullptr };
         const float* im[kMaxChannels] = { frame.im[0], channels == 2 ? frame.im[1] : nullptr };
         if (self.updates())
-            self.update (re, im, channels, weight.data(), n2);
+        {
+            // The weight comes from the frame before. When a sound begins it is far too large: what arrives then is the direct
+            // sound, and must not decide about the room.
+            const float onset = (float) ZR_TUNED (revOnset, 0.01) * n2 / (float) channels;
+            for (int k = 0; k < bins; ++k)
+            {
+                float now = 0.0f;
+                for (int c = 0; c < channels; ++c)
+                    now += re[c][k] * re[c][k] + im[c][k] * im[c][k];
+                const float w = weight[(std::size_t) k];
+                calm[(std::size_t) k] = w / (1.0f + w * onset * now);
+            }
+            self.update (re, im, channels, calm.data(), n2);
+        }
         self.advance();
         if (cancel > 0.0f)
             for (int c = 0; c < channels; ++c)
@@ -515,11 +528,15 @@ void DeReverb::repair (SpectralFrame& frame) noexcept
             const auto i = (std::size_t) k;
             work[i] = 0.5f * (c0.clean[i] + c1.clean[i]);
         }
+        const float fall = layout.coefficient (ZR_TUNED (revUsual, 10.0)), least = fastDbToPower ((float) ZR_TUNED (revLeast, -25.0));
         for (int k = 0; k < bins; ++k)
         {
             const auto i = (std::size_t) k;
             const float around = (work[(std::size_t) std::max (0, k - 1)] + work[i] + work[(std::size_t) std::min (bins - 1, k + 1)]) / 3.0f;
-            const float now = around + 1.0e-3f * c0.average[i] + 1.0e-15f, old = weight[i] > 0.0f ? 1.0f / weight[i] : now;
+            // Never far below the usual level of the bin: after a digital silence a few faint frames would outweigh everything
+            // that follows for half a minute.
+            usual[i] = std::max (usual[i] * fall, c0.average[i]);
+            const float now = around + 1.0e-3f * c0.average[i] + least * usual[i] + 1.0e-15f, old = weight[i] > 0.0f ? 1.0f / weight[i] : now;
             weight[i] = 1.0f / (now + slow * (old - now));
         }
     }

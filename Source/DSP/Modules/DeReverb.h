@@ -63,7 +63,7 @@ private:
     std::array<float, (std::size_t) kRooms> decay {}, ratio {}, delayed {}, logDecayOf {}, logRatioOf {}, prior {};
     std::array<float, (std::size_t) kBands> spreadDb {};
     std::array<Channel, kMaxChannels> state;
-    std::vector<float> power, harmonic, work, prefix, weight, decayBin, ratioBin, delayedBin, shape, crossRe, crossIm, power0, power1, diffuse;
+    std::vector<float> power, harmonic, work, prefix, weight, calm, usual, decayBin, ratioBin, delayedBin, shape, crossRe, crossIm, power0, power1, diffuse;
     std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
     float midPower = 0.0f, sidePower = 0.0f;
     std::int64_t reported = 0; // time of the last entry in the defect graph
