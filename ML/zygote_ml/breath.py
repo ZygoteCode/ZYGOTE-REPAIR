@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from scipy.signal import fftconvolve
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Analysis" / "Python"))
@@ -70,17 +71,26 @@ def scenes(voices, rng, held_out):
             p = int(rng.integers(a, e - len(s)))
             y[p:p + len(s)] += s * ref * 10 ** (rng.uniform(-35, -12) / 20)
             other = (p, len(s))
+        # Six in ten stand in a room: its tail after every word sounds like a breath, and is none.
+        t60 = float(np.exp(rng.uniform(np.log(0.2), np.log(2.2)))) if rng.random() < 0.6 else 0.0
+        if t60 and rng.random() < 0.3:
+            h, _ = SC.response("motus", int(rng.integers(1000)), rng, 1)
+            y, t60 = fftconvolve(y, h[0])[: len(y)], 1.0
+        elif t60:
+            y = D.room(y, rng, t60=t60, drr_db=float(rng.uniform(-6, 10)), early_ms=50.0)[0]
+        ref = D.active_rms(y)
         room = M.coloured(len(x), float(rng.uniform(-6, 0)), int(rng.integers(1 << 30)))
         y = y + room / D.rms(room) * ref * 10 ** (rng.uniform(-68, -32) / 20)
         # microphone and level: a tilt of up to 3 dB per octave
         X = np.fft.rfft(y)
         f = np.maximum(np.fft.rfftfreq(len(y), 1 / FS), 60)
         y = np.fft.irfft(X * (f / 1000) ** (rng.uniform(-3, 3) / 6.02), len(y))
-        out.append(((y * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32), l["events"], other))
+        y *= 0.06 / D.active_rms(y)
+        out.append(((y * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32), l["events"], other, t60))
     return out
 
 
-def label(frames, events, other):
+def label(frames, events, other, t60=0.0):
     """1 breath, 0 voice or room, 2 consonant or another noise, -1 unknown (audible in a pause, but part of the recording)."""
     n = len(frames["voicing"])
     centre = (np.arange(n) + 1) * HOP - 2 * HOP + HOP // 2
@@ -97,8 +107,10 @@ def label(frames, events, other):
     y[(y == -1) & (((over > -26) & (frames["flatness"] < 0.2)) | (over > -13))] = 2
     if other:
         y[(centre > other[0] - 256) & (centre < other[0] + other[1] + 256)] = 2
+    if t60:  # what follows a word is the room
+        y[(y == -1) & ((k - before) * HOP / FS < 0.6 * t60)] = 2
     for a, m in events:
-        y[(centre > a - 512) & (centre < a + m + 512)] = -1
+        y[(centre > a - 512) & (centre < a + m + 512 + 0.5 * t60 * FS)] = -1
         y[(centre > a + 0.08 * m) & (centre < a + 0.9 * m)] = 1
     y[:60] = -1
     return y
@@ -123,9 +135,9 @@ def part(job):
     """One share of the clips: (features, labels, clip number). Runs in a worker process."""
     voices, held_out, seed, first = job
     s = scenes(voices, np.random.default_rng(seed), held_out)
-    out = render([Job(y, report=True, frames=True) for y, _, _ in s], 1)
+    out = render([Job(y, report=True, frames=True) for y, *_ in s], 1)
     X = [features(r["frames"]) for _, r in out]
-    Y = [label(r["frames"], ev, ot) for (_, ev, ot), (_, r) in zip(s, out)]
+    Y = [label(r["frames"], *about) for (_, *about), (_, r) in zip(s, out)]
     return np.concatenate(X), np.concatenate(Y), np.concatenate([np.full(len(y), first + i) for i, y in enumerate(Y)])
 
 
@@ -136,7 +148,7 @@ def make(workers=4):
     speakers = tsp(20, 9.0) + speakers  # the TSP speakers go into training
     store = {}
     with ProcessPoolExecutor(workers) as pool:
-        for name, voices in {"train": speakers[:-16] * 2, "valid": speakers[-16:] * 2}.items():
+        for name, voices in {"train": speakers[:-16] * 3, "valid": speakers[-16:] * 2}.items():
             jobs = [(voices[i:i + 8], name == "valid", 1000 + i, i) for i in range(0, len(voices), 8)]
             X, Y, C = (np.concatenate(v) for v in zip(*pool.map(part, jobs)))
             store.update({name + "_x": X, name + "_y": Y.astype(np.int8), name + "_c": C.astype(np.int32)})

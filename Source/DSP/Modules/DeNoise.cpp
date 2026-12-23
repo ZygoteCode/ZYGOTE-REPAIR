@@ -424,13 +424,26 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
     const double reduction = p.get (Param::NoiseReduction);
     if (mode < Neural || ! stage.ready() || ! networksKnow (p))
         repair (frame);
-    else if (mode == Neural && networkAlone (layout))
-    {
-        answer (frame, bins, reduction);
-        meter.value.store (frame.context->voice->at (frame.time).noiseDb, std::memory_order_relaxed);
-    }
     else
-        beside (frame, bins, reduction, { (float) ZR_TUNED (hyNoiseUnsure, 0.2), (float) ZR_TUNED (hyNoiseSure, 0.8), (float) ZR_TUNED (hyNoiseRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
+    {
+        // To the network a whisper is close to noise. The signal processing does not care about pitch: it takes over as soon as the
+        // shared analysis knows that somebody whispers.
+        const auto& voice = frame.context->voice->at (frame.time);
+        const bool alone = mode == Neural && networkAlone (layout);
+        const float whisper = (float) ZR_TUNED (hyWhisper, 0.85) * voice.whisper;
+        if (alone && whisper < 0.01f)
+        {
+            answer (frame, bins, reduction);
+            meter.value.store (voice.noiseDb, std::memory_order_relaxed);
+            return;
+        }
+        Shares shares { (float) ZR_TUNED (hyNoiseUnsure, 0.2), (float) ZR_TUNED (hyNoiseSure, 0.8), (float) ZR_TUNED (hyNoiseRange, 4.0) };
+        if (alone)
+            shares.unsure = shares.sure = 0.0f;
+        shares.unsure = std::max (shares.unsure, whisper);
+        shares.sure = std::max (shares.sure, whisper);
+        beside (frame, bins, reduction, shares, [this] (SpectralFrame& f) { repair (f); });
+    }
 }
 
 void DeNoise::repair (SpectralFrame& frame) noexcept

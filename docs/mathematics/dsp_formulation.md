@@ -393,6 +393,10 @@ parole abbassati di oltre 3 dB: 1,2 % (24 % con il criterio a regole).
 attività: le pause non contano): zero in un sussurro, da 0,2 a 0,9 in ogni altra voce provata, anche con rumore a 16 dB. Sotto 0,04-0,15 De-Breath resta fermo e De-Ess accetta S più forti di 9 dB, perché
 le vocali sussurrate sono deboli per natura.
 
+**Stanze.** Dopo ogni parola la coda di una stanza somiglia a un respiro. La prima versione, addestrata su voci asciutte, ne trovava 27-75 falsi al minuto in
+stanze da 0,3 a 2 s. Ora sei voci su dieci dell'addestramento stanno in una stanza (sintetica o MOTUS) e la coda che segue una parola è un esempio negativo difficile. In stanze da
+0,4 e 1 s il resto del segnale cambia di −63 e −52 dB invece di −34 e −30, e i respiri veri trovati restano gli stessi o di più.
+
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
 trascorso. *Natural* porta i respiri forti a un livello sotto la voce, *Controlled* li abbassa tutti della stessa quantità,
