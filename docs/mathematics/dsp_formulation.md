@@ -73,9 +73,16 @@ con ridondanza 2, si proietta sul vincolo, $q$ cresce. Il lavoro di un frame è 
 successivo.
 
 **Ibrido [originale].** L'iterazione sparsa parte dalla soluzione autoregressiva, con $q$ iniziale già alto (una buona
-partenza non ha bisogno dei primi tentativi molto sparsi); il risultato è la media dei due, i cui errori sono in buona
-parte indipendenti. Misurato: migliore di entrambi a ogni livello di clipping provato. Dal segnale tagliato invece la
-partenza "fredda" con $q$ piccolo è quella giusta: anche questo è misurato.
+partenza non ha bisogno dei primi tentativi molto sparsi). Le due ricostruzioni $A$ e $S$ non hanno niente in comune tranne i campioni
+noti: dove concordano hanno probabilmente ragione, e la loro differenza dice **quanto sbagliano**, bin per bin, senza conoscere
+l'originale. Con errori indipendenti, la media pesata $Z=wA+(1-w)S$ porta un errore di potenza $w(1-w)|A-S|^2$, che un guadagno
+di Wiener toglie:
+
+$$ \hat X=Z\,\max\!\left(0{,}02,\;1-\frac{w(1-w)\,\overline{|A-S|^2}}{|Z|^2}\right) . $$
+
+$w$ sale da 0,55 a 0,78 oltre 1,5 kHz, dove la soluzione sparsa è più ruvida. Vale solo per i campioni tagliati, che non possono
+scendere sotto il livello di taglio. Su 14 voci mai usate per la messa a punto: errore +8,1 dB e PESQ +1,48, contro +7,5 e +1,29 della
+media semplice. In questa modalità la soluzione autoregressiva guarda avanti 512 campioni (latenza totale 5120).
 
 **Regolare.** Cubica di Hermite sui due bordi.
 
@@ -187,22 +194,25 @@ spettro medio.
 
 **Trovarla.** Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il
 suo livello medio attuale più la differenza abituale **[originale]**. Un evento comincia quando il livello basso supera
-questo valore di un margine e sale di oltre 7 dB in 25 ms; finisce quando torna vicino, o quando dura troppo (vento,
-musica: da lì in poi non si tocca).
+questo valore di un margine e sale in fretta; finisce quando il soffio stimato torna sotto ciò che c'era prima, o quando dura
+troppo (vento, musica: da lì in poi non si tocca).
 
-**Toglierla [originale].** Quattro bande con bordi a 0,4, 0,85, 1,7 e 3,4 volte la frequenza di fuoco, a fase lineare se c'è almeno 6 ms di
-anticipo, altrimenti una scala di scaffali dinamici.
+**Motore spettrale: banco di forme [originale].** Un soffio è turbolenza filtrata: cambiano solo il livello $g$ e l'angolo $f_c$. Dodici
+forme $S_j(f)=1/(1+(f/f_c)^{p})$ (sei angoli da 30 a 200 Hz, 12 e 18 dB per ottava) girano in parallelo finché dura l'evento. Ciascuna
+si scala sui bin $\mathcal A$ dove la voce **non può stare** (sotto la fondamentale, o sotto circa 200 Hz nei suoni sordi) e si giudica da
+quanto li spiega (potenze esponenziali):
 
-- *Due bande basse:* la voce vi ha un livello suo, $V_b=\min(U_b+2{,}4,\;M+D_b)$ dB, con $U_b$ livello abituale, $M$ livello attuale fra 0,7 e
-  4 kHz e $D_b$ differenza abituale; fuori dalle parti sonore si abbassa ancora. Ciò che sta sopra $\max(V_b,\text{livello di prima})$ è
-  soffio.
-- *Due bande alte:* contengono la prima formante, il cui livello segue la vocale, quindi $V_b$ non basta. Lì il soffio si
-  **prevede dal basso**: è turbolenza filtrata, perde almeno 12 dB per ottava oltre un angolo che si legge nel rapporto $\tau$ fra
-  le due bande basse. Con $B_1$ potenza del soffio nella seconda banda e $P_b$ potenza misurata,
+$$ g_j=\frac1{|\mathcal A|}\sum_{k\in\mathcal A}\frac{P_k}{S_j(k)},\qquad \ell_j=-\sum_{k\in\mathcal A}\left(\ln g_jS_j(k)+\frac{P_k}{g_jS_j(k)}\right). $$
 
-$$ G_b=1-\frac{B_1\,10^{-(c_b+k_b\tau)/10}}{P_b},\qquad k_2=0{,}65,\;k_3=0{,}8 . $$
+La media a posteriori di $\ln g_jS_j$ dà la potenza del soffio a **tutte** le frequenze, anche sotto la voce. Prima si sottrae la
+*colatura della fondamentale*: la finestra della trasformata sparge ogni armonica nei bin vicini con una legge nota,
+$W(d)=\cos(\pi d)/(1-4d^2)$, che altrimenti sembrerebbe soffio e terrebbe aperto l'evento.
 
-La coda del soffio continua nelle bande basse mentre la voce è già cominciata: l'evento si chiude solo quando tacciono anche loro.
+**Guadagno.** Log-spettrale pesato con la probabilità che lì ci sia voce (Cohen e Berdugo 2001); la probabilità *a priori* viene
+dall'altezza: alta sulle armoniche, quasi nulla fra l'una e l'altra **[originale nella combinazione]**.
+
+**Motore a filtri.** Quattro bande a fase lineare con lo stesso rilevatore, per la latenza più bassa (12 ms). Nelle due bande alte, dove
+sta la prima formante, il soffio si prevede dalle due basse.
 
 ## 7. De-Wind
 
@@ -212,21 +222,27 @@ La turbolenza si distingue per tre proprietà misurabili **[originale nella comb
 2. non ha **memoria di fase**: la trasformata di una finestra non dice nulla su quella successiva;
 3. due capsule la sentono in modo indipendente.
 
-**Memoria di fase.** Con $L$ passi pari a una finestra intera (nessun campione in comune):
+**È vento?** Con $L$ passi pari a una finestra intera (nessun campione in comune):
 
 $$ \rho^2(k)=\frac{|\langle X(k,t)X^*(k,t-L)\rangle|^2}{\langle|X(k,t)|^2\rangle\langle|X(k,t-L)|^2\rangle} , $$
 
 vicino a 1 per qualunque suono che mantiene la fase (note, armoniche), vicino a 0 per la turbolenza. Il modulo agisce
 solo se, mediata su 0,2 s, la quota di bassa frequenza *senza* memoria è alta: una linea di basso passa intatta (cambio
-misurato −138 dB), anche se i suoi attacchi per un attimo non hanno memoria.
+misurato −138 dB), anche se i suoi attacchi per un attimo non hanno memoria. La retta serve a questa decisione.
 
-**Retta.** Minimi quadrati pesati sul logaritmo della parte turbolenta: pesano poco i bin con memoria di fase e quelli
-sulle armoniche, di più quelli dove la voce non può stare (sotto la fondamentale), e i punti *sopra* la retta perdono
-peso a ogni passata. La pendenza si impara mentre nessuno parla e, mentre si parla, resta quasi ferma: si adatta solo il
-livello.
+**Quanto vento? Livello per forma [originale].** Una raffica cambia il livello del vento di continuo, la **forma** del suo spettro quasi
+per niente. Sotto 60 Hz la voce non esiste, quindi lì il livello $\Lambda(t)$ si sente sempre, anche mentre si parla. Nel rapporto
 
-**Guadagno.** Come nel De-Noise contro la potenza della retta, aumentata perché la media del logaritmo sta sotto il
-logaritmo della media. Con ingresso stereo si aggiunge la parte non condivisa dai canali.
+$$ R(k,t)=\frac{\overline{P}(k,t)}{\Lambda(t)} $$
+
+le raffiche si cancellano: un problema non stazionario diventa stazionario. La voce può solo alzare $R$, quindi un quantile basso
+(2,6 % su 3,6 s, esatto, a costo costante con istogrammi) è la forma, e $W(k,t)=\Lambda(t)\,2^{2{,}4}\,Q_{0{,}026}[R(k)]$.
+
+**Dove può stare la voce?** Come nel De-Plosive: sulle armoniche dell'altezza, non fra l'una e l'altra; nei suoni sordi non sotto qualche
+centinaio di hertz. È la probabilità a priori del guadagno. Con ingresso stereo si aggiunge la parte non condivisa dai canali.
+
+Su otto scene mai usate per la messa a punto l'errore scende di 9,0 dB (9,6 in Studio), contro 5,6 della versione precedente, che
+modellava il vento con la sola retta, e 5,7 di un semplice passa-alto a 120 Hz.
 
 ## 8. De-Bleed e predittore multi-frame
 

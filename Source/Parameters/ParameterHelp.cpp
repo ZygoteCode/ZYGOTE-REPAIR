@@ -34,7 +34,7 @@ constexpr Entry kHelp[] = {
     { Param::Content, "What is being repaired. Voice allows faster noise tracking; Music protects sustained notes." },
 
     // ---- De-Clip
-    { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: best balance. Sparse: long frames, more latency. Hybrid: both combined, best on heavy clipping." },
+    { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: best balance. Sparse: long frames, more latency. Hybrid: both check each other, best on heavy clipping, 0.1 s of latency." },
     { Param::ClipAuto, "Finds the clipping level by itself, separately for both halves of the wave." },
     { Param::ClipThreshold, "Level above which samples count as clipped when Auto Threshold is off." },
     { Param::ClipSeverity, "How far below the clipping level samples are still rebuilt. Raise it for soft or converter clipping." },
@@ -79,21 +79,22 @@ constexpr Entry kHelp[] = {
     { Param::HumTilt, "Depth for the harmonics above the fourth." },
 
     // ---- De-Plosive
+    { Param::PlosiveEngine, "Spectral: works out the burst at every frequency, also under the voice. Filter: four bands, lowest latency. Neural: a network for moving air." },
     { Param::PlosiveDetection, "Fine adjustment of the detection, in dB. Higher finds fewer bursts." },
     { Param::PlosiveSensitivity, "How strong a burst has to be against the usual low end of the voice." },
     { Param::PlosiveFocus, "Bursts are looked for and lowered below this frequency." },
     { Param::PlosiveReduction, "Largest reduction of a burst." },
-    { Param::PlosiveAttack, "How quickly the low band goes down." },
+    { Param::PlosiveAttack, "Filter: how quickly the low bands go down." },
     { Param::PlosiveRelease, "How quickly it comes back." },
-    { Param::PlosiveLookahead, "Time to act before the burst arrives. From 6 ms on the filter has linear phase." },
+    { Param::PlosiveLookahead, "Filter: time to act before the burst arrives. From 6 ms on the phase is linear." },
     { Param::PlosiveDuration, "Longest burst. Longer rises are wind or music and are left alone." },
     { Param::PlosiveVoice, "Keeps the low end the voice itself has during a burst." },
-    { Param::PlosiveRebuild, "100 %: down to the level before the burst. Lower: deeper than that." },
+    { Param::PlosiveRebuild, "Filter: 100 % goes down to the level before the burst, less goes deeper." },
 
     // ---- De-Wind
     { Param::WindEngine, "Signal processing, network, or both." },
     { Param::WindDetection, "How weak the wind may be against the voice to be treated." },
-    { Param::WindFocus, "Treatment up to this frequency, fading out over the octave above." },
+    { Param::WindFocus, "Treatment up to this frequency, fading out over the octave above. Lower it when only the rumble disturbs." },
     { Param::WindReduction, "Largest reduction." },
     { Param::WindAdaptive, "Speed at which gusts are followed." },
     { Param::WindTransient, "Lets attacks pass." },

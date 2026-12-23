@@ -86,10 +86,18 @@ void SpectralDePlosive::detect (const SpectralFrame& frame) noexcept
         usualDifference += k * (low - mid - usualDifference);
         known = known || std::abs (usualLow - low) < 3.0;
     }
-    const double margin = ZR_TUNED (psMargin, 8.0) - 16.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection);
-    const double explained = std::max (usualLow, mid + usualDifference);
+    const double margin = ZR_TUNED (psMargin, 10.94) - 16.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection);
+    // Moving air is strongest at the very bottom, a voice at its pitch: a burst with that shape needs less level.
+    double bottom = 1.0e-13, above = 1.0e-13;
+    const int split = std::max (1, (int) std::floor (62.0 / layout.binHz()));
+    for (int k = 1; k <= split; ++k)
+        bottom += power[(std::size_t) k];
+    for (int k = split + 1; k < std::max (split + 2, layout.bin (260.0) + 1); ++k)
+        above += power[(std::size_t) k];
+    const double airy = clamp01 ((powerToDb (bottom) - powerToDb (above) - ZR_TUNED (psAiryFrom, -7.0)) / ZR_TUNED (psAiryWidth, 6.0)) * ZR_TUNED (psAiry, 6.0);
+    const double explained = std::max (usualLow, mid + usualDifference) - airy;
     holdOff = std::max (0, holdOff - 1);
-    if (event == 0 && holdOff == 0 && low > explained + margin && low - earlier > ZR_TUNED (psRise, 7.0) && low > -62.0)
+    if (event == 0 && holdOff == 0 && low > explained + margin && low - earlier > ZR_TUNED (psRise, 7.277) && low > -62.0)
     {
         event = 1;
         quiet = 0;
@@ -110,7 +118,7 @@ void SpectralDePlosive::estimate (const VoiceFrame& voice) noexcept
     if (now > 0.4f && voice.f0 > 60.0f)
         pitch = voice.f0;
     // No voice can be below `limit`: there the burst is alone.
-    const double limit = talking > 0.4f && pitch > 0.0f ? ZR_TUNED (psBelow, 0.62) * pitch : ZR_TUNED (psUnvoiced, 200.0);
+    const double limit = talking > 0.4f && pitch > 0.0f ? ZR_TUNED (psBelow, 0.5927) * pitch : ZR_TUNED (psUnvoiced, 169.4);
     const int first = std::max (1, (int) std::ceil (10.0 / layout.binHz())), last = std::max (first + 1, (int) std::floor (std::max (limit, 58.0) / layout.binHz()) + 1);
     // The pitch leaks into the bins below it, along the known transform of the window (square root of a Hann window).
     double leak = 1.0e-12;
@@ -130,7 +138,7 @@ void SpectralDePlosive::estimate (const VoiceFrame& voice) noexcept
         }
     }
     leaked = (float) powerToDb (leak);
-    const float ease = std::pow ((float) ZR_TUNED (psEase, 0.35), (float) (layout.hopSeconds() / 0.0053333)), memory = layout.coefficient (ZR_TUNED (psMemory, 0.25));
+    const float ease = std::pow ((float) ZR_TUNED (psEase, 0.1056), (float) (layout.hopSeconds() / 0.0053333)), memory = layout.coefficient (ZR_TUNED (psMemory, 0.2342));
     float best = -1.0e30f;
     for (int j = 0; j < kShapes; ++j)
     {
@@ -155,10 +163,10 @@ void SpectralDePlosive::estimate (const VoiceFrame& voice) noexcept
     float sum = 0.0f;
     for (int j = 0; j < kShapes; ++j)
     {
-        w[(std::size_t) j] = fastExp2 (std::max (-40.0f, 1.442695f * (float) ZR_TUNED (psSharp, 1.0) * (score[(std::size_t) j] - best)));
+        w[(std::size_t) j] = fastExp2 (std::max (-40.0f, 1.442695f * (float) ZR_TUNED (psSharp, 1.574) * (score[(std::size_t) j] - best)));
         sum += w[(std::size_t) j];
     }
-    const float over = (float) ZR_TUNED (psOver, 1.0);
+    const float over = (float) ZR_TUNED (psOver, 0.8472);
     double total = 1.0e-12;
     for (int k = 0; k < top; ++k)
     {
@@ -212,9 +220,9 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
         ++event;
         estimate (voice);
         // Over when its power has gone below what a voice hides, for a few frames; given up when it lasts too long.
-        const double hidden = std::max ({ before + 3.0, voice.speechLevelDb - ZR_TUNED (psHidden, 34.0), (double) strongest - 30.0, (double) leaked + ZR_TUNED (psAboveLeak, 0.0) });
+        const double hidden = std::max ({ before + 3.0, voice.speechLevelDb - ZR_TUNED (psHidden, 28.0), (double) strongest - 30.0, (double) leaked + ZR_TUNED (psAboveLeak, 0.0) });
         quiet = burstDb < hidden ? quiet + 1 : 0;
-        const double seconds = event * layout.hopSeconds(), longest = ZR_TUNED (psLongest, 2.2) * 0.001 * p.get (Param::PlosiveDuration);
+        const double seconds = event * layout.hopSeconds(), longest = ZR_TUNED (psLongest, 2.765) * 0.001 * p.get (Param::PlosiveDuration);
         if (quiet > std::max (2, (int) std::lround (0.016 / layout.hopSeconds())))
             close (frame, true);
         else if (seconds > longest)
@@ -222,7 +230,7 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
     }
 
     const float reduction = (float) p.get (Param::PlosiveReduction), trust = 0.1f + (float) p.unit (Param::PlosiveVoice);
-    const float keep = std::pow ((float) ZR_TUNED (psPrior, 0.92), (float) (layout.hopSeconds() / 0.0053333));
+    const float keep = std::pow ((float) ZR_TUNED (psPrior, 0.96), (float) (layout.hopSeconds() / 0.0053333));
     const float release = layout.coefficient (0.35 * p.get (Param::PlosiveRelease) * 0.001);
     const auto& lsa = LsaTable::instance();
     double removed = 0.0, whole = 1.0e-20;
@@ -237,12 +245,12 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
             float h = 0.0f;
             if (talking > 0.0f && pitch > 0.0f && f > 0.6f * pitch)
             {
-                const float d = (f - pitch * std::max (1.0f, std::floor (f / pitch + 0.5f))) / ((float) ZR_TUNED (psWidth, 22.0) + 0.012f * f);
+                const float d = (f - pitch * std::max (1.0f, std::floor (f / pitch + 0.5f))) / ((float) ZR_TUNED (psWidth, 21.52) + 0.012f * f);
                 h = fastExp2 (-0.7213475f * d * d);
                 h += (1.0f - h) * 0.6f * std::clamp ((f - 1200.0f) * 0.001f, 0.0f, 1.0f);
             }
-            const float u = std::clamp (0.5f * fastLog2 (std::max (f, 1.0f) / (float) ZR_TUNED (psLowest, 150.0)), 0.0f, 1.0f);
-            const float q = std::clamp ((talking * (0.9f * h + 0.02f) + (1.0f - talking) * (float) ZR_TUNED (psOther, 0.5) * u) * trust, 0.001f, 0.97f);
+            const float u = std::clamp (0.5f * fastLog2 (std::max (f, 1.0f) / (float) ZR_TUNED (psLowest, 170.2)), 0.0f, 1.0f);
+            const float q = std::clamp ((talking * (0.9f * h + 0.02f) + (1.0f - talking) * (float) ZR_TUNED (psOther, 0.1602) * u) * trust, 0.001f, 0.97f);
             const float gamma = std::min (power[i] / burst[i], 1.0e6f), instant = gamma > 1.0f ? gamma - 1.0f : 0.0f;
             const float xi = std::max (keep * clean[i] / burst[i] + (1.0f - keep) * instant, 1.0e-3f), s = xi / (1.0f + xi), v = std::max (s * gamma, 1.0e-4f);
             const float here = std::max (std::min (s * lsa.factor (v), 1.0f), 1.0e-4f);

@@ -234,7 +234,7 @@ TEST_CASE ("Controls that are dimmed have no effect", "[engine][controls]")
     int dimmed = 0;
     for (const auto& c : { Case { Param::ClipOn, Param::ClipMethod, 4 }, Case { Param::HumOn, Param::HumMode, 4 }, Case { Param::NoiseOn, Param::NoiseMode, 4 },
                            Case { Param::ReverbOn, Param::ReverbMode, 3 }, Case { Param::BreathOn, Param::BreathMode, 3 }, Case { Param::EssOn, Param::EssMode, 6 },
-                           Case { Param::BleedOn, Param::BleedModel, 3 } })
+                           Case { Param::BleedOn, Param::BleedModel, 3 }, Case { Param::PlosiveOn, Param::PlosiveEngine, 2 } })
         for (int choice = 0; choice < c.choices; ++choice)
         {
             auto p = with ({ { c.on, 1 }, { c.list, choice } });

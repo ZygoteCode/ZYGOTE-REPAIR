@@ -48,6 +48,7 @@ double pause (int k) { return 0.32 * k + 0.22; }
 TEST_CASE ("De-Plosive takes the air blast out of a voice and nothing else", "[deplosive]")
 {
     for (const double fs : { 44100.0, 48000.0, 96000.0 })
+    for (const float engine : { 0.0f, 1.0f }) // spectral, filter
     {
         const int n = samples (6.0, fs);
         const auto clean = voice (n, fs);
@@ -60,15 +61,20 @@ TEST_CASE ("De-Plosive takes the air blast out of a voice and nothing else", "[d
                 blast[(size_t) (samples (pause (k) + 0.02, fs) + i)] += (float) (0.5 * std::min (1.0, t / 0.004) * std::exp (-t / 0.02) * std::sin (2.0 * kPi * 45.0 * t));
             }
         const auto noisy = plus (clean, blast);
-        const auto out = render (with ({ { Param::PlosiveOn, 1 } }), noisy, noisy, fs);
+        const auto settings = with ({ { Param::PlosiveOn, 1 }, { Param::PlosiveEngine, engine } });
+        const auto out = render (settings, noisy, noisy, fs);
         for (const int k : { 5, 9, 13, 16 })
         {
             const int a = samples (pause (k) + 0.01, fs), b = a + length + samples (0.02, fs);
-            INFO (fs << " Hz, event " << k << ": " << rmsDb (noisy, a, b) << " dB before, " << rmsDb (out.left, a, b) << " dB after");
+            INFO (fs << " Hz, engine " << engine << ", event " << k << ": " << rmsDb (noisy, a, b) << " dB before, " << rmsDb (out.left, a, b) << " dB after");
             CHECK (rmsDb (out.left, a, b) < rmsDb (noisy, a, b) - 10.0);
         }
-        const auto same = render (with ({ { Param::PlosiveOn, 1 } }), clean, clean, fs);
-        CHECK (same.left == clean);
+        // Without a burst: the filter returns the very same samples, the spectrum the rounding of its transforms.
+        const auto same = render (settings, clean, clean, fs);
+        std::vector<float> change ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            change[(size_t) i] = same.left[(size_t) i] - clean[(size_t) i];
+        CHECK (rmsDb (change, 0, n) < (engine > 0.0f ? -190.0 : -120.0));
     }
 }
 
