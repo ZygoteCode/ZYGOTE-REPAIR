@@ -199,7 +199,8 @@ class Mixer:
             self.events, self.crowds, self.speakers = pool("events", 4), pool("crowds", 5), pool("speakers", 6)
             # Every one of these readers sits in a room that is heard.
             self.readers = None if task == "reverb" else pool("readers", 10, (lambda n: n["pops"] < -28) if task == "wind" else None)
-            self.bursts = pool("bursts", 11) if (CACHE / f"bursts.{split}.npy").exists() else None
+            # Recorded at home, close to the microphone: a room is heard in them, and the air of a sigh.
+            self.outcries = pool("bursts", 11) if task not in ("reverb", "wind") and (CACHE / f"bursts.{split}.npy").exists() else None
             if task == "wind":
                 self.gusts = pool("gusts", 7)
             if task in ("bleed", "music", "noise"):
@@ -290,10 +291,10 @@ class Mixer:
     def utterances(self, b, n):
         """Laughing, crying, coughing, sighing: clips from Freesound, which hold all kinds, and bursts of more than two hundred people, which hold many voices.
         With the first ones alone, 832 clips, every network took a long laugh of a person it had not heard for noise."""
-        if self.bursts is None:
+        if self.outcries is None:
             return self.speakers.varied(b, n, self.g)
         k = int((self.speakers.rng.random(b) < 0.4).sum())
-        return varied([(self.speakers, k), (self.bursts, b - k)], n, self.g)[torch.randperm(b, device=self.device, generator=self.g)]
+        return varied([(self.speakers, k), (self.outcries, b - k)], n, self.g)[torch.randperm(b, device=self.device, generator=self.g)]
 
     def uttering(self, x):
         """Sounds of a speaker that are no words, one or two in a scene, in the same room as the voice, and where they are (0 to 1)."""

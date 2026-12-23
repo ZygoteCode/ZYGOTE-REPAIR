@@ -39,7 +39,7 @@ def kinds(m):
         return mixed(x / loudness(x)[:, None] * 0.05)
 
     def bursting():
-        x = plain(m.bursts)
+        x = plain(m.outcries)
         return mixed(x / loudness(x)[:, None] * 0.05)
 
     def breathing():
