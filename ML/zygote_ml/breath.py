@@ -148,7 +148,7 @@ def make(workers=4):
     speakers = tsp(20, 9.0) + speakers  # the TSP speakers go into training
     store = {}
     with ProcessPoolExecutor(workers) as pool:
-        for name, voices in {"train": speakers[:-16] * 3, "valid": speakers[-16:] * 2}.items():
+        for name, voices in {"train": speakers[:-16] * 8, "valid": speakers[-16:] * 2}.items():
             jobs = [(voices[i:i + 8], name == "valid", 1000 + i, i) for i in range(0, len(voices), 8)]
             X, Y, C = (np.concatenate(v) for v in zip(*pool.map(part, jobs)))
             store.update({name + "_x": X, name + "_y": Y.astype(np.int8), name + "_c": C.astype(np.int32)})
