@@ -34,14 +34,14 @@ L = [*NEW, "--live", "--blocks", "5", "--batch", "8", "--frames", "1024"]
 PLAN = {
     "balanced": [("noise-grid-b", "noise", B, 240, "", "noise-voice-whisper"),
                  ("reverb-grid-b", "reverb", B, 45, "noise-grid-b", "reverb-voice"),
-                 ("clip-grid-b", "clip", B, 40, "noise-grid-b", ""),
+                 ("clip-grid-b", "clip", B, 50, "noise-grid-b", ""),
                  ("bleed-grid-b", "bleed", B, 25, "noise-grid-b", "bleed-voice"),
                  ("wind-grid-b", "wind", B, 35, "noise-grid-b", "wind-voice"),
                  ("mouth-grid-b", "mouth", B, 15, "noise-grid-b", "")],
     "studio": [("noise-grid-s", "noise", S, 40, "noise-grid-b", "noise-grid-b"),
                ("reverb-grid-s", "reverb", S, 20, "reverb-grid-b", "reverb-grid-b"),
                ("music-grid-b", "music", B, 20, "reverb-grid-b", "")],  # De-Reverb for instruments
-    "live": [("noise-grid-live", "noise", L, 75, "", "noise-voice-whisper"),
+    "live": [("noise-grid-live", "noise", L, 80, "", "noise-voice-whisper"),
              ("reverb-grid-live", "reverb", L, 20, "noise-grid-live", "reverb-voice"),
              ("wind-grid-live", "wind", L, 20, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],

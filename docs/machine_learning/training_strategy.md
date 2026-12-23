@@ -115,9 +115,11 @@ I minuti sono un limite fisso: ogni rete finisce quando ha finito il suo tempo, 
 
 | Parte | Reti (minuti) | Somma |
 |---|---|---|
-| `balanced` | rumore 240, riverbero 45, clipping 40, vento ed esplosive 35, bleed 25, bocca 15 | 400 |
-| `live` | rumore 75, riverbero 20, vento 20, bleed 15 | 130 |
+| `balanced` | rumore 240, clipping 50, riverbero 45, vento ed esplosive 35, bleed 25, bocca 15 | 410 |
+| `live` | rumore 80, riverbero 20, vento 20, bleed 15 | 135 |
 | `studio` | rumore 40, riverbero 20, musica 20 | 80 |
+
+Le cifre di ogni rete finita chiedono la scheda per meno di un minuto; il resto lo calcola il processore mentre la scheda allena già la successiva.
 
 ## Perdita
 
