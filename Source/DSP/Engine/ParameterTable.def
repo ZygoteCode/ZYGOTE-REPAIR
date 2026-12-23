@@ -127,7 +127,7 @@ ZR_FLOAT  (NoiseThreshold,    "noiseThreshold",   "Threshold",              DeNo
 ZR_FLOAT  (NoiseSensitivity,  "noiseSensitivity", "Sensitivity",            DeNoise, 0, 100, 45, 0, Percent)
 ZR_CHOICE (NoiseProfile,      "noiseProfile",     "Noise Profile",          DeNoise, 0, "Automatic|Learned|Learned + Automatic")
 ZR_BOOL   (NoiseLearn,        "noiseLearn",       "Learn",                  DeNoise, 0)
-ZR_FLOAT  (NoiseAdaptive,     "noiseAdaptive",    "Adaptation Speed",       DeNoise, 0, 100, 50, 0, Percent)
+ZR_FLOAT  (NoiseAdaptive,     "noiseAdaptive",    "Adaptation Speed",       DeNoise, 0, 100, 20, 0, Percent)
 ZR_FLOAT  (NoiseAttack,       "noiseAttack",      "Attack",                 DeNoise, 0, 100, 0, 20, Ms)
 ZR_FLOAT  (NoiseRelease,      "noiseRelease",     "Release",                DeNoise, 5, 500, 60, 80, Ms)
 ZR_FLOAT  (NoiseSmoothing,    "noiseSmoothing",   "Smoothing",              DeNoise, 0, 100, 40, 0, Percent)

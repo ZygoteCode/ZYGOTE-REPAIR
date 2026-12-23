@@ -122,7 +122,7 @@ constexpr Entry kHelp[] = {
     { Param::NoiseSensitivity, "How firmly everything near the noise level is lowered." },
     { Param::NoiseProfile, "Automatic: the noise is estimated all the time. Learned: a stored profile. Learned + Automatic: its shape at the current level." },
     { Param::NoiseLearn, "Hold while only the noise is heard. The profile is saved with the session." },
-    { Param::NoiseAdaptive, "How quickly a change of the noise is followed." },
+    { Param::NoiseAdaptive, "How fast the estimate follows changing noise. Slow is right for steady noise and for rooms: a fast estimate takes the tail of a room for noise." },
     { Param::NoiseAttack, "Time to open when the signal returns." },
     { Param::NoiseRelease, "Time to close when the signal ends." },
     { Param::NoiseSmoothing, "Memory of the estimate: higher is steadier, lower is quicker." },
