@@ -65,6 +65,7 @@ bool usesNetwork (ModuleId m, const ParamSet& p) noexcept
     {
         // Set to a network, whatever the content is; see networksKnow().
         case ModuleId::DeClip: return p.choice (Param::ClipShape) == 0 && p.choice (Param::ClipMethod) == 4;
+        case ModuleId::MouthDeClick: return p.choice (Param::MouthEngine) == 2;
         case ModuleId::DePlosive: return p.choice (Param::PlosiveEngine) == 2;
         case ModuleId::DeWind: return p.choice (Param::WindEngine) > 0;
         case ModuleId::DeBleed: return p.choice (Param::BleedModel) >= 3;

@@ -165,8 +165,9 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             case Unit::Choice:
             {
                 const auto labels = StringArray::fromTokens (String (info.labels), "|", {});
-                if (p == Param::ClipMethod) // version 0.1 had four of the five
-                    return std::make_unique<GrownChoice> (pid, name, labels, roundToInt (info.defaultValue), 4);
+                // What version 0.1 had of a choice that has more items now.
+                if (const int published = p == Param::ClipMethod ? 4 : (p == Param::MouthEngine ? 2 : 0); published > 0)
+                    return std::make_unique<GrownChoice> (pid, name, labels, roundToInt (info.defaultValue), published);
                 // Other networks cannot be exchanged while the sound runs.
                 return std::make_unique<AudioParameterChoice> (pid, name, labels, roundToInt (info.defaultValue), AudioParameterChoiceAttributes().withAutomatable (p != Param::Networks));
             }

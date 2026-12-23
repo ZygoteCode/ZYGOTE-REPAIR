@@ -276,6 +276,74 @@ std::shared_ptr<const NetworkModel> constantNetwork (float gain, float presence 
     g.biasHidden.assign ((size_t) (3 * w), 0.0f);
     return m;
 }
+/** A network of the kind Grid whose weights are zero: whatever it hears, it answers `take the frame as it is`, of the first version of the
+    recording or of the second. */
+std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pace, bool aid, bool second = false)
+{
+    auto m = std::make_shared<NetworkModel>();
+    m->kind = NetworkModel::Kind::Grid;
+    m->task = "noise";
+    m->live = live;
+    auto& g = m->grid;
+    g.width = g.across = 8;
+    g.blocks = 2;
+    g.look = look;
+    g.still = live ? 0 : 2;
+    g.pace = pace;
+    g.aid = aid ? 1 : 0;
+    g.channels = aid ? 5 : 3;
+    g.parts = 24;
+    g.lowParts = 16;
+    const auto d = (size_t) g.width, k = (size_t) g.parts;
+    const auto zeros = [] (std::vector<float>& v, size_t n) { v.assign (n, 0.0f); };
+    g.entrance.resize (k);
+    for (auto& e : g.entrance)
+    {
+        e.from.assign (8, 0);
+        zeros (e.w, 8 * d);
+    }
+    zeros (g.offset, k * d);
+    g.block.resize ((size_t) g.blocks);
+    for (auto& b : g.block)
+    {
+        zeros (b.ahead, look > 0 ? (size_t) (look + 1) * d : 0);
+        for (auto* v : { &b.scale1, &b.shift1, &b.scale2, &b.shift2, &b.afterB, &b.joinB })
+            zeros (*v, d);
+        for (auto* v : { &b.timeIn, &b.timeOn, &b.forward, &b.backward })
+            zeros (*v, 3 * d * d);
+        for (auto* v : { &b.timeInB, &b.timeOnB, &b.forwardB, &b.backwardB })
+            zeros (*v, 3 * d);
+        zeros (b.after, d * d);
+        zeros (b.overIn, 6 * d * d);
+        zeros (b.overInB, 6 * d);
+        zeros (b.join, 2 * d * d);
+    }
+    zeros (g.lastScale, d);
+    zeros (g.lastShift, d);
+    zeros (g.wide, 2 * d * d);
+    zeros (g.wideB, 2 * d);
+    const int taps = g.order + g.aid, answered = second ? g.order : g.delay() - m->firstTap();
+    for (int p = 0; p < g.lowParts; ++p)
+    {
+        GridModel::Part part;
+        part.bin = 8 * p;
+        part.bins = 8;
+        zeros (part.w, (size_t) (pace * 2 * taps * 8) * 2 * d);
+        zeros (part.b, (size_t) (pace * 2 * taps * 8));
+        for (int f = 0; f < pace; ++f)
+            for (int i = 0; i < 8; ++i)
+                part.b[(size_t) ((f * taps + answered) * 2 * 8 + i)] = 1.0f;
+        g.low.push_back (std::move (part));
+    }
+    const auto bands = (size_t) (pace * GridModel::kBands);
+    g.near.assign (2 * GridModel::kBands, 0);
+    zeros (g.gains, bands * 4 * d);
+    g.level.assign (bands, 30.0f); // a gain of one
+    zeros (g.presence, 2 * d + 1);
+    zeros (g.shares, aid ? bands * 4 * d : 0);
+    g.even.assign (aid ? bands : 0, second ? -30.0f : 30.0f);
+    return m;
+}
 }
 
 TEST_CASE ("Network features: what was known before a cut is known after it", "[neural][silence]")
@@ -390,6 +458,135 @@ TEST_CASE ("Neural and hybrid: the answer belongs to the frame the latency says"
         CHECK (gain < 0.96);
         CHECK (other < -14.0); // between the harmonics the shares differ
     }
+}
+
+TEST_CASE ("Every kind of network answers for the frame the latency says", "[neural][engine][grid]")
+{
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    struct Kind
+    {
+        int quality, look, pace, latency;
+    };
+    // Balanced: the window and two frames. Studio: four more, or eight. Live: its own short window.
+    for (const auto& k : { Kind { 0, 0, 1, 256 }, Kind { 1, 0, 1, 1536 }, Kind { 1, 0, 2, 1536 }, Kind { 2, 1, 1, 2048 }, Kind { 2, 1, 2, 2560 } })
+        for (const int module : { 0, 1, 2 }) // De-Noise; De-Reverb, which hears two versions: the prediction's and its input
+        {
+            RepairEngine engine;
+            const auto id = module == 0 ? ModuleId::DeNoise : ModuleId::DeReverb;
+            if (module == 0)
+                engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 }, { Param::Quality, k.quality } }));
+            else // the second version is the recording itself; without the prediction the first one is as well
+                engine.setParameters (with ({ { Param::ReverbOn, 1 }, { Param::ReverbEngine, module }, { Param::ReverbTail, 40 }, { Param::ReverbAmount, 100 }, { Param::Quality, k.quality } }));
+            engine.prepare (48000.0, 256);
+            engine.setNetwork (id, passingNetwork (k.quality == 0, k.look, k.pace, module > 0, module == 2));
+            engine.applyNow();
+            engine.reset();
+            INFO ("quality " << k.quality << ", look " << k.look << ", pace " << k.pace << ", module " << module);
+            REQUIRE (engine.latency() == k.latency);
+            auto left = clean, right = clean;
+            {
+                const ScopedAllocationCounter counter;
+                for (int at = 0; at + 256 <= n; at += 256)
+                {
+                    float* io[2] { left.data() + at, right.data() + at };
+                    engine.process (io, 2, nullptr, 256);
+                }
+                CHECK (counter.allocations() == 0);
+            }
+            double error = 0.0, power = 1.0e-20;
+            for (int i = 12000; i < 47000; ++i)
+            {
+                error += std::pow ((double) left[(size_t) i] - clean[(size_t) (i - k.latency)], 2.0);
+                power += std::pow ((double) clean[(size_t) (i - k.latency)], 2.0);
+            }
+            CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
+        }
+}
+
+TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive result, later", "[neural][engine][declip]")
+{
+    const int n = 96000;
+    const auto clean = voice (n, 48000.0);
+    auto cut = clean;
+    float top = 0.0f;
+    for (const float v : clean)
+        top = std::max (top, std::abs (v));
+    for (auto& v : cut)
+        v = std::clamp (v, -0.3f * top, 0.3f * top);
+    const auto run = [&] (int method, int quality, int look, int& latency) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, quality } }));
+        engine.prepare (48000.0, 512);
+        engine.setNetwork (ModuleId::DeClip, passingNetwork (false, look, 2, true));
+        engine.applyNow();
+        engine.reset();
+        latency = engine.latency();
+        auto left = cut, right = cut;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 512 <= n; at += 512)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 512);
+        }
+        CHECK (counter.allocations() == 0);
+        return left;
+    };
+    int plain = 0, late = 0, later = 0, live = 0;
+    const auto a = run (1, 1, 0, plain), b = run (4, 1, 0, late), c = run (4, 2, 1, later), d = run (4, 0, 0, live);
+    CHECK (late == plain + 1536);
+    CHECK (later == plain + 2560);
+    CHECK (live == plain); // no room for the network
+    CHECK (d == a);
+    double worst = 0.0, changed = 0.0;
+    for (int i = 24000; i < 90000; ++i)
+    {
+        const double want = a[(size_t) (i - 2560)];
+        worst = std::max ({ worst, std::abs (b[(size_t) (i - 2560 + 1536)] - want), std::abs (c[(size_t) i] - want) });
+        changed = std::max (changed, std::abs (want - cut[(size_t) (i - 2560 - plain)]));
+    }
+    CHECK (changed > 0.05);
+    CHECK (worst < 2.0e-4);
+}
+
+TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, and what it is sure of goes", "[neural][engine][mouth]")
+{
+    const int n = 96000;
+    const auto clean = voice (n, 48000.0);
+    const auto run = [&] (float presence, float gain, int& latency) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, 40 } }));
+        engine.prepare (48000.0, 512);
+        engine.setNetwork (ModuleId::MouthDeClick, constantNetwork (gain, presence));
+        engine.applyNow();
+        engine.reset();
+        latency = engine.latency();
+        auto left = clean, right = clean;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 512 <= n; at += 512)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 512);
+        }
+        CHECK (counter.allocations() == 0);
+        return left;
+    };
+    int latency = 0;
+    const auto none = run (0.1f, 0.5f, latency);
+    REQUIRE (latency == 1536);
+    bool same = true;
+    for (int i = latency; i < 95000; ++i)
+        same = same && none[(size_t) i] == clean[(size_t) (i - latency)];
+    CHECK (same);
+    // Half of everything is a click, and there is one everywhere: half is left, and a hundredth of the rest.
+    const auto all = run (0.95f, 0.5f, latency);
+    double xy = 0.0, xx = 0.0;
+    for (int i = 24000; i < 95000; ++i)
+    {
+        xy += (double) all[(size_t) i] * clean[(size_t) (i - latency)];
+        xx += std::pow ((double) clean[(size_t) (i - latency)], 2.0);
+    }
+    CHECK (std::abs (xy / xx - (0.5 + 0.5 * 0.01)) < 0.01);
 }
 
 TEST_CASE ("With music the networks stay out: the signal processing works, with its own latency", "[neural][engine][content]")

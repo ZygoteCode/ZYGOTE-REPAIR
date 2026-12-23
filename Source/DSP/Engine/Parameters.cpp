@@ -124,6 +124,8 @@ bool inUse (Param p, const ParamSet& s) noexcept
         return false;
     if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && s.choice (Param::Content) == 0 && s.choice (Param::BleedModel) == 3)
         return false;
+    if (p > Param::MouthEngine && p <= Param::MouthAdaptive && p != Param::MouthSensitivity && p != Param::MouthReduction && p != Param::MouthRepair && alone && s.choice (Param::MouthEngine) == 2)
+        return false;
     if (p >= Param::ClipMethod && p <= Param::ClipLookahead && p != Param::ClipSeverity && p != Param::ClipStrength && s.choice (Param::ClipShape) == 1)
         return false;
     switch (p)

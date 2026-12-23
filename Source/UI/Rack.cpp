@@ -265,6 +265,8 @@ juce::String statusText (ModuleId module, const repair::RepairEngine::Telemetry&
         return "No model: signal processing at work";
     if (t.alone[i] == repair::RepairEngine::Alone::OtherContent)
         return "Not a voice: signal processing at work";
+    if (t.alone[i] == repair::RepairEngine::Alone::LiveQuality)
+        return module == ModuleId::DeClip ? "Live quality: the autoregressive method at work" : "Live quality: the small detector at work";
     if (t.alone[i] == repair::RepairEngine::Alone::NoReference)
         return "No side-chain: connect it, or choose Neural";
     const float v = t.value[i];

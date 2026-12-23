@@ -12,6 +12,7 @@ namespace zygote::repair
 {
 namespace
 {
+    constexpr int kRebuild = 2; // Param::MouthEngine
     constexpr double kEdges[12] = { 1050, 1500, 2100, 2800, 3600, 4600, 5800, 7200, 9000, 11500, 15000, 20000 };
 }
 
@@ -38,7 +39,8 @@ void MouthDeClick::prepare (double sampleRate, int)
     bodyLow = std::max (1, (int) std::lround (300.0 * size / fs));
     bodyHigh = std::max (bodyLow + 1, edges[0]);
     ringSize = 1;
-    while (ringSize < (int) (0.075 * fs) + 2 * size)
+    lane.prepare (fs, false);
+    while (ringSize < std::max ((int) (0.075 * fs) + 2 * size, lane.size() + (NetworkModel::kMaxDelay + 5) * lane.hop()))
         ringSize *= 2;
     for (auto& c : channel)
     {
@@ -72,6 +74,12 @@ void MouthDeClick::reset() noexcept
 int MouthDeClick::configure (const ParamSet& p, Quality q, int) noexcept
 {
     reset();
+    rebuilding = p.choice (Param::MouthEngine) == kRebuild && lane.has (q) && networksKnow (p);
+    if (rebuilding)
+    {
+        lane.configure (q);
+        return latency = lane.latency();
+    }
     const double eventSize = 0.001 * p.get (Param::MouthSize), step = hop / fs;
     behind = std::clamp ((int) std::lround (eventSize / step), 6, kFrames / 2 - 8);
     // How far it looks past the click: enough for the click itself in Live, both sides alike in Studio.
@@ -304,10 +312,117 @@ void MouthDeClick::repair (Channel& c, std::int64_t frame, const std::array<floa
         c.fix[(std::size_t) ((first + i) & (ringSize - 1))] += 0.5f * scratch[(std::size_t) i] * window[(std::size_t) i];
 }
 
-void MouthDeClick::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
+/** Neural Repair. In every frame the difference between the recording and the answer of the network, times how sure it is of a click. */
+void MouthDeClick::rebuild (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
-    network = p.choice (Param::MouthEngine) == 0;
+    const float limit = (float) (1.0 - dbToGain (-p.get (Param::MouthReduction))), strength = (float) p.unit (Param::MouthRepair) * limit;
+    // Half way at an even chance with the factory setting; the network says little between never and surely.
+    const float middle = (float) (ZR_TUNED (mrMiddle, 0.5) - ZR_TUNED (mrSpan, 0.8) * (p.unit (Param::MouthSensitivity) - 0.5));
+    float most = 0.0f;
+    int busy = 0, steps = 0, done = 0;
+    while (done < n)
+    {
+        const int m = std::min (n - done, lane.hop() - fill);
+        for (int c = 0; c < channels; ++c)
+        {
+            auto& ch = channel[(std::size_t) c];
+            ch.input.push (x[c] + done, m);
+            const float* delayed = ch.input.last (latency + m);
+            for (int i = 0; i < m; ++i)
+            {
+                float& f = ch.fix[(std::size_t) ((clock + i - latency) & (ringSize - 1))];
+                x[c][done + i] = delayed[i] - f;
+                if (context.detector[(std::size_t) c] != nullptr)
+                    context.detector[(std::size_t) c][done + i] = f;
+                f = 0.0f;
+            }
+        }
+        clock += m;
+        fill += m;
+        done += m;
+        if (fill < lane.hop())
+            break;
+        fill = 0;
+        ++steps;
+        const std::int64_t start = clock - lane.size();
+        std::array<const float*, kMaxChannels> now {};
+        for (int c = 0; c < channels; ++c)
+            now[(std::size_t) c] = channel[(std::size_t) c].input.last (lane.size());
+        bool any = false;
+        lane.run (
+            now, nullptr, channels, context.linked, context,
+            [&] (SpectralFrame& f, const NeuralStage& stage) {
+                const float o = strength * (float) smoothstep (stage.presence(), middle - 0.25f, middle + 0.25f);
+                double before = 1.0e-20, taken = 0.0;
+                const int count = lane.size() / 2 + 1;
+                for (int c = 0; c < f.channels; ++c)
+                {
+                    float* re = f.re[(std::size_t) c];
+                    float* im = f.im[(std::size_t) c];
+                    const float* xr = stage.originalRe (c);
+                    const float* xi = stage.originalIm (c);
+                    for (int k = 0; k < count; ++k)
+                    {
+                        re[k] = o * (xr[k] - re[k]);
+                        im[k] = o * (xi[k] - im[k]);
+                        if (k > count / 24) // above 1 kHz
+                        {
+                            before += xr[k] * xr[k] + xi[k] * xi[k];
+                            taken += re[k] * re[k] + im[k] * im[k];
+                        }
+                    }
+                }
+                sure = o;
+                any = o > 0.0f;
+                const float depth = any ? (float) std::clamp (-10.0 * std::log10 (std::max (1.0e-6, 1.0 - taken / before)), 0.0, 40.0) : 0.0f;
+                most = std::max (most, depth);
+                // Defect graph: one event for a stretch of sure frames.
+                auto& ch = channel[0];
+                const std::int64_t at = context.inputTime + done - lane.size() / 2 - stage.lagSamples();
+                if (o > 0.5f * strength && depth > 0.5f)
+                {
+                    if (ch.eventStart < 0)
+                        ch.eventStart = at - lane.hop() / 2;
+                    ch.eventEnd = at + lane.hop() / 2;
+                    ch.eventPeak = std::max (ch.eventPeak, depth);
+                }
+                else if (ch.eventStart >= 0 && at > ch.eventEnd + 2 * lane.hop())
+                {
+                    DefectEvent e;
+                    e.type = DefectType::Mouth;
+                    e.start = ch.eventStart;
+                    e.length = (std::int32_t) (ch.eventEnd - ch.eventStart);
+                    e.severity = (float) clamp01 (ch.eventPeak / 24.0);
+                    e.confidence = (float) clamp01 (0.5 + ch.eventPeak / 40.0);
+                    e.lowHz = 1000.0f;
+                    e.highHz = 12000.0f;
+                    e.channel = (std::uint8_t) (channels == 2 ? 3 : 1);
+                    e.repaired = true;
+                    context.events->add (e);
+                    ch.eventStart = -1;
+                    ch.eventPeak = 0.0f;
+                }
+            },
+            [&] (int c, const float* v, int back) {
+                if (any)
+                    for (int k = 0; k < lane.size(); ++k)
+                        channel[(std::size_t) c].fix[(std::size_t) ((start - back + k) & (ringSize - 1))] += v[k];
+            });
+        busy += any ? 1 : 0;
+    }
+    const double a = std::exp (-n / (0.5 * fs));
+    activity = a * activity + (1.0 - a) * (steps > 0 ? (double) busy / steps : 0.0);
+    meter.reductionDb.store (most, std::memory_order_relaxed);
+    meter.activity.store ((float) activity, std::memory_order_relaxed);
+}
+
+void MouthDeClick::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
+{
+    if (rebuilding)
+        return rebuild (x, channels, n, context);
+    const auto& p = *context.params;
+    network = p.choice (Param::MouthEngine) != 1; // where the large network cannot work the small one does
     if (network)
     {
         thresholdClick = ZR_TUNED (mnBase1, 0.8) + 12.0 * (0.5 - p.unit (Param::MouthClicks));

@@ -24,7 +24,7 @@ struct Task
     const char* name;
     std::initializer_list<ModuleId> modules;
 };
-const Task kTasks[] = { { "noise", { ModuleId::DeNoise } }, { "reverb", { ModuleId::DeReverb } }, { "wind", { ModuleId::DeWind, ModuleId::DePlosive } }, { "bleed", { ModuleId::DeBleed } }, { "clip", { ModuleId::DeClip } } };
+const Task kTasks[] = { { "noise", { ModuleId::DeNoise } }, { "reverb", { ModuleId::DeReverb } }, { "wind", { ModuleId::DeWind, ModuleId::DePlosive } }, { "bleed", { ModuleId::DeBleed } }, { "clip", { ModuleId::DeClip } }, { "mouth", { ModuleId::MouthDeClick } } };
 constexpr Place kPlaces[] = { Place::Live, Place::Balanced, Place::Studio, Place::Classic };
 
 const Task* find (const juce::String& name)

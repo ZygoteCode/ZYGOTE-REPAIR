@@ -54,6 +54,10 @@ def main():
         count = max(16, int(hours * share * 3600 / SECONDS))
         m = Mixer(task, split, torch.device("cpu"), 20 if split == "train" else 21)
         path, mark = CACHE / f"pairs.{task}.{split}.npy", CACHE / f"pairs.{task}.{split}.progress"
+        note = CACHE / f"pairs.{task}.{split}.json"
+        if note.exists() and json.loads(note.read_text())["count"] >= count:
+            print(f"{split}: made already", flush=True)
+            continue
         at = int(mark.read_text()) if mark.exists() and path.exists() and np.load(path, mmap_mode="r").shape == (3, count * n) else 0
         out = np.lib.format.open_memmap(path, "r+" if at else "w+", np.int16, (3, count * n))
         t0, first = time.time(), at

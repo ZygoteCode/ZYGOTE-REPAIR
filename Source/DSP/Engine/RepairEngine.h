@@ -85,7 +85,8 @@ public:
         No,
         NoModel,
         OtherContent, // the networks know voices
-        NoReference   // De-Bleed waits for a side-chain
+        NoReference,  // De-Bleed waits for a side-chain
+        LiveQuality   // the networks of De-Clip and Mouth De-Click would need more latency than Live allows
     };
     struct Telemetry
     {

@@ -4,7 +4,7 @@
 #include "DSP/Core/BandedSolver.h"
 #include "DSP/Core/Fft.h"
 #include "DSP/Modules/Module.h"
-#include "DSP/Neural/NeuralStage.h"
+#include "DSP/Neural/NeuralLane.h"
 
 #include <array>
 #include <vector>
@@ -33,9 +33,9 @@ public:
     void reset() noexcept override;
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
-    void setNetworks (const NetworkSet& set) override { stage.setModels (set); }
+    void setNetworks (const NetworkSet& set) override { lane.setModels (set); }
     /** In Live the autoregressive solution stays alone: the network needs 32 ms more. */
-    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return q != Quality::Live && stage.model (q) != nullptr; }
+    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return lane.has (q); }
 
 private:
     /** Finds the level at which one polarity is cut off: plateaus with sharp corners at the same height. */
@@ -154,12 +154,8 @@ private:
     RealFft fusionFft;
     int fusionSize = 2048, fusionHop = 512, fusionFill = 0;
     std::vector<float> fusionWindow, firstRe, firstIm, secondRe, secondIm, disagreement;
-    // Neural: a transform of its own, as the spectral modules have one
-    NeuralStage stage;
-    RealFft netFft;
-    int netSize = 1024, netHop = 256, netFill = 0;
-    std::vector<float> netWindow, netTime;
-    std::array<std::vector<float>, kMaxChannels> rebuiltRe, rebuiltIm, cameRe, cameIm;
+    NeuralLane lane;
+    int laneFill = 0;
     std::array<Channel, kMaxChannels> channel;
     bool rounded = false;
     std::array<Curve, kMaxChannels> curve;

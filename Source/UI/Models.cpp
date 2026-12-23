@@ -16,7 +16,7 @@ juce::String amount (int weights)
 }
 ModuleId moduleOfTask (const juce::String& task)
 {
-    return task == "noise" ? ModuleId::DeNoise : (task == "reverb" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : (task == "clip" ? ModuleId::DeClip : ModuleId::DeBleed)));
+    return task == "noise" ? ModuleId::DeNoise : (task == "reverb" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : (task == "clip" ? ModuleId::DeClip : (task == "mouth" ? ModuleId::MouthDeClick : ModuleId::DeBleed))));
 }
 } // namespace
 

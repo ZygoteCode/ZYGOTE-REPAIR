@@ -3,6 +3,7 @@
 #include "DSP/Core/Buffers.h"
 #include "DSP/Core/Fft.h"
 #include "DSP/Modules/Module.h"
+#include "DSP/Neural/NeuralLane.h"
 
 #include <array>
 #include <vector>
@@ -16,7 +17,10 @@ namespace zygote::repair
     quartile of both sides at two distances (clicks and longer smacks), next to a voice also with the frames one pitch
     period away. A consonant rises and stays up, a glottal pulse returns every period, so both fail the test. The
     excess, and only the excess, is taken out band by band; without a click the output is the delayed input, bit for
-    bit. */
+    bit.
+
+    Neural Repair: a network says what the voice was like without the click, also where a room has drawn it out, and how sure it is that there
+    was one. Only the difference is taken out, and only where it is sure: elsewhere the output is again the delayed input. */
 class MouthDeClick final : public TimeModule
 {
 public:
@@ -24,6 +28,8 @@ public:
     void reset() noexcept override;
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
+    void setNetworks (const NetworkSet& set) override { lane.setModels (set); }
+    [[nodiscard]] bool hasNetwork (Quality q) const noexcept override { return lane.has (q); }
 
 private:
     static constexpr int kBands = 11, kFrames = 256; // frames kept, power of two (170 ms)
@@ -40,6 +46,7 @@ private:
         std::int64_t eventEnd = -1;
         float eventPeak = 0.0f;
     };
+    void rebuild (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
     void analyse (Channel& c) noexcept;
     float judge (const Channel& c, std::int64_t frame, const VoiceFrame& v) const noexcept;
     /** Z-MouthNet: log-odds that the frame belongs to a click, from the level of every band now, before and after. */
@@ -61,6 +68,9 @@ private:
     int bodyLow = 1, bodyHigh = 3;
     std::array<Channel, kMaxChannels> channel;
     double activity = 0.0;
+    NeuralLane lane;
+    bool rebuilding = false;
+    float sure = 0.0f; // how open the gate of the last frame was
 };
 
 } // namespace zygote::repair

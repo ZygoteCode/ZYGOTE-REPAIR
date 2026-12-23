@@ -148,7 +148,7 @@ def natural(job):
     dry = render([Job(x, sets=dict(breathOn=1, breathMode=1), report=True, frames=True) for _, x in voices], 1)
     wet, about = [], []
     for (_, x), (_, r) in zip(voices, dry):
-        events = [(int(e["start"]), int(e["length"])) for e in r["events"] if e["type"] == "Breath" and e.get("confidence", 1) > 0.75]
+        events = [(int(e["start"]), int(e["length"])) for e in r["events"] if e["type"] == 10 and e["confidence"] > 0.75]  # DefectType::Breath
         y, t60 = x, 0.0
         if rng.random() < 0.75:
             h = np.asarray(rooms[int(rng.integers(len(rooms)))], np.float32)

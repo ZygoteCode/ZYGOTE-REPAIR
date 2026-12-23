@@ -150,6 +150,7 @@ def more_pools():
         yield f"crowds.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and crowd & set(clips[k]["labels"])], source
         yield f"speakers.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "speaker"], source
         yield f"music.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "instrument"], source
+        yield f"gusts.{split}", clip, [file(k) for k in mine if "Wind" in clips[k]["labels"]], source  # recorded wind, also part of the events
 
 
 def held_out(path):

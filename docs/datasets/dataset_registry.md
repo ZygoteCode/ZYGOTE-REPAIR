@@ -1,6 +1,6 @@
 # Registro dei dataset
 
-Riferimento operativo: `ML/datasets/registry.json`. Verifica documentale delle licenze del 22 dicembre 2026; non è un parere legale.
+Riferimento operativo: `ML/datasets/registry.json`. Verifica documentale delle licenze del 22 e 23 dicembre 2026; non è un parere legale.
 
 ## Regole
 
@@ -27,7 +27,15 @@ Le dimensioni sono in unità decimali e, salvo indicazione, sono quelle dell'arc
 | `motus`: MOTUS, selezione best_of | risposte impulsive di una stanza con arredi variabili | CC BY 4.0 | Götz, Schlecht, Pulkki, Aalto University, zenodo 4923187 | [Zenodo](https://zenodo.org/records/4923187), zip, MD5 nel registro | 461 MB |
 | `vocalset`: VocalSet 1.1 | canto, 20 cantanti | CC BY 4.0 | Wilkins, Seetharaman, Wahl, Pardo, zenodo 1442513 | copia locale già presente (`VocalSet11.zip`), non riscaricata; fonte [Zenodo](https://zenodo.org/records/1442513) | 2,1 GB |
 
-Le risposte impulsive di `motus` si alternano a stanze sintetiche generate durante l'addestramento; quelle misurate di `ace_single` servono solo per i confronti, mai per tarare o addestrare.
+| `librivox`: pezzi di 3 minuti di audiolibri LibriVox (dalla 0.2) | parlato letto in 17 lingue, italiano compreso; 994 pezzi di 750 lettori; MP3 a 128 kbit/s, banda reale fino a 20 kHz | pubblico dominio | i volontari di LibriVox, librivox.org | un pezzo per lettore (di più dove i lettori sono pochi) con richieste HTTP parziali da archive.org; catalogo dall'interfaccia pubblica di LibriVox | 2,9 GB |
+| `fsd50k_cc0`: FSD50K, solo le clip CC0 (dalla 0.2) | 6 054 rumori con 152 etichette diverse, 505 suoni di chi parla (risate, tosse, sospiri), 1 475 strumenti; 44,1 kHz | CC0 1.0, clip per clip, secondo il campo licenza dei metadati | Fonseca, Favory, Pons, Font, Serra, zenodo 4060432; contributori di Freesound | file singoli da uno specchio pubblico; `clips.json` conserva numero, titolo e autore di ognuno | 2,6 GB in FLAC |
+| `rooms`: stanze misurate di sei raccolte (dalla 0.2) | risposte impulsive di 36 ambienti: aule, uffici, corridoi, scale, bagno, cucina, chiesa, sala a pannelli mobili | CC BY 4.0; AIR: MIT | TH Köln (zenodo 5031335); Politecnico di Milano, HOMULA-RIR (zenodo 10479726); Multi Room Transition Dataset (zenodo 13341566); sala conferenze (zenodo 2593714); Aalto, Arni (zenodo 6985104); RWTH Aachen, AIR 1.4 | file singoli e, per Arni, letture parziali degli archivi | 0,9 GB |
+
+Le risposte impulsive misurate si alternano a 2 270 stanze calcolate dal progetto (`ML/zygote_ml/rooms.py`: sorgenti immagine in sette bande per i primi 80 ms, poi rumore con il decadimento di ogni banda) e a code sintetiche generate durante l'addestramento. Quelle di `ace_single` servono solo per i confronti, mai per tarare o addestrare.
+
+**Voci e rumori tenuti da parte.** Di `librivox` e `fsd50k_cc0` un ventesimo dei lettori e delle clip serve per la validazione e un altro ventesimo solo per le cifre finali; la scelta dipende da un hash del numero di lettore o di clip.
+
+**Qualità delle voci.** Dei 994 pezzi di LibriVox ne restano 719: servono almeno 44 dB fra le parti forti e il fondo e una banda oltre 9 kHz. Per la rete del riverbero contano solo i lettori le cui parole si spengono in fretta (almeno 320 dB al secondo): un bersaglio che contiene già una stanza insegnerebbe a lasciarla.
 
 ### Solo valutazione
 
@@ -45,7 +53,8 @@ La licenza di `musdb18_7s` limita l'uso a scopi didattici: l'uso per valutare un
 | Nome | Licenza | Motivo |
 |---|---|---|
 | `demand` (DEMAND) | contraddittoria: CC BY-SA 3.0 nel testo, CC BY 4.0 nei metadati | non abbastanza chiara per i pesi distribuiti |
-| `fsd50k` (FSD50K) | mista, per singola clip | gli autori chiedono di essere contattati per l'uso commerciale |
+| `fsd50k_other` (FSD50K, clip CC BY, CC BY-NC, Sampling+) | mista, per singola clip | si usano solo le clip CC0 (`fsd50k_cc0`) |
+| `reverbfx` (ReverbFX) | CC BY-NC 4.0 nel file di licenza, CC BY 4.0 nei metadati | non commerciale |
 | `ears` (EARS) | CC BY-NC 4.0 | non commerciale |
 | `daps` (DAPS) | CC BY-NC 4.0 | non commerciale |
 | `dns_audioset` (DNS Challenge, parte AudioSet) | CC BY solo per le etichette | diritti sull'audio non chiari |
@@ -58,7 +67,7 @@ Questi dataset non sono nel registro, salvo dove indicato. L'uso "valutazione" �
 
 | Dataset | Licenza | Nota |
 |---|---|---|
-| Arni (Aalto) | CC BY 4.0 | risposte impulsive a T60 variabile; 50,9 GB, parte 0-5 di 4,3 GB |
+| DNS Challenge 5, voci (`Track1_Headset`) | `read_speech`: LibriVox; francese, italiano, russo: M-AILABS (tipo BSD); tedesco e parte dello spagnolo: CC BY-SA | archivi da 5 GB l'uno in cui vengono prima centinaia di file dello stesso lettore: LibriVox letto direttamente dà molti più lettori con un decimo dei dati |
 | SC-Wind-Noise-Generator | MIT (codice) | generatore sintetico di vento; va incluso il testo di licenza se usato |
 | Freesound, file CC0 scelti uno a uno | CC0 per file | click di bocca, plosive, crackle, respiri, vento; salvare ID, autore, licenza |
 | ARCA23K, clip CC0 e CC BY | CC BY 4.0 la raccolta, licenza propria per clip | 8,9 GB; filtrare per licenza |
@@ -105,4 +114,4 @@ Attenzione: il registro classifica EARS, DAPS e DEMAND come "escluso", mentre le
 
 ## Lacune coperte con dati sintetici
 
-Non sono stati trovati corpora con licenza permissiva per click di bocca e lip smack etichettati, respiri etichettati, plosive e solo vento pulito. Non è stata individuata voce italiana a 48 kHz, né voce urlata o sussurrata, con licenza adatta. Clipping, hum, codec, banda limitata e guadagno si generano dal segnale pulito; il riverbero si può anche simulare.
+Non sono stati trovati corpora con licenza permissiva per click di bocca e lip smack etichettati, respiri etichettati, plosive e solo vento pulito. Voce italiana a banda intera con licenza adatta esiste solo in LibriVox (23 lettori con brani abbastanza lunghi). Non è stata trovata voce urlata o sussurrata, salvo poche clip CC0 di FSD50K. Clipping, hum, codec, banda limitata e guadagno si generano dal segnale pulito; il riverbero si può anche simulare.

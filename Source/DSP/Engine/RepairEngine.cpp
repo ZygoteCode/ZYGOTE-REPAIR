@@ -507,7 +507,8 @@ void RepairEngine::configureModules() noexcept
                 }
                 tele.active[m] = true;
                 tele.spectral[m] = s.spectral;
-                tele.alone[m] = ! usesNetwork ((ModuleId) m, params) ? Alone::No : (! networksKnow (params) ? Alone::OtherContent : (hasNetwork ((ModuleId) m) ? Alone::No : Alone::NoModel));
+                const bool live = (Quality) params.choice (Param::Quality) == Quality::Live && ((ModuleId) m == ModuleId::DeClip || (ModuleId) m == ModuleId::MouthDeClick);
+                tele.alone[m] = ! usesNetwork ((ModuleId) m, params) ? Alone::No : (! networksKnow (params) ? Alone::OtherContent : (hasNetwork ((ModuleId) m) ? Alone::No : (live ? Alone::LiveQuality : Alone::NoModel)));
                 tele.moduleLatency[m] = s.spectral ? (j == 0 ? s.layout.latency : 0) + s.lag[(std::size_t) j] * s.layout.hop : s.latency;
                 tele.upstream[m] = s.upstream;
             }

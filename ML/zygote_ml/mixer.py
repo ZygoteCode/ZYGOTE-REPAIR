@@ -122,6 +122,10 @@ class Mixer:
             # What is to be freed of a room has to be dry itself: only readers whose words end quickly.
             self.books = pool("books", 3, (lambda n: n["decay"] >= 320) if task == "reverb" else None)
             self.events, self.crowds, self.speakers = pool("events", 4), pool("crowds", 5), pool("speakers", 6)
+            if task == "wind":
+                self.gusts = pool("gusts", 7)
+            if task == "bleed":
+                self.music = pool("music", 8)
             self.spaces = np.load(CACHE / f"spaces.{split}.npy", mmap_mode="r")
             self.order = np.random.default_rng(seed).permutation(len(self.spaces))
             self.rooms = torch.from_numpy(np.array(self.spaces[np.sort(self.order[:480])])).to(device)
@@ -275,6 +279,58 @@ class Mixer:
         y = torch.fft.irfft(s * torch.sqrt(power(f)), n)
         return y / y.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-9)
 
+    def clicks(self, s, n):
+        """Clicks of tongue and lips, one to three close together, where words begin and end and in between: damped tones, short noise,
+        falling tones, and sharp pieces of recorded sounds. The generator of the tests (zr/defects.py) is another one."""
+        b, long, most = s.shape[0], 640, max(4, round(7 * n / FS))
+        t = torch.arange(long, device=self.device) / FS
+        u = lambda lo, hi: self.u(lo, hi, b, most, 1)
+        tau = 10 ** u(-3.75, -2.6)
+        f, g, slide = 10 ** u(2.85, 4.02), 10 ** u(2.9, 4.1), u(0.4, 1.0)
+        phase = lambda hz: 2 * math.pi * hz * t + u(0, 6.28)
+        fall = 2 * math.pi * f * (slide * t + (1 - slide) * tau * (1 - torch.exp(-t / tau)))
+        kind = u(0, 1)
+        noise = self.n(b, most, long)
+        noise = noise - torch.roll(noise, 1, 2) * u(0, 0.98)
+        y = torch.where(kind < 0.4, torch.sin(phase(f)) + u(0, 1) * torch.sin(phase(g)) + u(0, 0.6) * noise, torch.where(kind < 0.6, torch.sin(fall + u(0, 6.28)) + 0.2 * noise, noise))
+        y = y * torch.exp(-t / tau)
+        if self.more:
+            x = self.events.cut(b, n + long)
+            x = x - torch.nn.functional.avg_pool1d(x[:, None], 25, 1, 12)[:, 0]
+            p = torch.multinomial(torch.nn.functional.max_pool1d(x[:, None].abs(), 48, 48)[:, 0, : (n - long) // 48] ** 4 + 1e-12, most, True, generator=self.g) * 48
+            cut = torch.gather(x[:, None].expand(b, most, -1), 2, p[:, :, None] + torch.arange(long, device=self.device))
+            y = torch.where(kind > 0.85, cut * torch.exp(-t / (2 * tau)), y)
+        y = y * torch.clamp(t / 10 ** u(-4.6, -3.7), 0, 1)
+        y = y / y.abs().amax(2, keepdim=True).clamp(min=1e-6)
+        # Where: near the borders of the words, or anywhere; followers a few milliseconds after the one before.
+        e = s.unfold(1, 960, 480).pow(2).mean(2) + 1e-9
+        step = torch.nn.functional.pad(torch.log10(e[:, 3:] / e[:, :-3]).abs().clamp(0, 3), (1, 2))
+        at = torch.multinomial(step ** 2 + 0.05, most, True, generator=self.g) * 480 + (self.u(-0.09, 0.05, b, most) * FS).long()
+        follow = self.u(0, 1, b, most) < 0.4
+        for k in range(1, most):
+            at[:, k] = torch.where(follow[:, k], at[:, k - 1] + (self.u(0.003, 0.03, b) * FS).long(), at[:, k])
+        there = self.u(0, 1, b, most) < self.u(0.05, 1, b, 1)
+        level = loudness(s)[:, None] * 4 * 10 ** (self.u(-44, -14, b, most) / 20) * there
+        out = torch.zeros(b, n + 2 * long, device=self.device)
+        i = at.clamp(0, n)[:, :, None] + torch.arange(long, device=self.device)
+        return out.scatter_add_(1, i.reshape(b, -1), (y * level[:, :, None]).reshape(b, -1))[:, :n]
+
+    def make_mouth(self, b, n):
+        """The voice without the noises of the mouth, in the same room."""
+        s = self.voice(b, n, 0.2, 0.03)
+        c = self.clicks(s, n) * (1 - self.chance(0.1, b))
+        h, _ = self.responses(b)
+        room = self.chance(0.55, b) > 0
+        s, c = torch.where(room, convolve(s, h), s), torch.where(room, convolve(c, h), c)
+        back = self.sounds(b, n) * 10 ** (-self.u(26, 60, b, 1) / 20) * self.chance(0.6, b) * loudness(s)[:, None]
+        return self.level(s + c + back, s + back)
+
+    def shaped_like(self, x, power):
+        """x through a filter with the given power response (function of the frequency in Hz, batch x bins), without phase."""
+        n = x.shape[1]
+        f = torch.linspace(0, FS / 2, n // 2 + 1, device=self.device).clamp(min=5.0)
+        return torch.fft.irfft(torch.fft.rfft(x) * torch.sqrt(power(f)), n)
+
     def sounds(self, b, n):
         """Recorded noise, sometimes two at once, sometimes synthetic hiss or rumble."""
         x, y = self.noise.cut(2 * b, n).chunk(2)
@@ -419,6 +475,11 @@ class Mixer:
         gust = torch.nn.functional.interpolate(self.u(-28, 6, b, 1, k), n, mode="linear", align_corners=True)[:, 0]
         flutter = torch.nn.functional.interpolate(self.n(b, 1, max(2, round(16 * n / FS))) * 3.0, n, mode="linear", align_corners=True)[:, 0]
         w = w * 10 ** ((gust + flutter) / 20)
+        if self.more:  # recorded wind alone or on top of the computed one, with its lows raised as a capsule without a shield has them
+            r = self.gusts.varied(b, n, self.g)
+            low = self.shaped_like(r, lambda f: 1 / (1 + (f[None] / self.u(40, 400, b, 1)) ** 2))
+            r = r / loudness(r)[:, None] + low / loudness(low)[:, None] * self.u(0, 3, b, 1)
+            w = torch.where(self.chance(0.25, b) > 0, r + w / loudness(w)[:, None] * self.u(0, 0.7, b, 1), w)
         w = w / loudness(w)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20)
         kind = self.u(0, 1, b, 1)  # a tenth without any defect
         w = w * ((kind > 0.1) & (kind < 0.75)).float() + self.bursts(s, n) * (kind > 0.55).float()
@@ -448,16 +509,35 @@ class Mixer:
         y = y + self.chance(0.6, b) * (2 * kick + snare * self.u(0, 1, b, 1) + hat * self.u(0, 0.5, b, 1))
         return y / loudness(y)[:, None]
 
+    def band(self, b, n):
+        """One to three recorded instruments at once, or the computed ones."""
+        y = self.instruments(b, n)
+        z = torch.zeros(b, n, device=self.device)
+        for k in range(3):
+            v = self.music.varied(b, n, self.g)
+            z = z + v * 10 ** (self.u(-10, 0, b, 1) / 20) * (1.0 if k == 0 else self.chance(0.5, b))
+        return torch.where(self.chance(0.6, b) > 0, z / loudness(z)[:, None], y)
+
     def make_bleed(self, b, n):
         s = self.voice(b, n, 0.3, 0.0)
+        # The wanted voice may stand in a room, too: near is not the same as dry. In release 0.1 the network never heard that, and took
+        # voices in rooms for bleed.
+        h, _ = self.responses(b)
+        room = self.chance(0.4 if self.more else 0.0, b)
+        s = torch.where(room > 0, convolve(s, h), s)
         kind = self.u(0, 1, b, 1)
-        other = self.spoken(b, n)
+        other = self.spoken(b, n, 0.15)
         other = other / loudness(other)[:, None]
-        v = torch.where(kind < 0.35, other, torch.where(kind < 0.85, self.instruments(b, n), self.sounds(b, n)))
+        v = torch.where(kind < 0.4, other, torch.where(kind < 0.85, self.band(b, n) if self.more else self.instruments(b, n), self.sounds(b, n)))
         # Bleed comes from further away: more room, less treble.
         h, _ = self.responses(b)
         h = h.clone()
         h[:, 48: 60] *= self.u(0.05, 0.5, b, 1)
         v = self.colour(convolve(v, h), 8.0)
-        v = v / loudness(v)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(2, 30, b, 1) / 20)
+        # Out of headphones: no lows, little treble.
+        thin = self.shaped_like(v, lambda f: 1 / (1 + (self.u(250, 1500, b, 1) / f[None]) ** 4) / (1 + (f[None] / self.u(3000, 12000, b, 1)) ** 4))
+        v = torch.where(self.chance(0.3 if self.more else 0.0, b) > 0, thin, v)
+        # Against a voice in a room, an equally loud one from the next room is not to be told apart.
+        distance = self.u(2, 30, b, 1) + 4 * room
+        v = v / loudness(v)[:, None] * loudness(s)[:, None] * 10 ** (-distance / 20) * (1 - self.chance(0.12, b))
         return self.level(s + v, s)

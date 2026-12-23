@@ -203,7 +203,11 @@ class Trainer:
             y = unclipped(y, *known)
         spectrum, clear, error = self.measure(y, s, scene.scale, scene.usual)
         # Presence: a voice in this frame.
-        there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
+        if self.a.task == "mouth":  # a click in this frame, loud enough to matter
+            defect = (X[:, here] - frames(scene.target)[:, here]).abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE)
+            there = ((defect > scene.top[:, None] * 2e-6 * SIZE) & (defect > 1e-2 * frames(scene.target)[:, here].abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE))).float()[:, first:]
+        else:
+            there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
         total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + 0.05 * seen
@@ -318,7 +322,7 @@ class Trainer:
 
 def arguments():
     p = argparse.ArgumentParser()
-    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed", "clip"])
+    p.add_argument("task", choices=["noise", "reverb", "wind", "bleed", "clip", "mouth"])
     p.add_argument("--live", action="store_true")
     p.add_argument("--width", type=int, default=64)
     p.add_argument("--blocks", type=int, default=4)
