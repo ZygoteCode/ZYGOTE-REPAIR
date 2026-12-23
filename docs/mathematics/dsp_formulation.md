@@ -420,7 +420,18 @@ predizione lascia di $X$:
 $$ R=\frac{Z\,X^*}{|X|^2},\quad |R|\le1,\qquad \hat S=N\,\bigl(1-m+m\,R\bigr),\qquad m=0{,}7\ (\text{1 in Live}). $$
 
 $|R|\le1$ perché una sottrazione che alza la potenza di un bin è già rifiutata al punto 9.1. Il banco di stanze continua a lavorare con impostazioni neutre: la predizione ha bisogno
-della sua stima del suono diretto. @@REVERB@@
+della sua stima del suono diretto.
+
+| 18 scene di taratura (stanze MOTUS e sintetiche) | errore | PESQ | ESTOI |
+|---|---|---|---|
+| predizione e banco di stanze (DSP) | +2,3 dB | +0,44 | +0,080 |
+| rete da sola | +3,1 dB | +0,77 | +0,115 |
+| **prodotto (Hybrid)** | **+3,9 dB** | **+0,93** | **+0,127** |
+| DSP in Live | +1,9 dB | +0,40 | +0,068 |
+| prodotto in Live, latenza 5,3 ms | +2,7 dB | +0,66 | +0,102 |
+
+Quote $m$ fra 0,5 e 1 cambiano l'errore di 0,1 dB. Su 14 voci in sette stanze misurate (ACE) mai usate per addestrare o tarare: DSP +2,8 dB, PESQ +0,66; prodotto +3,8 dB, +1,11.
+
 
 ## 10. Mouth De-Click
 

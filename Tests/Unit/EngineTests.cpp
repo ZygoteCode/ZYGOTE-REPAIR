@@ -239,7 +239,8 @@ TEST_CASE ("Controls that are dimmed have no effect", "[engine][controls]")
                            Case { Param::BleedOn, Param::BleedModel, 3 }, Case { Param::PlosiveOn, Param::PlosiveEngine, 2 } })
         for (int choice = 0; choice < c.choices; ++choice)
         {
-            auto p = with ({ { c.on, 1 }, { c.list, choice } });
+            // Without networks the signal processing works in their place, with all of its controls: here it is chosen itself.
+            auto p = with ({ { c.on, 1 }, { Param::ReverbEngine, 0 }, { c.list, choice } });
             const auto base = render (p, x, y, fs);
             for (int i = 0; i < kNumParams; ++i)
             {

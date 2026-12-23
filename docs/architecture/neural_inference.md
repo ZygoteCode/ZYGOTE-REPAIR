@@ -52,6 +52,9 @@ rete il contrario. Nelle modalità *Hybrid* i due risultati si combinano nello s
 addestramento, *Neural* porta il PESQ a +1,17, *Hybrid* a +1,03, il DSP a +0,63: per questo *Neural* è la scelta di fabbrica. *Hybrid* è la mano prudente: ciò che non è né voce né
 rumore stazionario (risate, effetti, musica di fondo) scende al massimo di pochi dB, perché lì il DSP non toglie nulla e il suo voto conta di più.
 
+**Quando una sopra l'altro.** De-Reverb è l'eccezione. La predizione lineare toglie parte della stanza *con la sua fase*, cosa che una rete di guadagni non può fare: qui le due risposte non si mediano, si
+moltiplicano ([formulazione, 9.4](../mathematics/dsp_formulation.md)). Su 18 scene: DSP +2,3 dB, rete +3,1, insieme **+3,9** (PESQ +0,44, +0,77, +0,93). È la scelta di fabbrica.
+
 **In Live.** La finestra asimmetrica che permette 5 ms di latenza mostra alla rete uno spettro che non ha mai visto: da sola peggiorava una scena su otto di 7 dB. In Live
 quindi il gruppo le dà ogni 256 campioni un secondo spettro dello stesso segnale, attraverso la finestra dell'addestramento, e della risposta si usano solo i guadagni (il filtro
 complesso vale solo per la sua finestra). Il centro di quella finestra è 8 ms più vecchio dei campioni in uscita: tardi per l'inizio di un suono. Per questo in Live il DSP lavora

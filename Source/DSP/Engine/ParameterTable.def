@@ -140,7 +140,7 @@ ZR_FLOAT  (NoiseArtifact,     "noiseArtifact",    "Artifact Suppression",   DeNo
 
 // ---- Z-DEREVERB -------------------------------------------------------------------------------------
 ZR_CHOICE (ReverbMode,        "reverbMode",       "Mode",                   DeReverb, 0, "Voice|Music|Room|Ambience|Hybrid|Extreme Repair")
-ZR_CHOICE (ReverbEngine,      "reverbEngine",     "Engine",                 DeReverb, 0, "DSP|Neural|Hybrid")
+ZR_CHOICE (ReverbEngine,      "reverbEngine",     "Engine",                 DeReverb, 2, "DSP|Neural|Hybrid")
 ZR_FLOAT  (ReverbAmount,      "reverbAmount",     "Reverb Amount",          DeReverb, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (ReverbEarly,       "reverbEarly",      "Early Reflections",      DeReverb, 0, 100, 30, 0, Percent)
 ZR_FLOAT  (ReverbTail,        "reverbTail",       "Late Tail Reduction",    DeReverb, 0, 40, 18, 0, Db)
