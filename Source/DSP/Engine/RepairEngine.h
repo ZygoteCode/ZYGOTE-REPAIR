@@ -84,7 +84,8 @@ public:
     {
         No,
         NoModel,
-        OtherContent // the networks know voices
+        OtherContent, // the networks know voices
+        NoReference   // De-Bleed waits for a side-chain
     };
     struct Telemetry
     {

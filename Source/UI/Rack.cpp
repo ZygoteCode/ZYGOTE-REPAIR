@@ -265,6 +265,8 @@ juce::String statusText (ModuleId module, const repair::RepairEngine::Telemetry&
         return "No model: signal processing at work";
     if (t.alone[i] == repair::RepairEngine::Alone::OtherContent)
         return "Networks know voices only: signal processing at work";
+    if (t.alone[i] == repair::RepairEngine::Alone::NoReference)
+        return "Waiting for the side-chain: connect the other source, or choose Neural";
     const float v = t.value[i];
     switch (module)
     {
