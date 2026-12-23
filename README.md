@@ -59,7 +59,15 @@ into the training, and are [checked separately](docs/validation/voice_results.md
 The MODELS view shows where every network comes from and what it was measured to do. A model is used only after its checksum, its structure and
 its own test frames have been verified on your computer.
 
-@@MEASURED@@
+Mean gain on voices, noises and rooms that were used neither for training nor for tuning (24 noisy recordings; 14 in seven measured rooms):
+
+| | Signal processing alone | With the network (default) |
+|---|---|---|
+| De-Noise: error / PESQ / ESTOI | +5.4 dB / +0.60 / +0.017 | +7.9 dB / +1.02 / +0.064 |
+| De-Reverb: error / PESQ / ESTOI | +2.8 dB / +0.66 / +0.072 | +3.8 dB / +1.11 / +0.105 |
+
+The networks for wind and bleed are in training; until they arrive the signal processing works alone there. All modules:
+[module results](docs/validation/module_results.md).
 
 ## What is different
 
@@ -89,7 +97,7 @@ its own test frames have been verified on your computer.
 
 ## Presets
 
-@@PRESETS@@ factory presets in ten categories. Each belongs to a situation with recordings of its own: its settings were searched on
+Factory presets in ten categories (the set is being completed). Each belongs to a situation with recordings of its own: its settings were searched on
 some of them and checked on others with different voices, noises and rooms
 ([figures](docs/validation/preset_results.md)). A preset that did not help was not written.
 
