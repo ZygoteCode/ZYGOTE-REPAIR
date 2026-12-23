@@ -49,7 +49,7 @@ PLAN = {
              ("wind-grid-live", "wind", L, 20, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
 }
-JUDGING = 0.7  # minutes of the card for the figures of one network
+JUDGING = 0.2  # minutes of the card for the figures of one network: 20 s for noise, 6 for the others
 WAITS = (20, 60, 180, 600, 1200, 1800, 3600)  # seconds before a broken run is started again; the others come first
 # keep: what losing voice costs beside the difference as such. 1.5 instead of 0.6 halved the parts of a singing voice that were lost (9.1 to 4.4 %) for 0.4 dB
 # of error; the middle of the two.

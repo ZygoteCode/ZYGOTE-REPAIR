@@ -144,7 +144,7 @@ I minuti sono un limite fisso: ogni rete finisce quando ha finito il suo tempo, 
 | `live` | rumore 80, riverbero 20, vento 20, bleed 15 | 135 |
 | `studio` | rumore 40, riverbero 20, musica 20 | 80 |
 
-Le cifre di ogni rete finita chiedono la scheda per meno di un minuto; il resto lo calcola il processore mentre la scheda allena già la successiva.
+Insieme 625 minuti, più 3 per le cifre: di ogni rete finita chiedono la scheda da 6 a 20 secondi, il resto lo calcola il processore mentre la scheda allena già la successiva.
 
 ```powershell
 cd ML
