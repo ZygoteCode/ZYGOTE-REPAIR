@@ -45,6 +45,9 @@ private:
         std::vector<float> lambda, blockSum, smoothPower, currentMin, floorMin, cleanPrev, gain, learnSum, learned, lasting; // lasting: how long a peak of the estimate has been standing, 0..1
         // Phase memory over half a second: spectra of the last steps, averaged direction of the products with the oldest one.
         std::vector<float> pastRe, pastIm, crossRe, crossIm, standing; // standing: 0..1, a tone of a machine
+        // Music: spectra one window ago, and the averages of a short coherence.
+        std::vector<float> lagRe, lagIm, coRe, coIm, coNow, coThen;
+        int lagAt = 0;
         std::vector<std::vector<float>> subMin;
         std::array<std::vector<float>, 4> block;
         float level = 1.0f; // tracked level of the learned shape
@@ -52,14 +55,15 @@ private:
     };
     void track (Channel& c, const float* power, const ParamSet& p, float speech) noexcept;
     void findStandingTones (Channel& c, const float* re, const float* im) noexcept;
-    static constexpr int kToneSteps = 24;
+    void removeTones (Channel& c, const float* re, const float* im) noexcept;
+    static constexpr int kToneSteps = 24, kLagFrames = 16;
     void computeGain (Channel& c, const float* power, const SpectralFrame& frame) noexcept;
 
     SpectralLayout layout;
     double fs = 48000.0, normalise = 1.0;
     int maxBins = 0, bins = 0;
     std::array<Channel, kMaxChannels> state;
-    std::vector<float> power, noise, work, work2, rangeWeight, spread, decayAbove, decayBelow, prefix;
+    std::vector<float> power, loose, noise, work, work2, rangeWeight, spread, decayAbove, decayBelow, prefix;
     int subIndex = 0, subCount = 0, subLength = 13, tracked = 0, settle = 0;
     int blockFrames = 3, blockFill = 0, blockCount = 0;
     float speaking = 0.0f;

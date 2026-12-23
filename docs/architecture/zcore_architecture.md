@@ -70,7 +70,7 @@ Un modulo tarato su voci pulite a livello normale può fallire in silenzio su re
 | Registrazione | Che cosa succedeva | Che cosa succede ora |
 |---|---|---|
 | tagli e silenzio digitale | ronzio e rientri scritti nel silenzio; vento e reti fuori strada per secondi | un silenzio non insegna nulla e resta silenzio |
-| molto bassa (−30, −50 dB) | De-Plosive perdeva due terzi dei colpi | il livello della voce si corregge al primo decimo di secondo |
+| molto bassa (−30, −50 dB) | De-Plosive perdeva due terzi dell'effetto | il livello della voce si corregge al primo decimo di secondo |
 | offset costante | quasi ogni modulo dimezzato | tolto prima dei moduli, rimesso dopo (o tolto davvero con De-Hum) |
 | un solo canale pieno | De-Hum e De-Wind quasi fermi | il canale vuoto non ha voce in capitolo |
 | 88-192 kHz da file a 48 | De-Click e De-Crackle fermi | il motore degli impulsi lavora fra 44 e 88 kHz |

@@ -209,6 +209,20 @@ musicale; attacchi protetti.
 
 **Profilo.** Automatico, appreso, o forma appresa con livello inseguito.
 
+**Musica [originale nella forma].** La musica non ha pause: le note tenute e quelle che si spengono sono la cosa più quieta che ci sia, e il minimo le prende per rumore. Su batteria,
+chitarra e band la prima versione *peggiorava* l'errore di 7 dB, in una sala da 2 s di 11. Con *Content* su Music o Mixed valgono due regole in più.
+
+1. *Una nota mantiene la fase.* Fra un frame $X_t$ e quello che non condivide con lui nessun campione, $X_{t-L}$, con medie di 60 ms:
+
+$$ \rho^2=\frac{|\overline{X_tX_{t-L}^*}|^2}{\overline{|X_t|^2}\;\overline{|X_{t-L}|^2}},\qquad P'=P\,(1-\rho^2)^2 . $$
+
+   Al rumore resta quasi tutta la potenza, a una nota un centesimo o meno. Il quadrato sottostima il rumore sotto una nota forte, dove però è nascosto.
+
+2. *Il rumore non sale ripido verso i bassi.* Accordi vicini battono nello stesso bin e sembrano incoerenti. Ma fra 2,5 e 7 kHz il rumore si sente spesso da solo: sotto, la stima non può
+   superare quel livello più 6 dB per ottava e 3 dB di margine. Un rombo più ripido è compito di De-Wind o De-Hum.
+
+Fruscio 26 dB sotto, riduzione 12 dB: +3,9 dB a secco, +2,9 in una sala da 1 s, +0,4 in una da 2 s.
+
 ## 5. De-Hum
 
 Il ronzio è **sottratto, non filtrato**: latenza zero e nessun buco nella voce **[originale]**.

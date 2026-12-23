@@ -139,3 +139,33 @@ TEST_CASE ("De-Noise: a held note stays, the whine of a machine goes", "[denoise
         CHECK (left < -4.0); // measured through the words as well, where the voice covers it
     }
 }
+
+TEST_CASE ("Music: held and fading notes are no noise", "[denoise][music]")
+{
+    // Plucked chords without a pause, and hiss 36 dB below them. The minimum of a chord is the chord: before notes were told from
+    // noise by their phase, the module did ten times more damage than the hiss.
+    const double fs = 48000.0;
+    const int n = (int) (10.0 * fs), from = (int) (4.0 * fs);
+    std::vector<float> notes ((size_t) n, 0.0f);
+    static constexpr double kNotes[] { 110.0, 146.8, 164.8, 196.0, 220.0, 293.7 };
+    for (int k = 0; k * 0.27 * fs < n; ++k)
+        for (const double f : { kNotes[k % 6], kNotes[(k * 5 + 2) % 6] })
+            for (int i = (int) (k * 0.27 * fs); i < std::min (n, (int) ((k * 0.27 + 1.4) * fs)); ++i)
+            {
+                const double t = i / fs - k * 0.27;
+                for (int h = 1; h < 9; ++h)
+                    notes[(size_t) i] += (float) (0.06 / h * std::exp (-t * (1.2 + 0.6 * h)) * std::sin (2.0 * 3.14159265358979 * f * h * t));
+            }
+    auto x = notes;
+    const double level = std::pow (10.0, (rmsDb (notes, 0, n) - 36.0) / 20.0);
+    const auto hiss = gaussian (n, 5, (float) level);
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] += hiss[(size_t) i];
+    for (const double content : { 1.0, 2.0 })
+    {
+        const auto y = render (with ({ { Param::NoiseOn, 1 }, { Param::Content, content }, { Param::NoiseReduction, 12 } }), x, x, fs);
+        const double before = snrDb (notes, x, from, n), after = snrDb (notes, y.left, from, n);
+        INFO ("content " << content << ": music over the error " << before << " dB before, " << after << " dB after");
+        CHECK (after > before + 3.0);
+    }
+}

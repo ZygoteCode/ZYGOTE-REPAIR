@@ -30,13 +30,17 @@ void DeNoise::prepare (double sampleRate, int maxBinsIn)
     {
         for (auto* v : { &c.lambda, &c.blockSum, &c.smoothPower, &c.currentMin, &c.floorMin, &c.cleanPrev, &c.gain, &c.learnSum, &c.learned, &c.lasting, &c.crossRe, &c.crossIm, &c.standing })
             v->assign (n, 0.0f);
+        for (auto* v : { &c.coRe, &c.coIm, &c.coNow, &c.coThen })
+            v->assign (n, 0.0f);
+        c.lagRe.assign (n * kLagFrames, 0.0f);
+        c.lagIm.assign (n * kLagFrames, 0.0f);
         c.pastRe.assign (n * kToneSteps, 0.0f);
         c.pastIm.assign (n * kToneSteps, 0.0f);
         c.subMin.assign ((std::size_t) kSubWindows, std::vector<float> (n, 1.0e30f));
         for (auto& b : c.block)
             b.assign (n, 0.0f);
     }
-    for (auto* v : { &power, &noise, &work, &work2, &rangeWeight, &spread, &decayAbove, &decayBelow, &midRe, &midIm })
+    for (auto* v : { &power, &loose, &noise, &work, &work2, &rangeWeight, &spread, &decayAbove, &decayBelow, &midRe, &midIm })
         v->assign (n, 0.0f);
     prefix.assign (n + 1, 0.0f);
     (void) LsaTable::instance();
@@ -97,7 +101,7 @@ void DeNoise::reset() noexcept
         std::fill (c.floorMin.begin(), c.floorMin.end(), 0.0f);
         std::fill (c.cleanPrev.begin(), c.cleanPrev.end(), 0.0f);
         std::fill (c.gain.begin(), c.gain.end(), 1.0f);
-        for (auto* v : { &c.lasting, &c.pastRe, &c.pastIm, &c.crossRe, &c.crossIm, &c.standing })
+        for (auto* v : { &c.lasting, &c.pastRe, &c.pastIm, &c.crossRe, &c.crossIm, &c.standing, &c.coRe, &c.coIm, &c.coNow, &c.coThen, &c.lagRe, &c.lagIm })
             std::fill (v->begin(), v->end(), 0.0f);
         for (auto& s : c.subMin)
             std::fill (s.begin(), s.end(), 1.0e30f);
@@ -124,6 +128,8 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
     const int mode = p.choice (Param::NoiseMode);
     const int content = p.choice (Param::Content);
     double speed = p.unit (Param::NoiseAdaptive);
+    if (content == 1)
+        speed *= 0.4; // the tail of a hall is incoherent as well: patience tells it from noise
     if (mode == Adaptive)
         speed = 0.5 + 0.5 * speed;
     const float an = layout.coefficient (ZR_TUNED (dnTrack, 0.997) * std::pow (0.07, speed)); // 450 ms .. 32 ms
@@ -220,6 +226,24 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
         c.lambda[i] = std::max (next, 1.0e-16f);
     }
 
+    // Chords close together beat in one bin and look incoherent. Where they lie there is no telling; but noise does not rise towards
+    // the bass faster than 6 dB per octave plus a little, and between 2.5 and 7 kHz it is often heard alone.
+    if (content > 0)
+    {
+        const int from = layout.bin (2500.0), to = std::min (bins, layout.bin (7000.0));
+        float sum = 0.0f;
+        for (int k = from; k < to; ++k)
+            sum += fastLog2 (c.lambda[(std::size_t) k]);
+        const float reference = fastExp2 (sum / (float) std::max (1, to - from)) * fastDbToPower ((float) ZR_TUNED (dnSlopeMargin, 3.0));
+        for (int k = 1; k < from; ++k)
+        {
+            const float ratioOf = (float) from / (float) k;
+            auto& l = c.lambda[(std::size_t) k];
+            l = std::min (l, reference * ratioOf * ratioOf);
+        }
+        c.lambda[0] = std::min (c.lambda[0], c.lambda[1]);
+    }
+
     // Broadband prior: noise is smooth over frequency, so narrow peaks of the estimate are programme
     // (sustained notes) unless the mode is meant to catch tonal noise.
     float limit = 0.0f; // allowed excess over the smoothed spectrum
@@ -284,6 +308,32 @@ void DeNoise::findStandingTones (Channel& c, const float* re, const float* im) n
             const float steady = std::sqrt (c.crossRe[i] * c.crossRe[i] + c.crossIm[i] * c.crossIm[i]);
             c.standing[i] = trust * (float) smoothstep (steady, ZR_TUNED (dnTone0, 0.45), ZR_TUNED (dnTone1, 0.70));
         }
+        pr[k] = x;
+        pi[k] = y;
+    }
+}
+
+/** Music has no pauses: its held and fading notes are the quietest thing there is, and would pass for noise. But a note keeps its
+    phase from one window to the next one that shares no sample with it, and noise does not: only what is incoherent counts. */
+void DeNoise::removeTones (Channel& c, const float* re, const float* im) noexcept
+{
+    const int lag = std::clamp (layout.size / layout.hop, 1, kLagFrames);
+    const float a = layout.coefficient (ZR_TUNED (dnCoherence, 0.06)), b = 1.0f - a;
+    c.lagAt = (c.lagAt + 1) % lag;
+    float* pr = c.lagRe.data() + (std::ptrdiff_t) c.lagAt * maxBins;
+    float* pi = c.lagIm.data() + (std::ptrdiff_t) c.lagAt * maxBins;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const float x = re[k], y = im[k], u = pr[k], v = pi[k];
+        c.coRe[i] = a * c.coRe[i] + b * (x * u + y * v);
+        c.coIm[i] = a * c.coIm[i] + b * (y * u - x * v);
+        c.coNow[i] = a * c.coNow[i] + b * (x * x + y * y);
+        c.coThen[i] = a * c.coThen[i] + b * (u * u + v * v);
+        const float kept = (c.coRe[i] * c.coRe[i] + c.coIm[i] * c.coIm[i]) / (c.coNow[i] * c.coThen[i] + 1.0e-24f);
+        // Squared: under a strong note the noise is hidden anyway, and may be underestimated.
+        const float free = std::min (1.0f, (float) ZR_TUNED (dnLoose, 1.0) * (1.0f - std::min (kept, 1.0f)));
+        loose[i] = power[i] * (free * free + 1.0e-6f);
         pr[k] = x;
         pi[k] = y;
     }
@@ -536,7 +586,8 @@ void DeNoise::repair (SpectralFrame& frame) noexcept
         }
         if (! resting)
         {
-            if (toneCount == 0)
+            const bool music = p.choice (Param::Content) > 0;
+            if (toneCount == 0 || music)
             {
                 const int from = detections == 2 ? d : 0, to = detections == 2 ? d + 1 : frame.channels;
                 for (int k = 0; k < bins; ++k)
@@ -547,9 +598,12 @@ void DeNoise::repair (SpectralFrame& frame) noexcept
                         midRe[(std::size_t) k] += frame.re[(std::size_t) ch][k];
                         midIm[(std::size_t) k] += frame.im[(std::size_t) ch][k];
                     }
-                findStandingTones (c, midRe.data(), midIm.data());
+                if (toneCount == 0)
+                    findStandingTones (c, midRe.data(), midIm.data());
             }
-            track (c, power.data(), p, speaking);
+            if (music)
+                removeTones (c, midRe.data(), midIm.data());
+            track (c, music ? loose.data() : power.data(), p, speaking);
         }
         if (learning)
         {
