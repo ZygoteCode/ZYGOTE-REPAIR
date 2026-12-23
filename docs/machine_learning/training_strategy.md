@@ -119,8 +119,8 @@ La ricetta definitiva con i dati definitivi, 6000 passi, sulle stesse 80 scene (
 | primo pilota della 0.2 | 150 | +5,82 dB | +0,573 | +0,0442 |
 | **secondo pilota** | **26** | +5,69 dB | +0,547 | **+0,0490** |
 
-Fra i due piloti la differenza sta dentro l'incertezza (−0,14 ± 0,18 dB, −0,026 ± 0,031, +0,0049 ± 0,0044): la stessa qualità in un sesto del tempo. Raddoppiando il tempo da 13 a 26 minuti, sulle 24 registrazioni del confronto nel motore del plug-in: +0,9 dB, PESQ +0,20,
-ESTOI +0,014, dati nuovi compresi.
+Fra i due piloti la differenza sta dentro l'incertezza (−0,14 ± 0,18 dB, −0,026 ± 0,031, +0,0049 ± 0,0044). Sulle 24 registrazioni del confronto, nel motore del plug-in, il secondo resta un po' indietro: +7,0 dB, PESQ +1,06, ESTOI +0,058 contro +7,8, +1,17 e +0,068; la 0.1 è a +7,4, +1,03
+e +0,053. Quindi circa la stessa qualità in un sesto del tempo, non la stessa ovunque. Raddoppiando il tempo da 13 a 26 minuti le stesse 24 registrazioni guadagnano 0,9 dB, PESQ 0,20 ed ESTOI 0,014, dati nuovi compresi.
 
 ## Quanto dura
 
