@@ -178,8 +178,25 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
 
     if (first)
     {
+        // Playback may begin in the middle of a word. Noise fills the valleys between the harmonics as well as the peaks: the lowest
+        // of nine neighbours (a ninth of the mean, for noise), averaged over thirteen.
+        const int side = std::max (1, (int) std::lround (190.0 / layout.binHz()));
         for (int k = 0; k < bins; ++k)
-            c.lambda[(std::size_t) k] = 0.5f * pw[(std::size_t) k] + 1.0e-16f;
+        {
+            float lowest = pw[(std::size_t) k];
+            for (int j = std::max (0, k - side); j <= std::min (bins - 1, k + side); ++j)
+                lowest = std::min (lowest, pw[(std::size_t) j]);
+            work[(std::size_t) k] = lowest;
+        }
+        prefix[0] = 0.0f;
+        for (int k = 0; k < bins; ++k)
+            prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + work[(std::size_t) k];
+        const float scale = (float) ZR_TUNED (dnBegin, 0.8) * (float) (2 * side + 1);
+        for (int k = 0; k < bins; ++k)
+        {
+            const int lo = std::max (0, k - 3 * side / 2), hi = std::min (bins, k + 3 * side / 2 + 1);
+            c.lambda[(std::size_t) k] = std::min (pw[(std::size_t) k], scale * (prefix[(std::size_t) hi] - prefix[(std::size_t) lo]) / (float) (hi - lo)) + 1.0e-16f;
+        }
         return;
     }
     const float a = an * (tracked * layout.hopSeconds() < 0.35 ? 0.6f : 1.0f); // quicker convergence at the start
@@ -188,6 +205,8 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
     const float talk = (float) (reach + 5.0 * speed), quiet = content == 1 ? talk : (float) (ZR_TUNED (dnQuiet, 3.632) + 25.0 * speed);
     const float room = quiet + (talk - quiet) * speech;                         // how far above the lower estimate
     const bool bounded = blockCount >= 4;
+    // The minimum of a few hundred milliseconds of speech is speech: it holds the estimate up only after a while.
+    const float least = 0.9f * (float) smoothstep (tracked * layout.hopSeconds(), ZR_TUNED (dnLeast0, 0.15), ZR_TUNED (dnLeast1, 0.8));
     for (int k = 0; k < bins; ++k)
     {
         const auto i = (std::size_t) k;
@@ -197,7 +216,7 @@ void DeNoise::track (Channel& c, const float* pw, const ParamSet& p, float speec
         const float pr = 1.0f / (1.0f + fastExp2 (logOnePlus - 1.442695f * g * ratio));
         float next = a * l + (1.0f - a) * (pr * l + (1.0f - pr) * x);
         if (bounded)
-            next = std::max (std::min (next, c.floorMin[i] * room), c.floorMin[i] * 0.9f);
+            next = std::max (std::min (next, c.floorMin[i] * room), c.floorMin[i] * least);
         c.lambda[i] = std::max (next, 1.0e-16f);
     }
 
