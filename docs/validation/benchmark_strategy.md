@@ -36,6 +36,9 @@
 **Combinazioni.** Rumore + riverbero, rumore + sibilanti, rumore + respiro, click + bocca, clip + click, vento + plosive,
 rientro + riverbero, rientro + rumore, catena completa. Una combinazione non deve essere peggiore del modulo singolo.
 
+**Script.** `Analysis/Python/modules.py` (ogni modulo da solo), `combinations.py` (difetti insieme), `assistant.py` (assistente),
+`presets.py` (preset). Stessi semi, stesse registrazioni: chi ha i dati ottiene le stesse cifre.
+
 **Tetti teorici.** Prima di tarare un modulo si calcola quanto farebbe un metodo che conosce la verità: potenza del vento
 nota, coda nota, percorso noto. Dice se il limite è nella stima o nel metodo. Esempio: De-Bleed con 8 prese poteva al massimo
 −5…−9 dB, da cui la scelta di 24.

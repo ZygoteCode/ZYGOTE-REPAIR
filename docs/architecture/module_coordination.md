@@ -8,8 +8,8 @@
 | 2 | De-Click | un click è a banda larga: sporca ogni stima spettrale a valle |
 | 3 | De-Crackle | come sopra, eventi fitti e piccoli |
 | 4 | De-Hum | righe stabili: tolte prima, non entrano nel profilo di rumore |
-| 5 | De-Plosive | esplosioni a bassa frequenza, prima che De-Wind le scambi per raffiche |
-| 6 | De-Wind | turbolenza, prima del rumore stazionario |
+| 5 | De-Wind | turbolenza; prima delle plosive, perché ogni raffica sembra una plosiva |
+| 6 | De-Plosive | esplosioni a bassa frequenza, che ora spiccano da sole |
 | 7 | De-Bleed | predizione lineare: vuole il segnale non ancora modificato da guadagni variabili |
 | 8 | De-Noise | rumore stazionario che resta |
 | 9 | De-Reverb | la coda si stima meglio senza rumore sotto |
@@ -41,7 +41,11 @@ trasformata. Vuoto: indipendenti.
 Regole scritte nel codice per le coppie K:
 
 - **Plosive / Wind.** Una salita che dura più di *Event Duration* non è una plosiva: De-Plosive la lascia, De-Wind la prende.
-  De-Wind crede al vento solo dopo un momento e solo se manca la memoria di fase, quindi non insegue la singola plosiva.
+  De-Wind crede al vento solo dopo un momento e solo se manca la memoria di fase, quindi non insegue la singola plosiva. Con l'ordine
+  opposto, misurato, De-Plosive prendeva le raffiche per esplosioni e il PESQ scendeva da +0,65 a +0,31; ora insieme fanno meglio di
+  ciascuno da solo (+9,9 dB contro +8,8 e +1,5).
+- **Rete / DSP.** Nelle modalità *Hybrid* rispondono allo stesso frame: dove il DSP toglie quasi nulla pesa quattro quinti, dove toglie 4 dB o più
+  pesa un quinto ([neural_inference.md](neural_inference.md)).
 - **Click / Mouth.** Un click di bocca deve *riprendersi tutta la salita* e sta sopra 1 kHz; il click digitale si vede nel
   residuo del modello. L'evento già riparato è nel grafo dei difetti.
 - **Breath / Ess.** Stessa materia rumorosa: il respiro è più lungo di una consonante, sotto la voce, senza dominio delle alte

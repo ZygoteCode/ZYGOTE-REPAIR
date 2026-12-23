@@ -21,7 +21,8 @@ ingresso ──┬──────────────── copia ritarda
 | ZRSM | scelta della strategia: metodo per modulo secondo parametri, anticipo disponibile e qualità | attivo, dentro i moduli | `Modules/*::configure` |
 | ZMCM | matrice di coordinazione fra moduli | attivo come regole di ordine e fusione | [module_coordination.md](module_coordination.md) |
 | ZQRE | controlli di qualità: valori finiti, nessun cambio senza difetto, nessuna potenza aggiunta | attivo, dentro i moduli e nei test | moduli, `Tests/` |
-| ZAME | motore dei modelli neurali | da costruire | [neural_inference.md](neural_inference.md) |
+| ZAME | motore dei modelli neurali: pesi, controlli, versioni, ripiego sul DSP | attivo | [neural_inference.md](neural_inference.md), `Neural/`, `Source/Models` |
+| ZARA | assistente: misura, propone, spiega, verifica la propria proposta | attivo | `Assistant/RepairAssistant`, più sotto |
 | ZRLE | tempo reale e latenza | attivo | [realtime_engine.md](realtime_engine.md) |
 | ZVME | misure: solo valori misurati | attivo | `RepairEngine::Telemetry` |
 
@@ -31,10 +32,10 @@ Due tipi, scelti dalla natura del difetto:
 
 - **`TimeModule`**: lavora sul segnale (De-Clip, De-Click, De-Crackle, De-Hum, De-Plosive, Mouth De-Click, De-Breath, De-Ess
   Wide/Split). `configure()` riceve l'anticipo già disponibile gratis e restituisce la propria latenza.
-- **`SpectralModule`**: lavora su frame di spettro (De-Wind, De-Bleed, De-Noise, De-Reverb, De-Ess Spectral/Hybrid). Moduli
+- **`SpectralModule`**: lavora su frame di spettro (De-Wind, De-Plosive, De-Bleed, De-Noise, De-Reverb, De-Ess Spectral/Hybrid). Moduli
   spettrali vicini nella catena formano **un solo stadio** con una sola trasformata.
 
-De-Ess ha entrambe le forme: la modalità scelta decide quale entra nel piano.
+De-Ess e De-Plosive hanno entrambe le forme: la modalità scelta decide quale entra nel piano.
 
 Il motore, non il modulo, gestisce: guadagno d'ingresso e d'uscita, Mix, Bypass, Solo, Listen (*Removed*: ciò che viene tolto;
 *Detector*: ciò che il rilevatore sente), modalità dei canali (Linked, Dual Mono, Mid/Side, solo Mid, solo Side). Un modulo
@@ -44,6 +45,23 @@ nuovo li ottiene senza scrivere codice.
 
 `Engine/ParameterTable.def` è l'unica fonte: da quella nascono enumerazione, descrittori, parametri del plug-in, chiavi del
 renderer offline, pannelli dell'interfaccia e documentazione. Aggiungere un parametro è una riga.
+
+## L'assistente (ZARA)
+
+Tiene gli ultimi 12 secondi d'ingresso in un anello scritto dal thread audio con campioni atomici: nessuno aspetta nessuno. L'analisi gira su
+una copia, in un thread a bassa priorità, con **motori propri**; il plug-in in ascolto non se ne accorge.
+
+1. Un tipo di difetto dopo l'altro, nell'ordine della catena: il rilevatore del suo modulo lo misura **sulla registrazione già riparata dai
+   passi precedenti**. Così il crackle non passa per click, il rumble per rumore, i picchi tagliati per rumori di bocca. Due eccezioni:
+   il crackle prima dei click, e la stanza prima del rumore, che ne coprirebbe la fine della coda.
+2. La misura diventa una gravità da 0 a 1 con quattro punti (niente, lieve, chiaro, forte) presi da voci pulite e da difetti graduati.
+3. Le impostazioni seguono dalla misura, non solo dalla presenza: 28 dB di distanza dal rumore chiedono un'altra riduzione che 40.
+4. La catena proposta si esegue per intero una volta: latenza vera, carico misurato su quel computer, e la stessa misura sul risultato. Ciò che
+   l'interfaccia mostra come "dopo" è questo, non una previsione.
+
+Rumore, stanza, respiri, bocca e sibilanti appartengono anche a una registrazione buona: se sono lievi l'assistente li mostra ma non li spunta. Nulla
+cambia finché l'utente non preme APPLY: un solo passo per l'annullamento, impostazioni di prima nell'altro slot A/B. Misure:
+[assistant_results](../validation/assistant_results.md).
 
 ## Orologio e grafo dei difetti
 
