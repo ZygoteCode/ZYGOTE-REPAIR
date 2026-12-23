@@ -5,6 +5,7 @@
     python -m zygote_ml.night balanced --hours 6        the same in another time: every run gets its share
     python -m zygote_ml.night balanced studio live --rehearsal     all of it with half a minute of training each, under other names, and nothing
                                                         left behind: what would break at three in the morning breaks here
+    python -m zygote_ml.night --status                  how far it is, and when it will be over
     ML/runs/stop (an empty file)                        ends everything at the next step, with everything saved
 
 It starts only by hand. Before the first run every network of the plan goes through preflight.py; if a check fails, nothing begins. The same
@@ -13,6 +14,7 @@ network can do is written to ML/runs/results.txt, next to the network of version
 from __future__ import annotations
 
 import collections
+import json
 import shutil
 import subprocess
 import sys
@@ -31,8 +33,9 @@ S = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "4", "-
 L = [*NEW, "--live", "--blocks", "5", "--batch", "8", "--frames", "1024"]
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with. The first network of each kind learns from nothing, and every doubling
 # of its time still gives 0.6 dB; those that begin with its weights gain 0.2 dB by a doubling (logs of version 0.1), so the time belongs to the first.
+PILOT = "noise-grid-pilot2"  # what the pilot learned in its 26 minutes is not thrown away: the first network begins there, at the full rate
 PLAN = {
-    "balanced": [("noise-grid-b", "noise", B, 240, "", "noise-voice-whisper"),
+    "balanced": [("noise-grid-b", "noise", B, 240, PILOT, "noise-voice-whisper"),
                  ("reverb-grid-b", "reverb", B, 45, "noise-grid-b", "reverb-voice"),
                  ("clip-grid-b", "clip", B, 50, "noise-grid-b", ""),
                  ("bleed-grid-b", "bleed", B, 25, "noise-grid-b", "bleed-voice"),
@@ -111,6 +114,20 @@ def rehearsed(plan):
     return out
 
 
+def status():
+    """One line for every network of the night, and when it will be over."""
+    if not (RUNS / "night.json").exists():
+        return print("no night has begun")
+    n, clocks, left = json.loads((RUNS / "night.json").read_text()), json.loads((RUNS / "clock.json").read_text()), 0.0
+    for run, _, _, minutes, _, _ in [p for name in n["parts"] for p in PLAN[name]]:
+        minutes, spent = minutes * n["scale"], clocks.get(run, 0) / 60
+        lines = (RUNS / run / "log.txt").read_text(encoding="utf-8").strip().splitlines() if (RUNS / run / "log.txt").exists() else []
+        if not done(run):
+            left += max(0.0, minutes - spent) + JUDGING
+        print(f"{run:18} {'done' if done(run) else f'{spent:.0f} of {minutes:.0f} min' if spent else f'waits, {minutes:.0f} min':18} {lines[-1][:150] if lines else ''}")
+    print(f"about {left:.0f} minutes left, until {time.strftime('%H:%M', time.localtime(time.time() + 60 * left))}")
+
+
 def clean(plan):
     for run, *_ in plan:
         shutil.rmtree(RUNS / run, ignore_errors=True)
@@ -119,6 +136,8 @@ def clean(plan):
 
 def main():
     words = sys.argv[1:]
+    if "--status" in words:
+        return status()
     rehearsal = "--rehearsal" in words
     hours = float(words[words.index("--hours") + 1]) if "--hours" in words else 0.0
     names = [w for w in words if w in PLAN]
@@ -134,8 +153,10 @@ def main():
     to_do = [p for p in plan if not done(p[0])]
     minutes, judging = scale * sum(p[3] for p in to_do), JUDGING * len(to_do)
     say(f"{len(to_do)} networks, {minutes:.0f} minutes of training and {judging:.0f} of judging: until {time.strftime('%d.%m. %H:%M', time.localtime(time.time() + 60 * (minutes + judging)))}")
-    if not rehearsal and not checked(plan, say):
-        sys.exit("nothing was started")
+    if not rehearsal:
+        if not checked(plan, say):
+            sys.exit("nothing was started")
+        (RUNS / "night.json").write_text(json.dumps({"parts": names, "scale": scale, "begun": time.strftime("%Y-%m-%d %H:%M")}))
     failed, judges, lock = collections.Counter(), [], threading.Lock()
     while not (RUNS / "stop").exists():
         # A run that breaks (a driver that starts anew, a game that takes the memory of the card) goes on where it was after a while. One that keeps
@@ -161,7 +182,7 @@ def main():
         fresh = ["--init", init] if init and not (RUNS / run / "last.pt").exists() else []
         say(f"{run}, {scale * minutes:.0f} min")
         with open(RUNS / f"{run}.txt", "a", encoding="utf-8") as log:
-            r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(round(scale * minutes, 1)), *COMMON, "--lr", "1.5e-3" if not init else "1.0e-3", *arguments, *fresh], stdout=log, stderr=log)
+            r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(round(scale * minutes, 1)), *COMMON, "--lr", "1.0e-3" if init and init != PILOT else "1.5e-3", *arguments, *fresh], stdout=log, stderr=log)
         if r.returncode == guard.PAUSED:
             say(f"{run}: paused")
             return
