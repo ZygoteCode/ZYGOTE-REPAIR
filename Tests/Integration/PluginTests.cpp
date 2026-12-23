@@ -118,6 +118,7 @@ TEST_CASE ("State round trip restores parameters, A/B slots and what was learned
         setParam (p, Param::NoiseReduction, 7.0f);
         setParam (p, Param::ClickMode, 2);
         setParam (p, Param::NoiseOn, 1);
+        setParam (p, Param::NoiseMode, 1); // the network has nothing to learn
         setParam (p, Param::NoiseLearn, 1);
         setParam (p, Param::BleedOn, 1);
         setParam (p, Param::BleedModel, 1);

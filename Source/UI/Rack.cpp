@@ -183,12 +183,13 @@ ModulePanel::ModulePanel (State& s, ModuleId m)
         addAndMakeVisible (c);
 }
 
-void ModulePanel::refresh()
+void ModulePanel::refresh (bool alone)
 {
     repair::ParamSet now;
     for (int i = 0; i < repair::kNumParams; ++i)
         if (repair::paramInfo ((Param) i).module == module)
             now[(Param) i] = state.getRawParameterValue (repair::paramInfo ((Param) i).id)->load();
+    now[Param::Content] = alone ? 1.0f : 0.0f; // the reason does not matter here
     for (std::size_t i = 0; i < controls.size(); ++i)
     {
         const float alpha = repair::inUse (parameters[i], now) ? 1.0f : 0.32f;

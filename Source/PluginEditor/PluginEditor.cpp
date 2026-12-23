@@ -179,7 +179,7 @@ void ZygoteRepairEditor::refreshFromProcessor()
     if (auto& panel = panels[(std::size_t) selected]; panel != nullptr)
     {
         panel->setStatus (ui::statusText (selected, t));
-        panel->refresh();
+        panel->refresh (t.alone[(std::size_t) selected] != repair::RepairEngine::Alone::No);
     }
     if (added)
     {

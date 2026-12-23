@@ -51,7 +51,8 @@ public:
     /** Module specific status line (hum frequency, decay time, learned spectra ...). */
     void setStatus (const juce::String& text);
     /** Dims the controls that the other settings leave without effect. */
-    void refresh();
+    /** Dims what has no effect now. alone: set to a network, but the signal processing works, so its controls count. */
+    void refresh (bool alone);
 
 private:
     State& state;
