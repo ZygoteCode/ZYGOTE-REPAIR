@@ -43,6 +43,7 @@ private:
     double low = -90, mid = -90, usualLow = -40, usualDifference = -2, before = -60, around = 0;
     bool known = false;
     float strongest = -120.0f, share = 0.0f;
+    bool burstSeen = false; // the event at hand is loud enough to be told
     std::int64_t since = 0;
     // bank of shapes
     std::vector<float> shape; // [shape][bin]

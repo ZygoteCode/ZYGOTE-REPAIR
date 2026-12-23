@@ -401,14 +401,21 @@ class Mixer:
         return out.scatter_add_(1, i.reshape(b, -1), (y * level[:, :, None]).reshape(b, -1))[:, :n]
 
     def make_mouth(self, b, n):
-        """The voice without the noises of the mouth, in the same room."""
-        s = self.voice(b, n, 0.2, 0.03)
+        """The voice without the noises of the mouth, in the same room. Every voice has some of its own, 120 to 160 a minute in the collections: the
+        small detector of Mouth De-Click has taken them out of the target (pairs.py). Before that the network was told to take the computed
+        ones and to leave the real ones."""
+        clean, s, _ = self.paired(b, n)
         c = self.clicks(s, n) * (1 - self.chance(0.1, b))
         h, _ = self.responses(b)
         room = self.chance(0.55, b) > 0
-        s, c = torch.where(room, convolve(s, h), s), torch.where(room, convolve(c, h), c)
+        clean, s, c = (torch.where(room, convolve(v, h), v) for v in (clean, s, c))
         back = self.sounds(b, n) * 10 ** (-self.u(26, 60, b, 1) / 20) * self.chance(0.6, b) * loudness(s)[:, None]
-        return self.level(s + c + back, s + back)
+        return self.level(s + c + back, clean + back)
+
+    def raw_mouth(self, b, n):
+        """Voices as they are: the module takes their own clicks out."""
+        s = self.voice(b, n, 0.2, 0.03)
+        return self.level(s, s)
 
     def shaped_like(self, x, power):
         """x through a filter with the given power response (function of the frequency in Hz, batch x bins), without phase."""

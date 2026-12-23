@@ -14,6 +14,7 @@ import sys
 
 import torch
 
+from .chain import unclipped
 from .features import HOP, SIZE
 from .mixer import FS, Mixer
 from .train import Scene, Trainer, arguments
@@ -60,6 +61,24 @@ def scenes(task, device):
         check("no rumble in the target", float(low.median()) < -35, f"below 47 Hz {float(low.median()):.0f} dB in the median, {float(low.max()):.0f} at most")
     del m
     torch.cuda.empty_cache()
+
+
+@torch.no_grad()
+def perfect(t):
+    """If the network said exactly what is wanted, would the result be right? Against clipping it was not: a fifth of the samples was out of its
+    reach, and no training could have told."""
+    scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
+    errors = []
+    for scene.at in range(scene.rounds):
+        *_, frames = scene.piece(t.before)
+        s, whole, known = scene.sound()
+        here = slice((t.before - t.delay) * t.chain.every, (t.before - t.delay + scene.count) * t.chain.every)
+        y = t.chain.sound(frames(scene.target)[:, here])[:, whole]
+        if known is not None:
+            y = unclipped(y, *known)
+        errors.append(10 * torch.log10((y - s).pow(2).sum(1) / torch.maximum(s.pow(2).sum(1), 0.1 * scene.usual * s.shape[1])))
+    e = torch.stack(errors)[1:]  # the first piece begins in the middle of a window
+    check("a perfect answer gives a perfect result", float(e.quantile(0.9)) < -35, f"error {float(e.median()):.0f} dB in the median, {float(e.max()):.0f} dB at worst")
 
 
 def learned(t, steps=60):
@@ -130,6 +149,7 @@ def main():
     t = Trainer(a)
     late = t.delay * HOP + (HOP if a.live else SIZE)
     check("latency", late <= 5120, f"answers for the frame {t.delay} before the newest one, {late} samples at 48 kHz, {late / 48:.1f} ms")
+    perfect(t)
     pieces(t)
     learned(t)
     stopped(t)

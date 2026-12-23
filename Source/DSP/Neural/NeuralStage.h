@@ -59,6 +59,8 @@ public:
     [[nodiscard]] bool hasPartner() const noexcept { return partner != nullptr; }
     /** The network was trained for this very quality of Live: it can work without the signal processing beside it. */
     [[nodiscard]] bool madeForLive() const noexcept { return used != nullptr && (*used)[0].get()->live; }
+    /** It was trained with whispering, robots, laughter and very loud noise: nobody has to speak for it. */
+    [[nodiscard]] bool knowsAllVoices() const noexcept { return used != nullptr && (*used)[0].get()->kind == NetworkModel::Kind::Grid; }
     /** The channels were answered one by one. */
     [[nodiscard]] bool isApart() const noexcept { return apart; }
     [[nodiscard]] int lag() const noexcept { return delay; }

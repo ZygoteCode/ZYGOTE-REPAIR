@@ -60,7 +60,7 @@ class Front:
 
     def __init__(self, device, live=False):
         n = torch.arange(SIZE, dtype=torch.float64)
-        self.window = torch.sin(math.pi * (n + 0.5) / SIZE).float().to(device) if not live else live_windows()[0].to(device)
+        self.window = torch.sin(math.pi * n / SIZE).float().to(device) if not live else live_windows()[0].to(device)  # as StftWindow::design
         self.live = live
         self.gather, self.spread = band_matrices(device)
         self.memory = math.exp(-STEP / 0.050)
@@ -133,7 +133,7 @@ class Pitch:
     neither formants nor coloured noise dominate, of the last eight frames added up again (59 ms), below 3 kHz."""
 
     def __init__(self, device):
-        w = torch.sin(math.pi * (torch.arange(SIZE, dtype=torch.float64) + 0.5) / SIZE) ** 2
+        w = torch.sin(math.pi * torch.arange(SIZE, dtype=torch.float64) / SIZE) ** 2
         self.length = SIZE + (SPAN - 1) * HOP
         self.window = sum(torch.nn.functional.pad(w, (j * HOP, (SPAN - 1 - j) * HOP)) for j in range(SPAN)).float().to(device) * 0.5
         self.bins = 256  # of 4096: up to 3 kHz

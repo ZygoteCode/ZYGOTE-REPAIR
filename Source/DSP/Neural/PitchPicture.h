@@ -30,7 +30,7 @@ public:
             v->assign ((std::size_t) (kFrames * kBins), 0.0f);
         window.resize (kSize);
         for (int n = 0; n < kSize; ++n)
-            window[(std::size_t) n] = (float) std::sin (kPi * (n + 0.5) / kSize);
+            window[(std::size_t) n] = (float) std::sin (kPi * n / kSize);
         for (int b = 0; b < kBins; ++b)
         {
             const double hz = b * 48000.0 / kLong;

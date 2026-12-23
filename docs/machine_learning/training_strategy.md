@@ -37,7 +37,7 @@ I pesi sono pochi e si usano 32 volte per frame, quindi restano nella cache del 
 
 La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2 l'ordine è: difetti dei dati, prove brevi con una cosa cambiata alla volta, controllo automatico di ogni rete, e solo dopo l'addestramento, avviato a mano.
 
-**Difetti dei dati trovati prima.** Le voci "pulite" portavano rimbombo, colpi d'aria delle esplosive e stanze: tabella in [dataset_registry](../datasets/dataset_registry.md). Altri cinque:
+**Difetti dei dati trovati prima.** Le voci "pulite" portavano rimbombo, colpi d'aria delle esplosive e stanze: tabella in [dataset_registry](../datasets/dataset_registry.md). Altri dieci:
 
 | Difetto | Misura | Rimedio |
 |---|---|---|
@@ -45,6 +45,11 @@ La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2
 | registrazioni molto basse (−55 dB) | il pilota perdeva più voce della 0.1 | livelli da −52 a −8 dB invece che da −40 a −10 |
 | De-Clip: la rete non poteva toccare i campioni che la soluzione autoregressiva lasciava al livello di taglio | nei tagli pesanti dal 7 al 33 % dei campioni persi: nemmeno la voce esatta sarebbe scesa sotto −9 dB d'errore | la rete può alzare ogni campione tagliato, nel motore e nell'addestramento; con la voce esatta ora si arriva a −40 e oltre |
 | De-Clip: un campione proposto sotto il livello non insegnava nulla (pendenza zero) | | il vincolo vale per il risultato, non per l'apprendimento |
+| la regola del sussurro della 0.1 scavalcava le reti nuove, anche quando nel rumore forte credeva di sentire un sussurro | −3,3 dB sui sussurri, −2,7 dB con il rumore più forte della voce | vale solo per la rete della 0.1 |
+| De-Plosive lasciava agire la rete solo sui colpi forti e sulle frequenze più basse | PESQ +1,29 con i limiti, +1,56 senza (24 registrazioni, rete della 0.1) | per le reti nuove tutte le frequenze, inizio 6 dB prima, rilascio più lento: +1,55 e nessuna registrazione peggiore |
+| le voci di riferimento hanno rumori di bocca propri | 120-160 al minuto | bersaglio ripulito dal rilevatore piccolo di Mouth De-Click (`pairs.py mouth`) |
+| finestra di analisi spostata di mezzo campione fra addestramento e motore | −56 dB | uguale nei due |
+| **da correggere:** le stanze calcolate gonfiano i bassi | fra 75 e 125 Hz +9,5 dB nella mediana e +20 dB nel decimo peggiore, contro da −1,5 a +5,7 delle stanze misurate | riportarle ai valori misurati, poi rifare le coppie di riverbero e musica |
 | clip di addestramento "sorelle" di quelle di prova: stesso autore, titolo quasi uguale | 1 192 clip | tolte: avrebbero abbellito le nostre cifre |
 
 **Il modello dell'orecchio era tarato troppo piano.** La perdita comprende un modello semplice dell'udito, scritto da zero sulla descrizione di ITU-T P.862 (`ear.py`). Con il livello sbagliato il rumore residuo nelle pause finiva sotto la soglia di udibilità, e nessuno imparava a toglierlo. Ora le due voci

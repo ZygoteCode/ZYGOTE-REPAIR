@@ -496,14 +496,15 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
         repair (frame);
     else
     {
-        // To the network a whisper is close to noise. The signal processing does not care about pitch: it takes over as soon as the
-        // shared analysis knows that somebody whispers.
+        // To the network of version 0.1 a whisper is close to noise. The signal processing does not care about pitch: it takes over as soon as the
+        // shared analysis knows that somebody whispers. The networks after it know whispers better than the signal processing does (+6.2 dB against
+        // +2.9), and the analysis sometimes hears whispering in loud noise, which cost 2.7 dB there.
         const auto& voice = frame.context->voice->at (frame.time);
         const bool alone = mode == Neural && networkAlone (layout);
         // A long pause with nothing but typing looks like a whisper to the analysis, not to the network: it has to hear somebody.
         if (voice.active > 0.5f)
             heard += (1.0f - layout.coefficient (1.5)) * (stage.presence() - heard);
-        const float whisper = (float) (ZR_TUNED (hyWhisper, 0.85) * voice.whisper * smoothstep (heard, ZR_TUNED (hyHeard0, 0.35), ZR_TUNED (hyHeard1, 0.55)));
+        const float whisper = stage.knowsAllVoices() ? 0.0f : (float) (ZR_TUNED (hyWhisper, 0.85) * voice.whisper * smoothstep (heard, ZR_TUNED (hyHeard0, 0.35), ZR_TUNED (hyHeard1, 0.55)));
         if (alone && whisper < 0.01f)
         {
             answer (frame, bins, reduction);
