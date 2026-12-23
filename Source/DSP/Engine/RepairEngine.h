@@ -152,6 +152,7 @@ private:
         // Spectral groups
         SpectralLayout layout;
         int window = 0;                           // which of the three window pairs
+        bool listens = false;                     // Live with a network: it needs a window of its own
         std::array<int, kNumModules> lag {};      // frames each module gives back late (its network listens ahead)
     };
     struct Chain
@@ -203,6 +204,8 @@ private:
     std::array<std::array<SampleDelay, kMaxChannels>, kMaxBanks> sideDelay;
     std::array<std::vector<float>, kMaxChannels> copyRe, copyIm;
     std::array<SpectrumRing, kMaxBanks> referenceRing;
+    std::array<int, kMaxBanks> listenPhase {}; // Live: frames since the networks listened
+    std::vector<float> listenRe, listenIm;
     std::vector<float> curveIn, curveOut;
 
     std::array<BandSplit, kMaxChannels> split;

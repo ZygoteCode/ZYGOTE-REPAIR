@@ -246,6 +246,8 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
     }
     for (auto& ring : referenceRing)
         ring.prepare (bins, 5 * NetworkModel::kAhead + 1);
+    listenRe.assign ((std::size_t) bins, 0.0f);
+    listenIm.assign ((std::size_t) bins, 0.0f);
     curveIn.assign ((std::size_t) bins, 0.0f);
     curveOut.assign ((std::size_t) bins, 0.0f);
     for (auto& v : laneBuffer)
@@ -371,6 +373,7 @@ void RepairEngine::buildChain (Chain& chain, const ModuleId* list, int count, in
             // The networks know one resolution: Studio uses the window of Balanced when one of them is in the group.
             s.window = network && quality == Quality::Studio ? (int) Quality::Balanced : (int) quality;
             s.layout = layoutFor ((Quality) s.window);
+            s.listens = network && quality == Quality::Live;
             s.bank = std::min (bank++, kMaxBanks - 1);
             s.latency = s.layout.latency;
             for (int j = 0; j < s.count; ++j)
@@ -491,6 +494,7 @@ void RepairEngine::configureModules() noexcept
             {
                 banks[(std::size_t) s.bank].configure (windows[(std::size_t) s.window], ffts[(std::size_t) s.window]);
                 referenceRing[(std::size_t) s.bank].reset();
+                listenPhase[(std::size_t) s.bank] = 0;
                 for (auto& d : sideDelay[(std::size_t) s.bank])
                     d.setDelay (s.upstream);
             }
@@ -962,6 +966,13 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
             const auto i = (std::size_t) c;
             std::copy (bank.inRe[i].begin(), bank.inRe[i].begin() + bins, bank.outRe[i].begin());
             std::copy (bank.inIm[i].begin(), bank.inIm[i].begin() + bins, bank.outIm[i].begin());
+        }
+        if (s.listens && ++listenPhase[(std::size_t) s.bank] == 4)
+        {
+            listenPhase[(std::size_t) s.bank] = 0;
+            bank.listen (windows[(std::size_t) Quality::Balanced].analysis, channels, listenRe.data(), listenIm.data()); // of the same size
+            frame.listenRe = listenRe.data();
+            frame.listenIm = listenIm.data();
         }
         auto& reference = referenceRing[(std::size_t) s.bank];
         if (needsSide)

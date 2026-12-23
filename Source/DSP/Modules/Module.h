@@ -76,6 +76,10 @@ struct SpectralFrame
     std::array<float*, kMaxChannels> re { nullptr, nullptr }, im { nullptr, nullptr };
     std::array<const float*, kMaxChannels> refRe { nullptr, nullptr }, refIm { nullptr, nullptr }; // side-chain
     bool hasReference = false;
+    // In Live the window of the group is too lopsided for the networks: every fourth frame they get the input of the group (mean of
+    // the channels) through the window they were trained with. Null in all other frames.
+    const float* listenRe = nullptr;
+    const float* listenIm = nullptr;
     std::int64_t time = 0;      // input-clock time of the centre of the synthesised segment
     const ModuleContext* context = nullptr;
     bool wantDetector = false;  // the module shall output its detector signal instead of the repair

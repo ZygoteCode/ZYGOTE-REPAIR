@@ -25,7 +25,11 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
 {
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.quality != layout.quality;
     layout = l;
-    features.configure (l);
+    // In Live the network gets frames of its own, one per step (SpectralFrame::listenRe).
+    auto heard = l;
+    if (l.quality == Quality::Live)
+        heard.hop *= 4;
+    features.configure (heard);
     spacing = std::clamp ((int) std::lround (0.0053333 / l.hopSeconds()), 1, (kHistory - 1) / (NetworkModel::kOrder - 1));
     delay = delayFrames (l.quality);
     features.setAhead (delay > 0);
@@ -66,7 +70,12 @@ void NeuralStage::process (SpectralFrame& frame, float limit) noexcept
         listenRe = midRe.data();
         listenIm = midIm.data();
     }
-    if (features.push (listenRe, listenIm))
+    if (delay == 0)
+    {
+        listenRe = frame.listenRe;
+        listenIm = frame.listenIm;
+    }
+    if (listenRe != nullptr && features.push (listenRe, listenIm))
     {
         net.run (features.get(), features.low());
         features.bands().spread (net.bandGains(), gain.data());
@@ -74,7 +83,8 @@ void NeuralStage::process (SpectralFrame& frame, float limit) noexcept
     }
 
     const float wet = 1.0f - limit;
-    const bool filtered = answered && net.get() != nullptr && net.get()->kind == NetworkModel::Kind::Voice;
+    // The filter over five frames fits the window it was trained with: gains alone in Live.
+    const bool filtered = delay > 0 && answered && net.get() != nullptr && net.get()->kind == NetworkModel::Kind::Voice;
     constexpr int kLow = NetworkModel::kLow, kOrder = NetworkModel::kOrder;
     const float a = filtered ? net.amount() : 0.0f, b = 1.0f - a;
     const int low = filtered ? std::min (kLow, bins) : 0;
