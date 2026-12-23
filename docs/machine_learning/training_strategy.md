@@ -121,6 +121,15 @@ I minuti sono un limite fisso: ogni rete finisce quando ha finito il suo tempo, 
 
 Le cifre di ogni rete finita chiedono la scheda per meno di un minuto; il resto lo calcola il processore mentre la scheda allena già la successiva.
 
+```powershell
+cd ML
+.venv\Scripts\python -m zygote_ml.night balanced live studio              # tutta la notte
+.venv\Scripts\python -m zygote_ml.night --status                          # a che punto è
+.venv\Scripts\python -m zygote_ml.night balanced live studio --hours 8    # le stesse reti in otto ore, ognuna con la sua parte
+```
+
+Parte solo a mano. Un file vuoto `ML/runs/stop` ferma tutto al passo successivo, con tutto salvato; lo stesso comando riprende da lì. Una rete che si rompe (driver che riparte, un gioco che prende la memoria) riprova fino a quattro volte, poi lascia il posto alle altre. La prima rete parte dai pesi del pilota.
+
 ## Perdita
 
 Tutto si misura sul suono finito, dopo la sovrapposizione dei frame:
