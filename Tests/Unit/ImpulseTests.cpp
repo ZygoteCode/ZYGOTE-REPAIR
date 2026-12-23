@@ -143,6 +143,27 @@ TEST_CASE ("De-Crackle lowers dense crackle on music-like tones", "[decrackle]")
     CHECK (after > before + 10.0);
 }
 
+TEST_CASE ("De-Crackle takes the ticks out of a voice, also where they stand close together", "[decrackle]")
+{
+    const double fs = 48000.0;
+    const int n = 336000;
+    const auto clean = voice (n, fs);
+    const auto when = noise (4000, 21u, 1.0f), height = noise (4000, 22u, 1.0f);
+    auto x = clean;
+    for (int k = 0, at = 500; at + 40 < n; ++k)
+    {
+        const float a = 0.02f / (0.06f + std::abs (height[(size_t) k])) * (height[(size_t) k] > 0 ? 1.0f : -1.0f); // a few large ones, many small
+        const int length = 3 + k % 14;
+        for (int i = 0; i < length; ++i)
+            x[(size_t) (at + i)] += a * std::exp (-3.0f * (float) i / (float) length) * std::cos (3.1f * (float) i / (float) length);
+        at += 40 + (int) (900.0f * (1.0f + when[(size_t) k])); // 40 to 1840 samples: some almost touch
+    }
+    const auto out = render (with ({ { Param::CrackleOn, 1 } }), x, x, fs);
+    const double before = snrDb (clean, x, 24000, n), after = snrDb (clean, out.left, 24000, n);
+    INFO ("voice over crackle " << before << " dB before, " << after << " dB after");
+    CHECK (after > before + 7.0);
+}
+
 TEST_CASE ("Thump mode takes out long low-frequency clicks and nothing else", "[declick][thump]")
 {
     const double fs = 48000.0;

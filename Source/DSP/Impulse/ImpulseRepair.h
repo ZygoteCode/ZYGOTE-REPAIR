@@ -22,6 +22,7 @@ struct ImpulseSettings
     float edge = 2.4f;       // extent threshold
     float density = 0.1f;    // largest fraction of samples repaired in a step
     float transient = 0.5f;  // onset protection
+    bool consonants = false; // tells the release of a P, T or K from a click (single clicks only: ticks stand too close)
     float periodic = 0.5f;   // protection of regularly repeated pulses (glottal closures, brass)
     float link = 0.0f;       // lower threshold where the other channel has an event
     float reduction = 1.0f;

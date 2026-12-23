@@ -96,6 +96,7 @@ ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q) const noexc
     s.density = mode == 1 ? 0.06f : 0.2f;
     s.transient = (float) p.unit (Param::ClickTransient) * (mode == 1 ? 0.7f : 1.0f);
     s.periodic = (float) p.unit (Param::ClickTransient) * (mode == 2 ? 0.7f : 1.0f);
+    s.consonants = true;
     s.link = (float) p.unit (Param::ClickLink);
     s.reduction = (float) p.unit (Param::ClickReduction);
     s.widen = (float) p.unit (Param::ClickWidth) * (mode == 1 ? 0.5f : 1.0f);

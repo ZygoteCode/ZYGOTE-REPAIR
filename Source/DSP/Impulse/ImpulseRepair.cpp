@@ -294,7 +294,7 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
                 // after it; the ring of a true click dies away. It lasts a millisecond or two, most clicks less. Medians: a tick nearby must not hide the silence.
                 const float silence = median (c.det, std::max (0, start - span), start), later = median (c.det, stop + 1 + span / 2, std::min (stop + 1 + span, size));
                 const double enough = ZR_TUNED (onset0, 18.0) - ZR_TUNED (onsetLong, 6.0) * clamp01 ((length / fs - 0.0006) / 0.0006);
-                const double onset = std::max (0.0, 20.0 * std::log10 ((later + 1.0e-7) / (silence + 1.0e-7)) - enough);
+                const double onset = ! set.consonants ? 0.0 : std::max (0.0, 20.0 * std::log10 ((later + 1.0e-7) / (silence + 1.0e-7)) - enough);
                 multiplier *= 1.0f + set.transient * (float) (onset * ZR_TUNED (onset1, 1.0));
                 multiplier *= 1.0f + set.transient * (float) (std::max (0.0, rise - ZR_TUNED (rise0, 5.0)) * ZR_TUNED (rise1, 0.22));
             }
