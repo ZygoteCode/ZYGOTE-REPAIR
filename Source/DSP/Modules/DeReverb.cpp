@@ -57,7 +57,8 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 
     const int mode = p.choice (Param::ReverbMode);
     configuredMode = mode;
-    linear = mode != Music && mode != Ambience;
+    // Held notes follow from their past just as an echo does: the prediction would cancel them. A voice never stands still.
+    linear = mode != Music && mode != Ambience && p.choice (Param::Content) == 0;
     FramePredictor::Settings s;
     s.spacing = spacing;
     s.delay = (int) ZR_TUNED (revLinearDelay, 9.0);

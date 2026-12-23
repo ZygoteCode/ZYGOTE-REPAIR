@@ -63,6 +63,10 @@ Rumore, stanza, respiri, bocca e sibilanti appartengono anche a una registrazion
 cambia finché l'utente non preme APPLY: un solo passo per l'annullamento, impostazioni di prima nell'altro slot A/B. Misure:
 [assistant_results](../validation/assistant_results.md).
 
+**Voce o musica?** La rete del rumore, addestrata a sentire voci di ogni genere, dà probabilità zero a batteria e piatti: se nessuno parla (e il rumore sta almeno 20 dB sotto, perché in un rumore
+forte può perdere una voce vera) l'assistente misura come musica da solo. Una chitarra invece passa per voce: qui l'indizio è l'altezza, ferma per più del 70 % del tempo (voci: al massimo 53 %).
+Un robot supera quella soglia anche lui, quindi l'assistente non decide: consiglia di impostare *Content* su Music. Provato su 96 voci fino a −5 dB dal rumore: mai prese per musica.
+
 ## Registrazioni che non sono come le altre
 
 Un modulo tarato su voci pulite a livello normale può fallire in silenzio su registrazioni del tutto comuni. Ognuno di questi casi è stato trovato misurando, e ognuno ha un test:
@@ -76,6 +80,7 @@ Un modulo tarato su voci pulite a livello normale può fallire in silenzio su re
 | 88-192 kHz da file a 48 | De-Click e De-Crackle fermi | il motore degli impulsi lavora fra 44 e 88 kHz |
 | sussurro | De-Breath abbassava le parole, la rete le toglieva | riconosciuto: nessuna altezza in tutto il tempo attivo |
 | due persone sui due lati | una risposta sola per entrambe | *Dual Mono* dà a ogni lato il suo motore; l'assistente lo propone da solo |
+| musica (batteria, chitarra, band) | De-Noise toglieva le note tenute, De-Reverb le cancellava; l'assistente proponeva vento, plosive e respiri | *Content: Music*: conta come rumore solo ciò che perde la fase, niente predizione; l'assistente salta i moduli che ascoltano una bocca |
 | riproduzione che parte a metà parola | la prima sillaba si abbassava di 5 dB | la prima stima del rumore sta nelle valli fra le armoniche |
 
 Come ultima difesa, se un filtro impazzisse (uscita oltre 16 volte il fondo scala e 32 volte l'ingresso) si sente subito l'originale e la catena riparte; la vista Performance lo dice.

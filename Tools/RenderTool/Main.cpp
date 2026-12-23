@@ -110,7 +110,7 @@ static int runAssistant (const std::string& file, const tools::AudioData& audio,
         os << "}";
     };
     os << "{\"valid\":" << (r.valid ? "true" : "false") << ",\"voice\":[" << r.voice.voiceDb << "," << r.voice.noiseDb << "," << r.voice.spoken << "," << r.voice.pitch
-       << "],\"whispered\":" << (r.voice.whispered ? "true" : "false") << ",\"separate\":" << (r.voice.separate ? "true" : "false") << ",\"voiceAfter\":[" << r.voiceAfter.voiceDb << "," << r.voiceAfter.noiseDb << "],\"latency\":" << r.latency << ",\"load\":" << r.load << ",\"seconds\":" << threadSeconds() - start << ",\"before\":";
+       << "],\"still\":" << r.voice.still << ",\"music\":" << (r.voice.music ? "true" : "false") << ",\"whispered\":" << (r.voice.whispered ? "true" : "false") << ",\"separate\":" << (r.voice.separate ? "true" : "false") << ",\"voiceAfter\":[" << r.voiceAfter.voiceDb << "," << r.voiceAfter.noiseDb << "],\"latency\":" << r.latency << ",\"load\":" << r.load << ",\"seconds\":" << threadSeconds() - start << ",\"before\":";
     readings (r.before);
     os << ",\"after\":";
     readings (r.after);

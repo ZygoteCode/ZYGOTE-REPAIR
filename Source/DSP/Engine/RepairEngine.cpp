@@ -174,6 +174,12 @@ bool RepairEngine::hasNetwork (ModuleId m) const noexcept
     return s != nullptr && s->hasNetwork();
 }
 
+float RepairEngine::voicePresence (ModuleId m) const noexcept
+{
+    const auto& s = spectralModules[(std::size_t) m];
+    return s != nullptr ? s->voicePresence() : -1.0f;
+}
+
 bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m) && networksKnow (params); }
 
 bool RepairEngine::worksOnSpectra (ModuleId m) const noexcept { return usesSpectrum (m, params); }

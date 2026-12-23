@@ -35,7 +35,9 @@ struct VoiceSummary
     float voiceDb = -120.0f, noiseDb = -120.0f; // level while somebody speaks, and in the pauses
     float spoken = 0.0f;                        // share of the time with a voice
     float pitch = 0.0f;                         // median, Hz
+    float still = 0.0f;                         // share of the voiced time in which the pitch does not move: below 0.55 for people, above 0.8 for strings
     bool whispered = false;                     // speaks without a pitch
+    bool music = false;                         // nobody speaks or sings: levels are those of the whole recording
     bool separate = false;                      // two sides that have nothing to do with each other: two people, two microphones
 };
 

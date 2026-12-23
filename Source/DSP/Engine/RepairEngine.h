@@ -126,6 +126,9 @@ public:
         cannot run. */
     void setNetwork (ModuleId m, std::shared_ptr<const NetworkModel> weights);
     [[nodiscard]] bool hasNetwork (ModuleId m) const noexcept;
+    /** Probability that a voice sounds, as the network of a running module hears it; below zero without one. For the thread that
+        calls process(). */
+    [[nodiscard]] float voicePresence (ModuleId m) const noexcept;
     [[nodiscard]] DeNoise& denoise() noexcept;
     [[nodiscard]] DeBleed& debleed() noexcept;
 

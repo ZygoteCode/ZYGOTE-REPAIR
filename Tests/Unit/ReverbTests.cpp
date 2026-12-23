@@ -106,6 +106,23 @@ TEST_CASE ("De-Reverb hardly touches a dry voice and nothing at zero amount", "[
     CHECK (snrDb (wet, none.left, from, n) > 60.0);
 }
 
+TEST_CASE ("De-Reverb for music does not cancel held notes", "[dereverb][music]")
+{
+    // A note that is held follows from its past exactly, as an echo does. The linear prediction would take it out.
+    const double fs = 48000.0;
+    const int n = (int) (8.0 * fs), from = (int) (3.0 * fs);
+    const auto notes = plucked (n, fs);
+    const auto change = [&] (double content) {
+        const auto y = render (with ({ { Param::ReverbOn, 1 }, { Param::Content, content } }), notes, notes, fs);
+        return -snrDb (notes, y.left, from, n);
+    };
+    const double music = change (1), mixed = change (2);
+    INFO ("change of dry chords: music " << music << " dB, mixed " << mixed << " dB, voice " << change (0) << " dB");
+    CHECK (music < -12.0);
+    CHECK (mixed < -12.0);
+    CHECK (music < change (0) - 8.0);
+}
+
 TEST_CASE ("The bank of rooms tells short from long decays", "[dereverb]")
 {
     const double fs = 48000.0;

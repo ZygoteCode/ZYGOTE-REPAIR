@@ -166,15 +166,19 @@ void AssistantView::show()
         h = applied ? "Applied" : (count > 0 ? "Proposal" : (rows.empty() ? "Nothing to repair" : "Nothing necessary"));
         if (applied)
             m << "The settings from before are in the other slot: compare with A and B. UNDO takes the whole step back.\n";
-        m << (v.whispered ? "Whisper " : "Voice ") << juce::roundToInt (v.voiceDb) << " dB, pauses " << juce::roundToInt (v.noiseDb) << " dB";
+        m << (v.music ? "Music " : (v.whispered ? "Whisper " : "Voice ")) << juce::roundToInt (v.voiceDb) << (v.music ? " dB, noise " : " dB, pauses ") << juce::roundToInt (v.noiseDb) << " dB";
         if (report->voiceAfter.noiseDb > -119.0f && count > 0)
             m << " (after: " << juce::roundToInt (report->voiceAfter.noiseDb) << " dB)";
         m << ".\n" << count << (count == 1 ? " module" : " modules") << ", latency " << juce::roundToInt (1000.0 * report->latency / processor.getEngineSampleRate()) << " ms, "
           << juce::roundToInt (100.0 * report->load) << " % of one processor core, no graphics card needed.";
         if (v.separate)
             m << "\nThe two sides are two recordings: every module works on each by itself (Dual Mono).";
-        if (v.spoken < 0.08f)
-            m << "\nHardly any voice was heard: the proposal may not fit music.";
+        if (v.music)
+            m << "\nNobody speaks or sings here: measured as music (Content). The modules that listen for a voice stay out.";
+        else if (v.still > 0.7f)
+            m << "\nThe pitch does not glide like that of a voice. If this is an instrument, set Content to Music and analyse again.";
+        else if (v.spoken < 0.08f)
+            m << "\nHardly any voice was heard. If this is music, set Content to Music and analyse again.";
     }
     else
     {

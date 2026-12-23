@@ -24,6 +24,12 @@ using Alive = std::function<bool()>; // false: give up, somebody closes the wind
 constexpr ModuleId kRound[] = { ModuleId::DeClip, ModuleId::DeCrackle, ModuleId::DeClick, ModuleId::DeHum, ModuleId::DeWind, ModuleId::DePlosive, ModuleId::DeBleed,
                                 ModuleId::DeReverb, ModuleId::DeNoise, ModuleId::MouthDeClick, ModuleId::DeBreath, ModuleId::DeEss };
 
+/** Modules that listen for a mouth, or tell a defect from a voice by the way a voice moves. In music they find drums and strings. */
+constexpr bool needsVoice (ModuleId m) noexcept
+{
+    return m == ModuleId::DeWind || m == ModuleId::DePlosive || m == ModuleId::DeReverb || m == ModuleId::MouthDeClick || m == ModuleId::DeBreath || m == ModuleId::DeEss;
+}
+
 DefectType defectOf (ModuleId m) noexcept
 {
     switch (m)
@@ -148,6 +154,38 @@ bool sidesDiffer (const Audio& x, double fs)
     return spread > 9.0 && (ab / n - a * b / (n * n)) / spread < 0.3; // both sides move by 3 dB and more, and not together
 }
 
+/** Does anybody speak or sing? The noise network was trained to hear voices of every kind, and drums and cymbals leave it cold. In
+    strong noise it can miss a voice: then nothing is concluded. (A guitar passes for a voice: see VoiceSummary::still.) */
+bool nobodyThere (RepairEngine& engine, const Audio& in, double fs, bool& nobody, const Alive& alive)
+{
+    nobody = false;
+    if (! engine.hasNetwork (ModuleId::DeNoise))
+        return true;
+    ParamSet p;
+    p.set (Param::Quality, (double) Quality::Balanced);
+    p.set (Param::NoiseOn, 1.0);
+    p.set (Param::NoiseMode, 4.0);
+    Audio out;
+    std::vector<float> levels, floors, presence, heard;
+    const bool complete = render (engine, p, in, nullptr, out, alive, [&] (int at) {
+        const std::int64_t t = at + kBlock - engine.latency();
+        if (t < (std::int64_t) (0.5 * fs))
+            return;
+        const auto& v = engine.voice().at (t);
+        levels.push_back (v.active > 0.5f ? v.levelDb : -200.0f);
+        floors.push_back (v.noiseDb);
+        presence.push_back (engine.voicePresence (ModuleId::DeNoise));
+    });
+    if (! complete)
+        return false;
+    const float loud = middle (levels, 0.95);
+    for (std::size_t k = 0; k < levels.size(); ++k)
+        if (levels[k] > std::max (loud - 25.0f, -100.0f))
+            heard.push_back (presence[k]);
+    nobody = heard.size() > 40 && loud - middle (floors) > 20.0f && middle (heard, 0.95) < 0.1f;
+    return true;
+}
+
 struct Examination
 {
     DefectReading reading;
@@ -156,7 +194,7 @@ struct Examination
 };
 
 /** One module on one recording. */
-bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, Examination& e, const Alive& alive)
+bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, bool music, Examination& e, const Alive& alive)
 {
     const int channels = (int) in.size(), n = (int) in[0].size(), skip = std::min (n / 4, (int) (1.0 * fs)); // the trackers settle
     const auto i = (std::size_t) m;
@@ -184,6 +222,7 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     int spoken = 0, quiet = 0, lively = 0, all = 0;
     std::vector<float> pitches, floors;
     const auto& v = engine.voice();
+    int pairs = 0, still = 0;
     for (std::int64_t t = std::max<std::int64_t> (skip, n - (std::int64_t) (20.0 * fs)); t < n; t += v.hopSize(), ++all)
     {
         const auto& f = v.at (t);
@@ -198,6 +237,13 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
             speech += dbToPower (f.levelDb);
             pitches.push_back (f.f0);
             ++spoken;
+            // A voice glides all the time, the string of an instrument does not: compared over 21 ms.
+            const auto& before = v.at (t - (std::int64_t) (0.0213 * fs));
+            if (before.voicing > 0.5f && before.active > 0.5f && before.f0 > 0.0f && f.f0 > 0.0f)
+            {
+                ++pairs;
+                still += std::abs (12.0f * std::log2 (f.f0 / before.f0)) < 0.08f ? 1 : 0;
+            }
         }
         else if (f.active < 0.3f)
         {
@@ -206,12 +252,21 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
         }
     }
     // Somebody who whispers has no pitch: everything above the floor is the voice.
-    e.voice.whispered = lively > all / 10 && spoken < lively / 25;
-    const double level = e.voice.whispered ? anything / lively : (spoken > 0 ? speech / spoken : 1.0e-6);
+    e.voice.music = music;
+    e.voice.whispered = ! music && lively > all / 10 && spoken < lively / 25;
+    double level = e.voice.whispered ? anything / lively : (spoken > 0 ? speech / spoken : 1.0e-6);
+    if (music)
+    {
+        level = 1.0e-12;
+        for (const auto& x : in)
+            for (int t = skip; t < n; ++t)
+                level += (double) x[(std::size_t) t] * x[(std::size_t) t] / ((double) (n - skip) * channels);
+    }
     e.voice.voiceDb = (float) powerToDb (level + 1.0e-12);
     e.voice.noiseDb = quiet > 8 ? (float) powerToDb (silence / quiet + 1.0e-12) : middle (floors);
     e.voice.spoken = (float) (e.voice.whispered ? lively : spoken) / (float) std::max (1, all);
     e.voice.pitch = middle (pitches);
+    e.voice.still = pairs > 60 ? (float) still / (float) pairs : 0.0f;
 
     auto& r = e.reading;
     r = {};
@@ -254,9 +309,11 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
             loud.push_back (std::abs (in[0][(std::size_t) t]));
         const float floor = 0.001f * *std::max_element (loud.begin(), loud.end()) + 1.0e-6f;
         std::erase_if (loud, [floor] (float v) { return v < floor; });
-        if (loud.size() > (std::size_t) (0.5 * fs))
+        if (loud.size() > (std::size_t) (0.5 * fs) && ! music) // drums and strings have peaks of any shape
             r.spread = (float) (gainToDb (middle (loud, 0.9995)) - gainToDb (middle (loud, 0.98)));
     }
+    if (m == ModuleId::DeNoise && music) // no pauses to measure: what the module takes for noise
+        e.voice.noiseDb = e.voice.voiceDb + r.removedDb;
     if (m == ModuleId::DeNoise)
         r.value = e.voice.voiceDb - e.voice.noiseDb;
     else if (m == ModuleId::DeEss)
@@ -264,14 +321,17 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     else if (! values.empty())
         r.value = middle (std::vector<float> (values.begin() + (std::ptrdiff_t) (values.size() / 2), values.end()));
     r.severity = RepairAssistant::severityOf (m, r);
+    if (music && m == ModuleId::DeHum && std::abs (r.value - 50.0f) > 0.4f && std::abs (r.value - 60.0f) > 0.4f)
+        r.severity = 0.0f; // chords have a common fundamental too, and a mains frequency only by chance
     if (e.voice.whispered && (m == ModuleId::DeBreath || m == ModuleId::DeEss))
         r.severity = 0.0f; // a whisper consists of what these two lower
     return true;
 }
 
 /** Settings and words for one reading. network: the module has one, so network and signal processing can work together. */
-Suggestion decide (ModuleId m, const DefectReading& r, bool network)
+Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
 {
+    const char* const whom = music ? "music" : "voice";
     Suggestion s;
     s.module = m;
     s.shown = r.severity >= 0.1f;
@@ -308,7 +368,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network)
             break;
         case ModuleId::DeHum:
         {
-            s.found = text ("Hum at %.1f Hz, %.0f dB below the voice", r.value, -r.removedDb);
+            s.found = text ("Hum at %.1f Hz, %.0f dB below the %s", r.value, -r.removedDb, whom);
             const bool fifty = std::abs (r.value - 50.0f) < 0.7f, sixty = std::abs (r.value - 60.0f) < 0.7f;
             set (Param::HumMode, fifty ? 1 : (sixty ? 2 : 0));
             s.reason = "Narrow filters follow the hum and its harmonics.";
@@ -326,18 +386,18 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network)
             s.reason = "Works out each blast at every frequency and takes it out, also under the voice.";
             break;
         case ModuleId::DeBleed:
-            s.found = text ("The side-chain signal is %.0f dB below the voice", -r.removedDb);
+            s.found = text ("The side-chain signal is %.0f dB below the %s", -r.removedDb, whom);
             set (Param::BleedModel, network ? 4 : 0);
             set (Param::BleedStrength, strong ? 75 : 60);
             s.reason = "Follows the path from the side-chain into this microphone and subtracts it.";
             break;
         case ModuleId::DeNoise:
         {
-            const int reduction = (int) std::lround (std::clamp (52.0f - r.value, 6.0f, strong ? 24.0f : 18.0f));
-            s.found = text ("Noise %.0f dB below the voice", r.value);
+            const int reduction = (int) std::lround (std::clamp (52.0f - r.value, 6.0f, music ? 14.0f : (strong ? 24.0f : 18.0f)));
+            s.found = text ("Noise %.0f dB below the %s", r.value, whom);
             set (Param::NoiseReduction, reduction);
             set (Param::NoiseMode, network ? 4 : 1);
-            s.reason = text ("%d dB of reduction bring it to %.0f dB below the voice.", reduction, r.value + (float) reduction);
+            s.reason = text ("%d dB of reduction bring it to %.0f dB below the %s.", reduction, r.value + (float) reduction, whom);
             s.reason += network ? " By a network that knows voices." : "";
             break;
         }
@@ -446,6 +506,8 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         now.emplace_back (x[c], x[c] + n);
     const Audio original = now;
     const bool separate = sidesDiffer (original, fs);
+    ParamSet settings = base; // with the content that was heard
+    bool music = false;
     const auto equip = [this, fs] (RepairEngine& engine) {
         engine.prepare (fs, kBlock);
         for (int m = 0; m < kNumModules; ++m)
@@ -455,26 +517,36 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
     {
         RepairEngine engine;
         equip (engine);
+        bool nobody = false;
+        if (! nobodyThere (engine, now, fs, nobody, alive))
+            return report;
+        if (nobody)
+            settings.set (Param::Content, 1.0);
+        music = settings.choice (Param::Content) == 1;
         for (const auto m : kRound)
         {
             Examination e;
             const auto i = (std::size_t) m;
-            if (m != ModuleId::DeBleed || side != nullptr)
+            if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)))
             {
-                if (! examine (engine, m, now, side, fs, base, e, alive))
+                if (! examine (engine, m, now, side, fs, settings, music, e, alive))
                     return report;
                 if (m == kRound[0])
                 {
                     report.voice = e.voice;
                     report.voice.separate = separate;
                 }
+                if (music && m == ModuleId::DeNoise)
+                    report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
-                auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (base));
+                auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (settings), music);
+                if (music && ! s.settings.empty())
+                    s.settings.emplace_back (Param::Content, 1.0f);
                 if (separate && ! s.settings.empty())
                     s.settings.emplace_back (commonParam (m, Common::Channels), (float) ChannelMode::DualMono);
                 if (s.use)
                 {
-                    ParamSet p = probe (m, base), q = p;
+                    ParamSet p = probe (m, settings), q = p;
                     for (const auto& [param, value] : s.settings)
                         q.set (param, value);
                     if (q.values != p.values && ! render (engine, q, now, side, e.repaired, alive, [] (int) {}))
@@ -494,7 +566,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
     {
         RepairEngine engine;
         equip (engine);
-        const auto p = applied (base, report.suggestions);
+        const auto p = applied (settings, report.suggestions);
         const auto start = std::chrono::steady_clock::now();
         if (! render (engine, p, original, side, now, alive, [] (int) {}))
             return report;
@@ -510,7 +582,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         {
             const auto m = kRound[k];
             Examination e;
-            if ((m != ModuleId::DeBleed || side != nullptr) && examine (engine, m, now, side, fs, base, e, alive))
+            if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)) && examine (engine, m, now, side, fs, settings, music, e, alive))
             {
                 if (m == ModuleId::DeClip && report.before[(std::size_t) m].busy >= 0.002f)
                 {
@@ -519,7 +591,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                     e.reading.severity = severityOf (m, e.reading);
                 }
                 report.after[(std::size_t) m] = e.reading;
-                if (k == 0)
+                if (music ? m == ModuleId::DeNoise : k == 0)
                     report.voiceAfter = e.voice;
             }
             ++steps;

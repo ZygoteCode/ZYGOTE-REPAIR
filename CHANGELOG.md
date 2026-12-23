@@ -32,7 +32,7 @@ First release.
 
 - Measures a recording defect by defect, proposes a chain with reasons, tries it on a copy and shows what is left. Nothing changes without
   a click; the settings from before stay in the other A/B slot.
-- Recognises whispering, and two separate recordings on the two sides of a stereo file.
+- Recognises whispering, drums without a voice, and two separate recordings on the two sides of a stereo file.
 
 ### Interface and presets
 

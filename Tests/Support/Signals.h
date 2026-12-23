@@ -136,4 +136,20 @@ inline std::vector<float> whispered (int n, double fs)
     return x;
 }
 
+/** Plucked chords that ring into each other: music without a pause and without a voice. */
+inline std::vector<float> plucked (int n, double fs)
+{
+    std::vector<float> y ((std::size_t) n, 0.0f);
+    static constexpr double kNotes[] { 110.0, 146.8, 164.8, 196.0, 220.0, 293.7 };
+    for (int k = 0; k * 0.27 * fs < n; ++k)
+        for (const double f : { kNotes[k % 6], kNotes[(k * 5 + 2) % 6] })
+            for (int i = (int) (k * 0.27 * fs); i < std::min (n, (int) ((k * 0.27 + 1.4) * fs)); ++i)
+            {
+                const double t = i / fs - k * 0.27;
+                for (int j = 1; j < 9; ++j)
+                    y[(std::size_t) i] += (float) (0.06 / j * std::min (1.0, t / 0.003) * std::exp (-t * (1.2 + 0.6 * j)) * std::sin (2.0 * 3.14159265358979 * f * j * t));
+            }
+    return y;
+}
+
 } // namespace zygote::test

@@ -98,6 +98,8 @@ public:
     /** Weights for the modules that have a network; allocates, never while the engine may process. */
     virtual void setNetwork (std::shared_ptr<const NetworkModel>) {}
     [[nodiscard]] virtual bool hasNetwork() const noexcept { return false; }
+    /** Probability that a voice sounds now, as the network of the module hears it; below zero without one. */
+    [[nodiscard]] virtual float voicePresence() const noexcept { return -1.0f; }
 
     ModuleMeter meter;
 };

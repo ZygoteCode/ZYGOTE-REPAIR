@@ -343,6 +343,8 @@ Tre stadi.
 **9.1 Predizione dal proprio passato.** Stesso predittore del punto 8, con $R=Y$ e prima presa dopo 48 ms: ciò che segue
 linearmente dal passato è riverbero e si sottrae **con la sua fase** (WPE ricorsivo, Nakatani et al. 2010; Yoshioka e
 Nakatani 2012). Una sottrazione che *aumenta* la potenza di un bin è un errore e si annulla.
+Una nota tenuta segue dal suo passato quanto un'eco: su accordi asciutti la predizione cambiava il segnale quasi per intero (−2 dB). Con *Content* su Music o Mixed questo stadio
+tace, e resta quello statistico: −19 dB di cambiamento su musica asciutta, +0,5…+0,7 dB in una sala. Poco, ma senza danni: togliere una sala dalla musica resta un problema aperto.
 
 *Peso limitato* **[originale nella forma]**. Il peso di un frame è l'inverso della potenza $p$ del suono diretto stimato all'uscita. Nella forma nota è
 senza limite: dopo un silenzio digitale pochi frame quasi vuoti pesano milioni di volte più della voce, e la stima della stanza resta sbagliata per

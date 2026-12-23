@@ -120,6 +120,43 @@ TEST_CASE ("The assistant tells rounded peaks from flat ones", "[assistant]")
     CHECK (r.after[(size_t) ModuleId::DeClip].spread > r.before[(size_t) ModuleId::DeClip].spread + 1.0f);
 }
 
+TEST_CASE ("The assistant does not look for a mouth in music", "[assistant][music]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs);
+    const auto clean = plucked (n, fs);
+    ParamSet base;
+    base.set (Param::Content, 1);
+    const auto examineMusic = [&] (const std::vector<float>& x) {
+        const float* in[2] { x.data(), x.data() };
+        return RepairAssistant().run (in, 2, n, fs, nullptr, base);
+    };
+    const auto none = examineMusic (clean);
+    INFO (readings (none));
+    REQUIRE (none.valid);
+    CHECK (none.voice.music);
+    for (const auto& s : none.suggestions)
+    {
+        INFO (moduleName (s.module) << ": " << s.found);
+        CHECK_FALSE (s.use);
+    }
+    for (const auto m : { ModuleId::DeWind, ModuleId::DePlosive, ModuleId::DeReverb, ModuleId::MouthDeClick, ModuleId::DeBreath, ModuleId::DeEss })
+        CHECK (suggestionFor (none, m) == nullptr);
+
+    auto noisy = clean;
+    const auto hiss = gaussian (n, 8, (float) std::pow (10.0, (rmsDb (clean, 0, n) - 26.0) / 20.0));
+    for (int i = 0; i < n; ++i)
+        noisy[(size_t) i] += hiss[(size_t) i];
+    const auto r = examineMusic (noisy);
+    INFO (readings (r));
+    REQUIRE (used (r, ModuleId::DeNoise));
+    CHECK (r.before[(size_t) ModuleId::DeNoise].value > 22.0f);
+    CHECK (r.before[(size_t) ModuleId::DeNoise].value < 30.0f);
+    CHECK (r.after[(size_t) ModuleId::DeNoise].value > r.before[(size_t) ModuleId::DeNoise].value + 4.0f);
+    // The proposal carries the content with it, wherever it is applied.
+    CHECK (RepairAssistant::applied ({}, r.suggestions).choice (Param::Content) == 1);
+}
+
 TEST_CASE ("The assistant tells two microphones from a stereo recording", "[assistant][channels]")
 {
     const double fs = 48000.0;

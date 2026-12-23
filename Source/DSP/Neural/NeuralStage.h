@@ -76,6 +76,7 @@ class NetworkModule : public SpectralModule
 public:
     void setNetwork (std::shared_ptr<const NetworkModel> m) override { stage.setModel (std::move (m)); }
     [[nodiscard]] bool hasNetwork() const noexcept override { return stage.ready(); }
+    [[nodiscard]] float voicePresence() const noexcept override { return stage.ready() ? stage.presence() : -1.0f; }
 
 protected:
     /** In prepare(). */
