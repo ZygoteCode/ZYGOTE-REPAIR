@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Core/Tune.h"
 
 #include <algorithm>
 #include <vector>
@@ -41,8 +42,11 @@ public:
     [[nodiscard]] double residualVariance() const noexcept { return variance; }
 
     /** Autocorrelation method on `length` samples (Hann-tapered ends of 1/8), diagonal loading
-        `loading` (relative) for robustness. Returns false for silence. */
-    bool estimate (const float* x, int length, int wantedOrder, double loading = 1.0e-9) noexcept
+        `loading` (relative) for robustness. Returns false for silence.
+        `band`: where the recording ends, as a share of the sampling rate (0: it uses all of it). An empty band makes everything
+        predictable, a click as well. The model therefore gets a recording that goes on beyond its edge as it ends there: noise of
+        that density is added to the correlations, not to the sound. */
+    bool estimate (const float* x, int length, int wantedOrder, double loading = 1.0e-9, double band = 0.0) noexcept
     {
         length = std::min (length, (int) windowed.size());
         order = std::clamp (wantedOrder, 1, std::min (maxOrder, length / 4));
@@ -86,7 +90,45 @@ public:
         r[0] *= 1.0 + loading;
         r[0] += 1.0e-18 * length;
 
-        // Levinson-Durbin.
+        double err = solve();
+        if (band > 0.0 && band < 0.48)
+        {
+            double level = 0.0;
+            for (const double part : { 0.65, 0.75, 0.85, 0.95 })
+            {
+                double re = 0.0, im = 0.0;
+                for (int j = 0; j <= order; ++j)
+                {
+                    re += a[(std::size_t) j] * std::cos (kTwoPi * part * band * j);
+                    im += a[(std::size_t) j] * std::sin (kTwoPi * part * band * j);
+                }
+                level += 0.25 * std::log (std::max (err, 1.0e-300) / (re * re + im * im + 1.0e-300));
+            }
+            const double fill = std::exp (level) * ZR_TUNED (arFill, 0.5);
+            r[0] += fill * (1.0 - 2.0 * band);
+            order = std::clamp (wantedOrder, 1, std::min (maxOrder, length / 4));
+            for (int lag = 1; lag <= order; ++lag)
+                r[(std::size_t) lag] -= fill * std::sin (kTwoPi * band * lag) / (kPi * lag);
+            err = solve();
+        }
+        variance = std::max (err, 0.0) / length;
+        // Autocorrelation of the coefficients: the kernel of the least-squares interpolator.
+        coefficientEnergy = 0.0;
+        for (int lag = 0; lag <= order; ++lag)
+        {
+            double s = 0.0;
+            for (int j = 0; j + lag <= order; ++j)
+                s += a[(std::size_t) j] * a[(std::size_t) (j + lag)];
+            c[(std::size_t) lag] = s;
+        }
+        coefficientEnergy = c[0];
+        return true;
+    }
+
+private:
+    /** Levinson-Durbin on r: fills a, returns the energy of the prediction error. */
+    double solve() noexcept
+    {
         std::fill (a.begin(), a.end(), 0.0);
         a[0] = 1.0;
         double err = r[0];
@@ -108,19 +150,10 @@ public:
                 break;
             }
         }
-        variance = std::max (err, 0.0) / length;
-        // Autocorrelation of the coefficients: the kernel of the least-squares interpolator.
-        coefficientEnergy = 0.0;
-        for (int lag = 0; lag <= order; ++lag)
-        {
-            double s = 0.0;
-            for (int j = 0; j + lag <= order; ++j)
-                s += a[(std::size_t) j] * a[(std::size_t) (j + lag)];
-            c[(std::size_t) lag] = s;
-        }
-        coefficientEnergy = c[0];
-        return true;
+        return err;
     }
+
+public:
 
     /** e[i] = prediction error at x[i], i = 0 .. count - 1; needs `order` samples before x[0]. */
     void residual (const float* x, int count, float* e) const noexcept

@@ -18,6 +18,8 @@ First release.
 - Side-chain input for De-Bleed. The function "Leveler" of De-Ess is the complete engine of ZYGOTE DEESS.
 - 44.1 to 192 kHz, mono and stereo. Digital silence, very quiet recordings, a constant offset and recordings on one side of a stereo
   track are handled like any other.
+- Calls, old files and anything that went through an encoder or a resampler: De-Clip finds a clipping level that a filter has blurred, De-Click and
+  De-Crackle work at the rate the recording really has.
 
 ### Networks
 

@@ -60,6 +60,8 @@ public:
     void configure (const ImpulseSettings& s) noexcept;   // structural and detection settings
     [[nodiscard]] const ImpulseSettings& settings() const noexcept { return set; }
     void update (const ImpulseSettings& s) noexcept;      // detection settings only (sizes unchanged)
+    /** Where the recording ends, as a share of the sampling rate; 0: it uses the whole band. */
+    void setBand (double share) noexcept { band = share; }
 
     /** x[c]: n samples in place, delayed by settings().latency(). f0At (offset) gives the pitch period in
         samples around a sample of the current step (0 = none). onEvent is called for every repair. */
@@ -125,6 +127,7 @@ private:
     int fill = 0, capacity = 0, numEvents = 0;
     float repaired = 0.0f;
     bool focus = false, excited = false;
+    double band = 0.0;
     double unexplained = 1.0; // part of the residual power left after the pitch prediction
     std::array<Channel, 2> channel;
     std::array<ImpulseEvent, kMaxEvents> events {};

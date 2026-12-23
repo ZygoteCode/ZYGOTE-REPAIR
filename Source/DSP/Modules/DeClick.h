@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DSP/Impulse/BaseRateRepair.h"
+#include "DSP/Impulse/BandedRepair.h"
 #include "DSP/Modules/Module.h"
 
 namespace zygote::repair
@@ -63,13 +63,13 @@ public:
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
 
 private:
-    [[nodiscard]] ImpulseSettings fastSettings (const ParamSet& p, Quality q) const noexcept;
+    [[nodiscard]] static ImpulseSettings fastSettings (const ParamSet& p, Quality q, double rate) noexcept;
     [[nodiscard]] ImpulseSettings slowSettings (const ParamSet& p, Quality q) const noexcept;
 
     double fs = 48000.0;
     bool useFast = true, useSlow = false;
     int factor = 16, latency = 0, slowLatency = 0;
-    BaseRateRepair fast;
+    BandedRepair fast;
     ImpulseRepair slow;
     std::array<LowRatePath, kMaxChannels> low;
     std::array<SampleDelay, kMaxChannels> align, slowAlign;
@@ -88,9 +88,9 @@ public:
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
 
 private:
-    [[nodiscard]] ImpulseSettings settings (const ParamSet& p, Quality q) const noexcept;
+    [[nodiscard]] static ImpulseSettings settings (const ParamSet& p, Quality q, double rate) noexcept;
     double fs = 48000.0;
-    BaseRateRepair repair;
+    BandedRepair repair;
     double activity = 0.0;
     std::int64_t lastEvent = -1;
 };

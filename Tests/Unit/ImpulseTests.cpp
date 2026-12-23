@@ -3,6 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <random>
+
 #include <algorithm>
 
 using namespace zygote::repair;
@@ -244,4 +246,37 @@ TEST_CASE ("Clicks and crackle are repaired at 96 and 176.4 kHz as well as at 48
             CHECK (found > 0.75 * (double) at.size());
         }
     }
+}
+
+TEST_CASE ("Clicks and crackle are found in recordings that end at 16, 8 or 4 kHz", "[declick][decrackle][bandwidth]")
+{
+    // At 48 kHz such a recording is predictable to its last bits, clicks included: nothing at all was found in them.
+    const double fs = 48000.0;
+    const int n = (int) (6.0 * fs), from = (int) (2.0 * fs);
+    auto clean = voice (n, fs); // has no highs of its own
+    const auto breath = gaussian (n, 11, 0.004f);
+    for (int i = 0; i < n; ++i)
+        clean[(size_t) i] += breath[(size_t) i];
+    auto clicks = clean, ticks = clean;
+    std::mt19937 random (5);
+    for (int i = 5000; i + 40 < n; i += 9000 + (int) (random() % 9000))
+        for (int k = 0; k < 6; ++k)
+            clicks[(size_t) (i + k)] += (k % 2 == 0 ? 0.9f : -0.6f) * std::exp (-0.4f * (float) k);
+    for (int i = 900; i + 4 < n; i += 300 + (int) (random() % 900))
+        ticks[(size_t) i] += (random() % 2 == 0 ? 1.0f : -1.0f) * (0.1f + 0.2f * (float) (random() % 1000) / 1000.0f);
+    for (const double hz : { 16000.0, 7800.0, 3800.0 })
+    {
+        const auto wanted = lowPassed (clean, hz, fs);
+        for (const bool crackle : { false, true })
+        {
+            const auto x = lowPassed (crackle ? ticks : clicks, hz, fs);
+            const auto out = render (with ({ { crackle ? Param::CrackleOn : Param::ClickOn, 1 } }), x, x, fs);
+            const double before = snrDb (wanted, x, from, n), after = snrDb (wanted, out.left, from, n);
+            INFO ((crackle ? "crackle" : "clicks") << ", ends at " << hz << " Hz: " << before << " dB, " << after << " dB repaired");
+            CHECK (after > before + (hz > 10000.0 ? 5.0 : (hz > 5000.0 ? 1.8 : 0.5)));
+        }
+    }
+    // One latency, whatever the recording turns out to be.
+    const auto x = lowPassed (clicks, 7800.0, fs);
+    CHECK (render (with ({ { Param::ClickOn, 1 } }), x, x, fs).latency == render (with ({ { Param::ClickOn, 1 } }), clicks, clicks, fs).latency);
 }

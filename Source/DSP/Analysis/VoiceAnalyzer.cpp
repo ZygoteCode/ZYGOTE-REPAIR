@@ -90,7 +90,8 @@ void VoiceAnalyzer::reset() noexcept
 }
 
 /** Where does the recording end? Below the edge counts the mean spectrum, beyond it the loudest moment of the last seconds: after a
-    vowel there is little above 3 kHz, but with the next S there is; after the filter of a converter or an encoder there never is. */
+    vowel there is little above 3 kHz, but with the next S there is; after the filter of a converter or an encoder there never is.
+    Old records end at 5 kHz as well, but their clicks do not: what lies further up has to be empty at all times. */
 void VoiceAnalyzer::findBandwidth (double whole) noexcept
 {
     if (whole < 1.0e-9)
@@ -125,6 +126,17 @@ void VoiceAnalyzer::findBandwidth (double whole) noexcept
             where = k;
         }
         sum += levels[(std::size_t) (k - under)] - levels[(std::size_t) k];
+    }
+    if (where > 0)
+    {
+        double below = 0.0;
+        for (int k = where - under + 1; k <= where; ++k)
+            below += levels[(std::size_t) k] / under;
+        float far = 1.0e-17f;
+        for (int k = std::min (where + past + where / 4, bins - 8); k < bins - 1; ++k)
+            far = std::max (far, highest[(std::size_t) k]);
+        if (below - 3.0103 * fastLog2 (far) < ZR_TUNED (bandEmpty, 20.0) - (edgeHz > 0.0f ? 4.0 : 0.0))
+            deepest = 0.0f;
     }
     if (deepest > (float) ZR_TUNED (bandCliff, 10.0))
         edgeHz = (float) (where * hz);

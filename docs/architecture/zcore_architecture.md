@@ -78,6 +78,7 @@ Un modulo tarato su voci pulite a livello normale può fallire in silenzio su re
 | offset costante | quasi ogni modulo dimezzato | tolto prima dei moduli, rimesso dopo (o tolto davvero con De-Hum) |
 | un solo canale pieno | De-Hum e De-Wind quasi fermi | il canale vuoto non ha voce in capitolo |
 | 88-192 kHz da file a 48 | De-Click e De-Crackle fermi | il motore degli impulsi lavora fra 44 e 88 kHz |
+| nate a 16 o 8 kHz, ricampionate, passate per un MP3 | De-Clip, De-Click e De-Crackle non trovavano niente | l'analisi comune misura dove finisce la banda; livello di taglio cercato nella densità, motore degli impulsi a 24 o 12 kHz |
 | sussurro | De-Breath abbassava le parole, la rete le toglieva | riconosciuto: nessuna altezza in tutto il tempo attivo |
 | due persone sui due lati | una risposta sola per entrambe | *Dual Mono* dà a ogni lato il suo motore; l'assistente lo propone da solo |
 | musica (batteria, chitarra, band) | De-Noise toglieva le note tenute, De-Reverb le cancellava; l'assistente proponeva vento, plosive e respiri | *Content: Music*: conta come rumore solo ciò che perde la fase, niente predizione; l'assistente salta i moduli che ascoltano una bocca |

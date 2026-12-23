@@ -120,7 +120,7 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
         auto& c = channel[(std::size_t) k];
         auto& a = models[(std::size_t) k];
         // Model over the most recent window (its older part is already repaired).
-        valid[(std::size_t) k] = a.estimate (c.det.data() + size - set.window, set.window, set.order, 1.0e-7);
+        valid[(std::size_t) k] = a.estimate (c.det.data() + size - set.window, set.window, set.order, 1.0e-7, set.level ? 0.0 : band);
         const int p = a.currentOrder();
         const int from = std::max (p, begin - hop);
         if (set.level)
@@ -565,7 +565,7 @@ ArModel& ImpulseRepair::prepareModel (Channel& c, int low, int count, int eventL
     bridge (x, low, count, kept.data());
     for (int i = 0; i < count; ++i)
         std::swap (x[low + i], scratch[(std::size_t) i] = (float) kept[(std::size_t) i]);
-    const bool ok = local.estimate (x + size - span, span, order, 1.0e-8);
+    const bool ok = local.estimate (x + size - span, span, order, 1.0e-8, set.level ? 0.0 : band);
     if (ok && set.history > 0 && eventLength >= 4)
         excited = periodicExcitation (x, low, count, local);
     for (int i = 0; i < count; ++i)

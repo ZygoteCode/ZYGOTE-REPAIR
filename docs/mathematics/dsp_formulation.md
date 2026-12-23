@@ -162,6 +162,29 @@ $$ y=x_{-L}+I(\hat u-u)-g\,\bigl(x_{-L}-I(u)\bigr),$$
 $I$ interpolazione, $g\in[0,1]$ diverso da zero solo durante una riparazione: anche la banda ultrasonica del click sparisce. Senza eventi $y=x_{-L}$ bit per
 bit. A 96 kHz De-Click passa da +1,5 a +14,7 dB, De-Crackle da +3,1 a +7,8. Costo: 0,63 ms di latenza in più, solo sopra 88 kHz.
 
+**Registrazioni a banda stretta** **[originale nella forma]**. Una telefonata, un file nato a 16 kHz o passato per un encoder è vuoto sopra il suo bordo. Un processo a banda limitata e
+sovracampionato si predice fino agli ultimi bit: il modello prediceva anche il click, che il filtro ha reso liscio come la voce, e non si trovava più nulla (0,0 dB). Due rimedi insieme.
+
+1. *Il modello non vede il vuoto.* Alle autocorrelazioni si aggiunge quella di un rumore che occupa solo la banda da $b$ (bordo, in frazione della frequenza di campionamento) in su, con la densità $S$ che
+   il modello stesso trova appena sotto il bordo (media geometrica di quattro punti fra 0,65 e 0,95 $b$, dimezzata):
+
+$$ r'[0]=r[0]+S\,(1-2b),\qquad r'[l]=r[l]-S\,\frac{\sin 2\pi bl}{\pi l}, \qquad S=\tfrac12\exp\,\overline{\ln\frac{\varepsilon}{|A(e^{j2\pi f})|^2}} . $$
+
+   Si risolve due volte per Levinson; al suono non si aggiunge nulla.
+
+2. *Il motore gira alla frequenza giusta*: 24 kHz se la registrazione finisce sotto 10 kHz, 12 kHz sotto 5 (non in *Live*). Passi più corti pagano il ritardo dei filtri, quindi la latenza è la stessa. Il motore
+   nuovo ascolta per 0,1 s accanto al vecchio, poi subentra in 10 ms.
+
+Una registrazione finisce dove la densità media degli ultimi 800 Hz supera di 10 dB il momento *più forte* di tutto ciò che sta oltre, e di 20 dB quello che sta molto oltre. Il momento più forte, non la media: dopo una
+vocale sopra i 3 kHz c'è poco, ma alla prima S c'è; e un vecchio disco finisce a 5 kHz, i suoi click no (lì serve il motore a banda intera). Voci a banda intera: da −50 a −1 dB; file a 16 bit filtrati: da 22 a 59.
+
+| dopo il primo secondo, 8 scene | intera | fino a 16 kHz | 11 kHz | 7,8 kHz | 3,8 kHz |
+|---|---|---|---|---|---|
+| De-Click, prima | +18,1 | 0,0 | 0,0 | 0,0 | 0,0 |
+| De-Click, ora | +18,1 | +6,9 | +6,4 | +4,7 | +2,3 |
+| De-Crackle, prima | +9,9 | 0,0 | 0,0 | 0,0 | 0,0 |
+| De-Crackle, ora | +9,9 | +8,5 | +7,2 | +6,9 | +3,6 |
+
 ## 3. De-Ess
 
 Due motori. *Leveler* (di fabbrica) e *Adaptive* usano il motore di ZYGOTE DEESS 0.5.0 (`Source/DSP/Zyda`, stesso autore e

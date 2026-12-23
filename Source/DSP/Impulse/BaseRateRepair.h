@@ -11,11 +11,13 @@ namespace zygote::repair
 class BaseRateRepair
 {
 public:
-    void prepare (double sampleRate, int maxBlock)
+    /** narrow: 2 or 4 for recordings that use only a half or a quarter of the band. */
+    void prepare (double sampleRate, int maxBlock, int narrow = 1)
     {
         factor = 1;
         while (sampleRate / (2 * factor) >= 44000.0)
             factor *= 2;
+        factor *= narrow;
         base = sampleRate / factor;
         length = kTaps * factor + 1;
         blockLength = maxBlock / factor + 2;
@@ -68,7 +70,9 @@ public:
 
     /** Rate the engine runs at: its settings are in samples of this rate. */
     [[nodiscard]] double rate() const noexcept { return base; }
-    [[nodiscard]] int latency() const noexcept { return factor * engine.settings().latency() + (factor == 1 ? 0 : length - 1); }
+    [[nodiscard]] int ratio() const noexcept { return factor; }
+    [[nodiscard]] int latencyOf (const ImpulseSettings& s) const noexcept { return factor * s.latency() + (factor == 1 ? 0 : length - 1); }
+    [[nodiscard]] int latency() const noexcept { return latencyOf (engine.settings()); }
 
     void configure (const ImpulseSettings& s) noexcept
     {

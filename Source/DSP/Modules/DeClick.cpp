@@ -48,10 +48,11 @@ namespace
 void DeClick::prepare (double sampleRate, int maxBlock)
 {
     fs = sampleRate;
-    fast.prepare (fs, maxBlock);
-    const double rate = fast.rate(), r = rate / 48000.0;
-    fast.engine.prepare (rate, 64, (int) (2048 * std::max (1.0, r)), (int) (0.007 * rate) + 16, (int) (0.03 * rate) + 512, (int) (720 * r) + 1);
-    factor = 16 * (int) std::lround (fs / rate);
+    fast.prepare (fs, maxBlock, [] (ImpulseRepair& e, double rate) {
+        const double r = rate / 48000.0;
+        e.prepare (rate, 64, (int) (2048 * std::max (1.0, r)), (int) (0.007 * rate) + 16, (int) (0.03 * rate) + 512, (int) (720 * r) + 1);
+    });
+    factor = 16 * (int) std::lround (fs / fast.rate());
     slow.prepare (fs / factor, 32, (int) (0.18 * fs / factor) + 16, (int) (0.021 * fs / factor) + 16, (int) (0.08 * fs / factor) + 128, (int) (0.016 * fs / factor) + 1);
     for (auto& l : low)
         l.prepare (fs, factor, maxBlock);
@@ -80,9 +81,9 @@ void DeClick::reset() noexcept
     activity = 0.0;
 }
 
-ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q) const noexcept
+ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q, double rate) noexcept
 {
-    const double rate = fast.rate(), r = rate / 48000.0;
+    const double r = rate / 48000.0;
     const int mode = p.choice (Param::ClickMode);
     const double sizeMs = std::min (p.get (Param::ClickSize), q == Quality::Live ? 1.5 : 6.0);
     ImpulseSettings s;
@@ -145,7 +146,7 @@ int DeClick::configure (const ParamSet& p, Quality q, int) noexcept
     const int mode = p.choice (Param::ClickMode);
     useFast = mode != 3;
     useSlow = mode == 3 || (q != Quality::Live && (mode == 2 || p.get (Param::ClickSize) > 6.0));
-    fast.configure (fastSettings (p, q));
+    fast.configure ([&] (double rate) { return fastSettings (p, q, rate); });
     slow.configure (slowSettings (p, q));
     const int fastLatency = useFast ? fast.latency() : 0;
     slowLatency = useSlow ? slow.settings().latency() * factor + low[0].latency() : 0;
@@ -216,10 +217,10 @@ void DeClick::process (float* const* x, int channels, int n, const ModuleContext
 
     if (useFast)
     {
-        fast.engine.update (fastSettings (p, context.quality));
+        fast.update ([&] (double rate) { return fastSettings (p, context.quality, rate); });
         const std::int64_t first = time - slowLatency;
         fast.process (
-            x, channels, n,
+            x, channels, n, context.voice->bandwidth(),
             [&] (int at) {
                 const auto& v = context.voice->at (first + at);
                 return v.voicing > 0.35f && v.f0 > 50.0f ? v.f0 : 0.0f;
@@ -254,9 +255,9 @@ void DeClick::process (float* const* x, int channels, int n, const ModuleContext
 void DeCrackle::prepare (double sampleRate, int maxBlock)
 {
     fs = sampleRate;
-    repair.prepare (fs, maxBlock);
-    const double rate = repair.rate(), r = std::max (1.0, rate / 48000.0);
-    repair.engine.prepare (rate, 48, (int) (2048 * r), (int) (0.0015 * rate) + 8, (int) (0.01 * rate) + 512);
+    repair.prepare (fs, maxBlock, [] (ImpulseRepair& e, double rate) {
+        e.prepare (rate, 48, (int) (2048 * std::max (1.0, rate / 48000.0)), (int) (0.0015 * rate) + 8, (int) (0.01 * rate) + 512);
+    });
     reset();
 }
 
@@ -267,9 +268,9 @@ void DeCrackle::reset() noexcept
     lastEvent = -1;
 }
 
-ImpulseSettings DeCrackle::settings (const ParamSet& p, Quality q) const noexcept
+ImpulseSettings DeCrackle::settings (const ParamSet& p, Quality q, double rate) noexcept
 {
-    const double rate = repair.rate(), r = rate / 48000.0;
+    const double r = rate / 48000.0;
     const int mode = p.choice (Param::CrackleMode);
     const double density = p.unit (Param::CrackleDensity);
     ImpulseSettings s;
@@ -299,19 +300,19 @@ ImpulseSettings DeCrackle::settings (const ParamSet& p, Quality q) const noexcep
 
 int DeCrackle::configure (const ParamSet& p, Quality q, int) noexcept
 {
-    repair.configure (settings (p, q));
+    repair.configure ([&] (double rate) { return settings (p, q, rate); });
     return repair.latency();
 }
 
 void DeCrackle::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
-    repair.engine.update (settings (p, context.quality));
+    repair.update ([&] (double rate) { return settings (p, context.quality, rate); });
     const int latency = repair.latency();
     double changed = 0.0;
     int count = 0;
     repair.process (
-        x, channels, n,
+        x, channels, n, context.voice->bandwidth(),
         [&] (int at) {
             const auto& v = context.voice->at (context.inputTime + at);
             return v.voicing > 0.35f && v.f0 > 50.0f ? v.f0 : 0.0f;

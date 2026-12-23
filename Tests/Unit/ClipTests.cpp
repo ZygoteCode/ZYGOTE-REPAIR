@@ -273,32 +273,6 @@ TEST_CASE ("Rounded peaks: a saturation is undone from the levels alone, a clean
     CHECK (y.left == odd);
 }
 
-namespace
-{
-/** What a converter to a lower rate or an encoder leaves: nothing above `hz`. Linear phase, no delay. */
-std::vector<float> lowPassed (const std::vector<float>& x, double hz, double fs)
-{
-    const int half = 400;
-    std::vector<double> h ((size_t) half + 1);
-    double sum = 0.0;
-    for (int i = 0; i <= half; ++i)
-    {
-        const double w = 0.42 + 0.5 * std::cos (3.14159265358979 * i / (half + 1)) + 0.08 * std::cos (6.28318530717959 * i / (half + 1));
-        h[(size_t) i] = w * (i == 0 ? 2.0 * hz / fs : std::sin (6.28318530717959 * hz * i / fs) / (3.14159265358979 * i));
-        sum += (i == 0 ? 1.0 : 2.0) * h[(size_t) i];
-    }
-    std::vector<float> y (x.size());
-    for (int i = 0; i < (int) x.size(); ++i)
-    {
-        double v = h[0] * x[(size_t) i];
-        for (int k = 1; k <= half; ++k)
-            v += h[(size_t) k] * ((i >= k ? x[(size_t) (i - k)] : 0.0f) + (i + k < (int) x.size() ? x[(size_t) (i + k)] : 0.0f));
-        y[(size_t) i] = (float) (v / sum);
-    }
-    return y;
-}
-} // namespace
-
 TEST_CASE ("De-Clip finds a level that a later filter has blurred", "[declip][blurred]")
 {
     // Nearly every clipped file in the world was resampled or encoded afterwards. No two samples of a plateau are equal then, and
