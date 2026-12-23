@@ -80,6 +80,7 @@ void ZygoteRepairProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     eventsSent = 0;
     audioFifo.reset();
     eventFifo.reset();
+    assistant.prepare (sampleRate);
     engineLatency.store (engine.latency());
     setLatencySamples (engine.latency());
 }
@@ -137,6 +138,7 @@ void ZygoteRepairProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     engine.setParameters (current);
 
     float* io[2] { buffer.getWritePointer (0), channels == 2 ? buffer.getWritePointer (1) : nullptr };
+    assistant.push (io, channels, hasSide ? side : nullptr, n);
     engine.process (io, channels, hasSide ? side : nullptr, n);
     if (channels == 1 && numOut == 2)
         buffer.copyFrom (1, 0, buffer, 0, 0, n);
@@ -215,6 +217,14 @@ void ZygoteRepairProcessor::timerCallback()
     const int now = engineLatency.load (std::memory_order_relaxed);
     if (now != getLatencySamples())
         setLatencySamples (now);
+}
+
+repair::ParamSet ZygoteRepairProcessor::readSettings() const
+{
+    repair::ParamSet p;
+    for (int i = 0; i < repair::kNumParams; ++i)
+        p[(repair::Param) i] = state.getRawParameterValue (repair::paramInfo ((repair::Param) i).id)->load();
+    return p;
 }
 
 presets::PresetManager& ZygoteRepairProcessor::getPresetManager()

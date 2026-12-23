@@ -18,6 +18,8 @@ endif()
 target_sources(zyrepair_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor/PluginProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor/PluginEditor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Assistant/AssistantSession.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/Assistant.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Controls.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Displays.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"

@@ -1,0 +1,452 @@
+#include "DSP/Assistant/RepairAssistant.h"
+
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Engine/RepairEngine.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <thread>
+
+namespace zygote::repair
+{
+namespace
+{
+constexpr int kBlock = 256;
+using Audio = std::vector<std::vector<float>>;
+
+/** The order of the examination: that of the chain, but crackle before clicks, and the room before the noise: the end of its
+    tail lies in the noise and would go with it. */
+constexpr ModuleId kRound[] = { ModuleId::DeClip, ModuleId::DeCrackle, ModuleId::DeClick, ModuleId::DeHum, ModuleId::DeWind, ModuleId::DePlosive, ModuleId::DeBleed,
+                                ModuleId::DeReverb, ModuleId::DeNoise, ModuleId::MouthDeClick, ModuleId::DeBreath, ModuleId::DeEss };
+
+DefectType defectOf (ModuleId m) noexcept
+{
+    switch (m)
+    {
+        case ModuleId::DeClip: return DefectType::Clip;
+        case ModuleId::DeClick: return DefectType::Click;
+        case ModuleId::DeCrackle: return DefectType::Crackle;
+        case ModuleId::DeHum: return DefectType::Hum;
+        case ModuleId::DePlosive: return DefectType::Plosive;
+        case ModuleId::DeWind: return DefectType::Wind;
+        case ModuleId::DeBleed: return DefectType::Bleed;
+        case ModuleId::DeNoise: return DefectType::Noise;
+        case ModuleId::DeReverb: return DefectType::Reverb;
+        case ModuleId::MouthDeClick: return DefectType::Mouth;
+        case ModuleId::DeBreath: return DefectType::Breath;
+        default: break;
+    }
+    return DefectType::Sibilance;
+}
+
+/** Settings a module measures with: its own detector at the usual sensitivity. */
+ParamSet probe (ModuleId m, const ParamSet& base) noexcept
+{
+    ParamSet p;
+    p.set (Param::Quality, (double) Quality::Balanced);
+    p.set (Param::Content, base[Param::Content]);
+    p.set (commonParam (m, Common::On), 1.0);
+    if (m == ModuleId::DeNoise)
+        p.set (Param::NoiseReduction, 24.0);
+    return p;
+}
+
+float middle (std::vector<float> v, double q = 0.5)
+{
+    if (v.empty())
+        return 0.0f;
+    const auto k = (std::size_t) std::clamp (q * (double) (v.size() - 1), 0.0, (double) (v.size() - 1));
+    std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) k, v.end());
+    return v[k];
+}
+
+std::string text (const char* format, ...)
+{
+    char buffer[256];
+    va_list args;
+    va_start (args, format);
+    std::vsnprintf (buffer, sizeof (buffer), format, args);
+    va_end (args);
+    return buffer;
+}
+
+/** Runs the engine over the audio with these settings; the output lines up with the input. visit sees every block. */
+template <typename Visit>
+bool render (RepairEngine& engine, const ParamSet& p, const Audio& in, const float* const* side, Audio& out, const std::atomic<bool>* stop, Visit&& visit)
+{
+    const int channels = (int) in.size(), n = (int) in[0].size();
+    engine.setParameters (p);
+    engine.applyNow();
+    engine.reset();
+    const int latency = engine.latency();
+    out.assign ((std::size_t) channels, std::vector<float> ((std::size_t) n));
+    std::array<std::array<float, kBlock>, 2> io {}, sc {};
+    for (int at = 0; at < n + latency; at += kBlock)
+    {
+        if (stop != nullptr && stop->load())
+            return false;
+        float* x[2] { io[0].data(), channels > 1 ? io[1].data() : nullptr };
+        const float* s[2] { sc[0].data(), sc[1].data() };
+        for (int i = 0; i < kBlock; ++i)
+            for (int c = 0; c < 2; ++c)
+            {
+                if (c < channels)
+                    x[c][i] = at + i < n ? in[(std::size_t) c][(std::size_t) (at + i)] : 0.0f;
+                sc[(std::size_t) c][(std::size_t) i] = side != nullptr && at + i < n ? side[c][at + i] : 0.0f;
+            }
+        engine.process (x, channels, side != nullptr ? s : nullptr, kBlock);
+        for (int i = std::max (0, latency - at); i < kBlock; ++i)
+            if (at + i - latency < n)
+                for (int c = 0; c < channels; ++c)
+                    out[(std::size_t) c][(std::size_t) (at + i - latency)] = x[c][i];
+        visit (at);
+    }
+    return true;
+}
+
+struct Examination
+{
+    DefectReading reading;
+    VoiceSummary voice;
+    Audio repaired; // by the settings of the probe
+};
+
+/** One module on one recording. */
+bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, Examination& e, const std::atomic<bool>* stop)
+{
+    const int channels = (int) in.size(), n = (int) in[0].size(), skip = std::min (n / 4, (int) (1.0 * fs)); // the trackers settle
+    const auto i = (std::size_t) m;
+    const auto type = defectOf (m);
+    std::vector<DefectEvent> events;
+    std::vector<float> values, reductions;
+    std::uint64_t read = 0;
+    const bool complete = render (engine, probe (m, base), in, side, e.repaired, stop, [&] (int at) {
+        const auto& t = engine.telemetry();
+        if (at >= skip)
+        {
+            values.push_back (t.value[i]);
+            reductions.push_back (t.reductionDb[i]);
+        }
+        const auto total = engine.events().total();
+        for (read = std::max (read, total > (std::uint64_t) EventLog::kCapacity ? total - (std::uint64_t) EventLog::kCapacity : 0); read < total; ++read)
+            if (const auto& d = engine.events().at (read); d.type == type && d.start >= skip && d.start < n)
+                events.push_back (d);
+    });
+    if (! complete)
+        return false;
+
+    // The voice: level of the frames with a pitch, and of the pauses. The analysis hears the input of the engine.
+    double speech = 0.0, silence = 0.0;
+    int spoken = 0, quiet = 0, all = 0;
+    std::vector<float> pitches, floors;
+    const auto& v = engine.voice();
+    for (std::int64_t t = std::max<std::int64_t> (skip, n - (std::int64_t) (20.0 * fs)); t < n; t += v.hopSize(), ++all)
+    {
+        const auto& f = v.at (t);
+        floors.push_back (f.noiseDb);
+        if (f.active > 0.5f && f.voicing > 0.5f)
+        {
+            speech += dbToPower (f.levelDb);
+            pitches.push_back (f.f0);
+            ++spoken;
+        }
+        else if (f.active < 0.3f)
+        {
+            silence += dbToPower (f.levelDb);
+            ++quiet;
+        }
+    }
+    const double level = spoken > 0 ? speech / spoken : 1.0e-6;
+    e.voice.voiceDb = (float) powerToDb (level + 1.0e-12);
+    e.voice.noiseDb = quiet > 8 ? (float) powerToDb (silence / quiet + 1.0e-12) : middle (floors);
+    e.voice.spoken = (float) spoken / (float) std::max (1, all);
+    e.voice.pitch = middle (pitches);
+
+    auto& r = e.reading;
+    r = {};
+    r.measured = true;
+    double removed = 0.0;
+    for (int c = 0; c < channels; ++c)
+        for (int t = skip; t < n; ++t)
+        {
+            const double d = (double) in[(std::size_t) c][(std::size_t) t] - e.repaired[(std::size_t) c][(std::size_t) t];
+            removed += d * d;
+        }
+    r.removedDb = (float) powerToDb (removed / (level * (n - skip) * channels) + 1.0e-12);
+    double covered = 0.0;
+    std::vector<float> strengths, levels;
+    for (const auto& d : events)
+    {
+        covered += d.length;
+        strengths.push_back (d.severity);
+        r.strong += d.severity >= 0.7f ? 1.0f : 0.0f;
+        double power = 0.0;
+        const int from = (int) d.start, to = std::min (n, from + std::max (1, d.length));
+        for (int t = from; t < to; ++t)
+            power += (double) in[0][(std::size_t) t] * in[0][(std::size_t) t];
+        levels.push_back ((float) powerToDb (power / (std::max (1, to - from) * level) + 1.0e-12));
+    }
+    const float minutes = (float) ((n - skip) / fs / 60.0);
+    r.busy = (float) std::min (1.0, covered / std::max (1, n - skip));
+    r.perMinute = (float) events.size() / minutes;
+    r.strong /= minutes;
+    r.eventDb = levels.empty() ? -120.0f : middle (levels, 0.6);
+    std::sort (strengths.begin(), strengths.end(), std::greater<>());
+    const std::size_t half = (strengths.size() + 1) / 2;
+    for (std::size_t k = 0; k < half; ++k)
+        r.strength += strengths[k] / (float) half;
+    if (m == ModuleId::DeNoise)
+        r.value = e.voice.voiceDb - e.voice.noiseDb;
+    else if (m == ModuleId::DeEss)
+        r.value = middle (reductions, 0.97);
+    else if (! values.empty())
+        r.value = middle (std::vector<float> (values.begin() + (std::ptrdiff_t) (values.size() / 2), values.end()));
+    r.severity = RepairAssistant::severityOf (m, r);
+    return true;
+}
+
+/** Settings and words for one reading. */
+Suggestion decide (ModuleId m, const DefectReading& r)
+{
+    Suggestion s;
+    s.module = m;
+    s.shown = r.severity >= 0.1f;
+    // A defect of the recording is repaired as soon as it is there. Noise, room, breaths, mouth and S belong to a natural
+    // recording as well: they are offered when they are light, and taken only from there on.
+    const bool natural = m == ModuleId::DeNoise || m == ModuleId::DeReverb || m == ModuleId::MouthDeClick || m == ModuleId::DeBreath || m == ModuleId::DeEss;
+    s.use = r.severity >= (natural ? 0.4f : 0.2f);
+    const bool clear = r.severity >= 0.5f, strong = r.severity >= 0.83f;
+    const auto set = [&s] (Param p, double v) { s.settings.emplace_back (p, (float) v); };
+    const int count = (int) std::lround (r.perMinute);
+    switch (m)
+    {
+        case ModuleId::DeClip:
+            s.found = text ("Clipped at %.1f dB, %.0f %% of the time", r.value, 100.0 * r.busy);
+            set (Param::ClipMethod, clear ? 3 : 1);
+            s.reason = clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.";
+            break;
+        case ModuleId::DeCrackle:
+            s.found = text ("%d ticks per minute", count);
+            set (Param::CrackleDensity, strong ? 65 : 50);
+            s.reason = "Takes the ticks off the samples and leaves the rest alone.";
+            break;
+        case ModuleId::DeClick:
+            s.found = text ("%d clicks per minute, %d of them loud", count, (int) std::lround (r.strong));
+            set (Param::ClickSensitivity, strong ? 45 : 40);
+            s.reason = "Repairs single clicks; the release of a P, T or K is left alone.";
+            break;
+        case ModuleId::DeHum:
+        {
+            s.found = text ("Hum at %.1f Hz, %.0f dB below the voice", r.value, -r.removedDb);
+            const bool fifty = std::abs (r.value - 50.0f) < 0.7f, sixty = std::abs (r.value - 60.0f) < 0.7f;
+            set (Param::HumMode, fifty ? 1 : (sixty ? 2 : 0));
+            s.reason = "Narrow filters follow the hum and its harmonics.";
+            break;
+        }
+        case ModuleId::DeWind:
+            s.found = text ("%s %.0f dB below the voice", r.strength > 0.45f ? "Wind" : "Low rumble", -r.removedDb);
+            set (Param::WindReduction, strong ? 28 : (clear ? 20 : 14));
+            s.reason = "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.";
+            break;
+        case ModuleId::DePlosive:
+            s.found = text ("%d air blasts per minute", count);
+            set (Param::PlosiveSensitivity, 50);
+            s.reason = "Works out each blast at every frequency and takes it out, also under the voice.";
+            break;
+        case ModuleId::DeBleed:
+            s.found = text ("The side-chain signal is %.0f dB below the voice", -r.removedDb);
+            set (Param::BleedModel, 0);
+            set (Param::BleedStrength, strong ? 75 : 60);
+            s.reason = "Follows the path from the side-chain into this microphone and subtracts it.";
+            break;
+        case ModuleId::DeNoise:
+        {
+            const int reduction = (int) std::lround (std::clamp (52.0f - r.value, 6.0f, strong ? 24.0f : 18.0f));
+            s.found = text ("Noise %.0f dB below the voice", r.value);
+            set (Param::NoiseReduction, reduction);
+            s.reason = text ("%d dB of reduction bring it to %.0f dB below the voice.", reduction, r.value + (float) reduction);
+            break;
+        }
+        case ModuleId::DeReverb:
+            s.found = text ("The room rings for %.2f s", r.value);
+            set (Param::ReverbAmount, strong ? 75 : (clear ? 62 : 48));
+            set (Param::ReverbTail, strong ? 24 : (clear ? 18 : 12));
+            s.reason = "Predicts the tail from the past of the voice and lowers it.";
+            break;
+        case ModuleId::MouthDeClick:
+            s.found = text ("%d mouth clicks per minute", count);
+            set (Param::MouthSensitivity, strong ? 60 : 50);
+            s.reason = "A small network tells tongue and lip clicks from consonants.";
+            break;
+        case ModuleId::DeBreath:
+        {
+            const int reduction = (int) std::lround (std::clamp (r.eventDb + 40.0f, 6.0f, 18.0f));
+            s.found = text ("%d breaths per minute, %.0f dB below the voice", count, -r.eventDb);
+            set (Param::BreathMode, 0);
+            set (Param::BreathReduction, reduction);
+            s.reason = text ("%d dB lower: still there, no longer in front.", reduction);
+            break;
+        }
+        case ModuleId::DeEss:
+            s.found = text ("S sounds up to %.0f dB too strong", r.value);
+            set (Param::EssMode, 0);
+            s.reason = "Brings every S to the same level; the vowels are not touched.";
+            break;
+        default: break;
+    }
+    if (! s.shown)
+        s.settings.clear();
+    return s;
+}
+} // namespace
+
+float RepairAssistant::severityOf (ModuleId m, const DefectReading& r) noexcept
+{
+    // Four points: nothing, light, clear, strong. From readings of clean voices and of graded defects
+    // (Analysis/Python/assistant.py); between them the severity is a straight line.
+    const auto grade = [] (float x, float none, float light, float clear, float strong) {
+        const float p[] = { none, light, clear, strong };
+        if (x <= none)
+            return 0.0f;
+        for (int k = 0; k < 3; ++k)
+            if (x < p[k + 1])
+                return ((float) k + (x - p[k]) / (p[k + 1] - p[k])) / 3.0f;
+        return 1.0f;
+    };
+    switch (m)
+    {
+        case ModuleId::DeClip: return grade (r.busy, 0.002f, 0.03f, 0.12f, 0.22f);
+        case ModuleId::DeCrackle: return grade (r.perMinute, 680.0f, 860.0f, 1600.0f, 2300.0f);
+        // Many that stand out, and audible ones: a dry voice has sharp edges of its own.
+        case ModuleId::DeClick: return std::min (grade (r.strong, 12.0f, 30.0f, 70.0f, 180.0f), grade (r.removedDb, -52.0f, -47.0f, -42.0f, -33.0f));
+        case ModuleId::DeHum: return r.value > 0.0f ? grade (r.removedDb, -60.0f, -45.0f, -32.0f, -20.0f) : 0.0f;
+        case ModuleId::DeWind: return grade (r.removedDb, -27.0f, -20.0f, -12.0f, -4.0f);
+        case ModuleId::DePlosive: return grade (r.perMinute * r.strength, 2.0f, 4.0f, 9.0f, 22.0f);
+        case ModuleId::DeBleed: return grade (r.removedDb, -45.0f, -30.0f, -16.0f, -8.0f);
+        case ModuleId::DeNoise: return grade (-r.value, -50.0f, -40.0f, -28.0f, -16.0f);
+        // How long the room rings, and how much of the sound is tail.
+        case ModuleId::DeReverb: return grade (std::log2 (std::max (r.value, 0.05f) / 0.32f) + (r.removedDb + 19.0f) / 6.0f, 0.5f, 0.8f, 1.3f, 2.3f);
+        case ModuleId::MouthDeClick: return grade (r.perMinute * r.strength, 130.0f, 170.0f, 270.0f, 400.0f);
+        case ModuleId::DeBreath: return r.perMinute > 3.0f && r.strength > 0.5f ? grade (r.eventDb, -38.0f, -30.0f, -22.0f, -14.0f) : 0.0f;
+        case ModuleId::DeEss: return grade (r.value, 5.0f, 6.5f, 8.5f, 11.0f);
+        default: break;
+    }
+    return 0.0f;
+}
+
+ParamSet RepairAssistant::applied (const ParamSet& base, const std::vector<Suggestion>& suggestions)
+{
+    ParamSet p = base;
+    for (int m = 0; m < kNumModules; ++m)
+        p.set (commonParam ((ModuleId) m, Common::On), 0.0);
+    for (const auto& s : suggestions)
+        if (s.use)
+        {
+            p.set (commonParam (s.module, Common::On), 1.0);
+            for (const auto& [param, value] : s.settings)
+                p.set (param, value);
+        }
+    return p;
+}
+
+AssistantReport RepairAssistant::run (const float* const* x, int channels, int n, double fs, const float* const* side, const ParamSet& base, const KeepGoing& keepGoing) const
+{
+    AssistantReport report;
+    report.seconds = n / fs;
+    if (n < (int) (2.0 * fs) || channels < 1)
+        return report;
+    std::atomic<bool> stop { false };
+    std::atomic<int> steps { 0 };
+    const auto progress = [&] (int weight) {
+        steps += weight;
+        if (keepGoing && ! keepGoing (std::min (1.0f, (float) steps / 32.0f)))
+            stop = true;
+    };
+
+    // 1. One kind of defect after the other, each on the recording as the earlier repairs leave it.
+    Audio now;
+    for (int c = 0; c < std::min (channels, 2); ++c)
+        now.emplace_back (x[c], x[c] + n);
+    const Audio original = now;
+    {
+        RepairEngine engine;
+        engine.prepare (fs, kBlock);
+        for (const auto m : kRound)
+        {
+            Examination e;
+            const auto i = (std::size_t) m;
+            if (m != ModuleId::DeBleed || side != nullptr)
+            {
+                if (! examine (engine, m, now, side, fs, base, e, &stop))
+                    return report;
+                if (m == kRound[0])
+                    report.voice = e.voice;
+                report.before[i] = e.reading;
+                auto s = decide (m, e.reading);
+                if (s.use)
+                {
+                    ParamSet p = probe (m, base), q = p;
+                    for (const auto& [param, value] : s.settings)
+                        q.set (param, value);
+                    if (q.values != p.values && ! render (engine, q, now, side, e.repaired, &stop, [] (int) {}))
+                        return report;
+                    now.swap (e.repaired);
+                }
+                report.suggestions.push_back (std::move (s));
+            }
+            progress (1);
+            if (stop)
+                return report;
+        }
+    }
+    std::sort (report.suggestions.begin(), report.suggestions.end(), [] (const Suggestion& a, const Suggestion& b) {
+        return paramInfo (commonParam (a.module, Common::Order)).defaultValue < paramInfo (commonParam (b.module, Common::Order)).defaultValue;
+    });
+
+    // 2. The proposed chain as the plug-in would run it: its latency, its load, and what is left of the defects.
+    {
+        RepairEngine engine;
+        engine.prepare (fs, kBlock);
+        for (int m = 0; m < kNumModules; ++m)
+            if (networks[(std::size_t) m] != nullptr)
+                engine.setNetwork ((ModuleId) m, networks[(std::size_t) m]);
+        const auto p = applied (base, report.suggestions);
+        const auto start = std::chrono::steady_clock::now();
+        if (! render (engine, p, original, side, now, &stop, [] (int) {}))
+            return report;
+        report.load = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() / report.seconds;
+        report.latency = engine.latency();
+        progress (8);
+    }
+    std::atomic<int> next { 0 };
+    const auto work = [&] {
+        RepairEngine engine;
+        engine.prepare (fs, kBlock);
+        for (int k = next++; k < kNumModules && ! stop; k = next++)
+        {
+            const auto m = kRound[k];
+            Examination e;
+            if ((m != ModuleId::DeBleed || side != nullptr) && examine (engine, m, now, side, fs, base, e, &stop))
+            {
+                report.after[(std::size_t) m] = e.reading;
+                if (k == 0)
+                    report.voiceAfter = e.voice;
+            }
+            progress (1);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (int t = 1; t < std::clamp (threads, 1, 8); ++t)
+        pool.emplace_back (work);
+    work();
+    for (auto& t : pool)
+        t.join();
+    report.valid = ! stop;
+    return report;
+}
+
+} // namespace zygote::repair

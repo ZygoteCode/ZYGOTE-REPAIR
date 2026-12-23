@@ -79,7 +79,8 @@ private:
     static constexpr int kSpectrum = 4096, kTapsPerPhase = 12;
     int factor = 32, decimatorFill = 0, sinceSpectrum = 0, spectra = 0, agree = 0, missing = 0, received = 0;
     double lowRate = 1500.0, candidate = 0.0;
-    std::vector<float> taps, history, ring, taper, scratch, re, im, average, sorted;
+    std::vector<float> taps, history, ring, taper, scratch, re, im, average, sorted, local;
+    std::array<float, 128> quietest {};
     int historyPos = 0, ringPos = 0;
     RealFft fft;
     int lastMode = -1;

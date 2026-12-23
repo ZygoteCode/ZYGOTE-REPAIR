@@ -19,6 +19,8 @@ public:
 
     /** Called periodically by the editor: refreshes the name and the "modified" marker. */
     void update();
+    /** Same as the SAVE button. */
+    void save() { saveButton.triggerClick(); }
 
     /** Bracket a preset load (or a reset) as one compound edit for undo / redo. */
     std::function<void()> onEditBegin, onEditEnd;

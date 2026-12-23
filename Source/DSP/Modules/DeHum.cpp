@@ -40,6 +40,7 @@ void DeHum::prepare (double sampleRate, int)
     im.assign ((std::size_t) (kSpectrum / 2 + 1), 0.0f);
     average.assign ((std::size_t) (kSpectrum / 2 + 1), 0.0f);
     sorted.assign (64, 0.0f);
+    local.assign ((std::size_t) kSpectrum, 0.0f);
     fft.prepare (kSpectrum);
     for (auto& c : channel)
     {
@@ -459,8 +460,37 @@ void DeHum::detect (const ParamSet& p) noexcept
     if (received < length)
         return;
     std::fill (scratch.begin(), scratch.end(), 0.0f);
-    for (int i = 0; i < length; ++i)
-        scratch[(std::size_t) i] = ring[(std::size_t) ((ringPos - length + i) & (kSpectrum - 1))] * taper[(std::size_t) (i * stride)] * (float) stride;
+    // Hum goes on while the voice pauses. Every moment counts by the inverse of its power, so the pauses decide: a hum far
+    // below the voice stands out of them, and what the voice does in between hardly matters.
+    {
+        const int reach = std::max (4, (int) std::lround (ZR_TUNED (humReach, 0.03) * lowRate));
+        const auto at = [&] (int i) { return ring[(std::size_t) ((ringPos - length + i) & (kSpectrum - 1))]; };
+        double sum = 0.0;
+        for (int i = 0; i < reach; ++i)
+            sum += (double) at (i) * at (i);
+        for (int i = 0; i < length; ++i)
+        {
+            if (i + reach < length)
+                sum += (double) at (i + reach) * at (i + reach);
+            if (i - reach - 1 >= 0)
+                sum -= (double) at (i - reach - 1) * at (i - reach - 1);
+            local[(std::size_t) i] = (float) std::max (0.0, sum) / (float) (std::min (length, i + reach + 1) - std::max (0, i - reach));
+        }
+        for (int i = 0; i < 128; ++i)
+            quietest[(std::size_t) i] = local[(std::size_t) (i * (length / 128))];
+        std::nth_element (quietest.begin(), quietest.begin() + 16, quietest.end());
+        const float base = quietest[16] * (float) ZR_TUNED (humBase, 1.0) + 1.0e-13f, power = (float) ZR_TUNED (humPower, 1.0);
+        double weights = 0.0;
+        for (int i = 0; i < length; ++i)
+        {
+            const float w = std::pow (base / (base + local[(std::size_t) i]), power) * taper[(std::size_t) (i * stride)];
+            scratch[(std::size_t) i] = at (i) * w;
+            weights += w;
+        }
+        const float level = (float) (0.42 * kSpectrum / std::max (weights, 1.0e-9));
+        for (int i = 0; i < length; ++i)
+            scratch[(std::size_t) i] *= level;
+    }
     fft.forward (scratch.data(), re.data(), im.data());
     ++spectra;
     const float keep = (float) std::min (0.93, 1.0 - 1.0 / spectra);
@@ -518,7 +548,7 @@ void DeHum::detect (const ParamSet& p) noexcept
             }
         }
     // Two lines of the comb, or one of the first three standing 22 dB out of its surroundings.
-    const bool comb = bestLines >= 2 && best > ZR_TUNED (humPresent, 18.0);
+    const bool comb = bestLines >= 2 && best > ZR_TUNED (humPresent, 10.0);
     const bool present = comb || bestTop > ZR_TUNED (humSingle, 16.0);
     if (present)
     {

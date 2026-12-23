@@ -1,5 +1,6 @@
 #pragma once
 
+#include "UI/Assistant.h"
 #include "UI/Controls.h"
 #include "UI/Displays.h"
 #include "UI/PresetBar.h"
@@ -22,6 +23,7 @@ public:
         Spectrogram,
         Routing,
         Performance,
+        Assistant,
         Count
     };
 
@@ -58,6 +60,7 @@ private:
     ui::SpectrogramView spectrogram { feed };
     ui::RoutingView routing;
     ui::PerformanceView performance { feed };
+    ui::AssistantView assistant;
     View view = View::Overview;
 
     std::vector<std::unique_ptr<ui::ModuleCard>> cards;

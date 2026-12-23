@@ -5,6 +5,7 @@ add_executable(zyrepair_tests
     Support/AllocationCounter.cpp
     Unit/ClipTests.cpp
     Unit/CoreTests.cpp
+    Unit/AssistantTests.cpp
     Unit/EngineTests.cpp
     Unit/HumTests.cpp
     Unit/ImpulseTests.cpp

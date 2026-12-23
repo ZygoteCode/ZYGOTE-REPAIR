@@ -1,7 +1,7 @@
 // zyrepair_ui_snapshot - draws the editor off-screen after processing a WAV file, so the interface can be reviewed and
 // documented without a host.
 //
-//   zyrepair_ui_snapshot out.png [--in file.wav] [--size WxH] [--view overview|spectrogram|routing|performance]
+//   zyrepair_ui_snapshot out.png [--in file.wav] [--size WxH] [--view overview|spectrogram|routing|performance|assistant]
 //                        [--module index] [--set key=value]...
 
 #include "PluginEditor/PluginEditor.h"
@@ -56,7 +56,7 @@ int main (int argc, char** argv)
     if (editor == nullptr)
         return 1;
     editor->setSize (size.upToFirstOccurrenceOf ("x", false, true).getIntValue(), size.fromFirstOccurrenceOf ("x", false, true).getIntValue());
-    const char* views[] = { "overview", "spectrogram", "routing", "performance" };
+    const char* views[] = { "overview", "spectrogram", "routing", "performance", "assistant" };
     for (int i = 0; i < (int) zygote::ZygoteRepairEditor::View::Count; ++i)
         if (view == views[i])
             editor->showView ((zygote::ZygoteRepairEditor::View) i);
@@ -78,6 +78,13 @@ int main (int argc, char** argv)
     }
     for (int k = 0; k < 12; ++k)
         editor->refreshFromProcessor();
+    if (view == "assistant" && processor.startAssistant())
+    {
+        while (processor.getAssistant().isRunning())
+            juce::Thread::sleep (50);
+        for (int k = 0; k < 12; ++k)
+            editor->refreshFromProcessor();
+    }
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
     out.deleteFile();
     juce::FileOutputStream stream (out);

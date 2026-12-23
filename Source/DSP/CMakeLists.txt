@@ -2,6 +2,7 @@
 # tested and rendered offline without the plug-in framework.
 add_library(zygote_repair_dsp STATIC
     Analysis/VoiceAnalyzer.cpp
+    Assistant/RepairAssistant.cpp
     Core/Kernels.cpp
     Core/KernelsAvx2.cpp
     Engine/ModuleFactory.cpp

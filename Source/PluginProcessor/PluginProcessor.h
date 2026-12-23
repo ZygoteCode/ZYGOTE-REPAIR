@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "Assistant/AssistantSession.h"
 #include "DSP/Engine/RepairEngine.h"
 #include "Parameters/ParameterLayout.h"
 #include "Presets/PresetManager.h"
@@ -61,6 +62,11 @@ public:
     /** Without an open editor nothing is copied for the displays. */
     void setDisplayWanted (bool wanted) noexcept { displayWanted.store (wanted, std::memory_order_relaxed); }
 
+    /** Z-ARA. Message thread only. */
+    AssistantSession& getAssistant() noexcept { return assistant; }
+    bool startAssistant() { return assistant.start (readSettings(), {}); }
+    [[nodiscard]] repair::ParamSet readSettings() const;
+
     [[nodiscard]] double getEngineSampleRate() const noexcept { return engine.sampleRate(); }
     /** What De-Noise and De-Bleed have learned; both are saved with the session. */
     [[nodiscard]] bool hasNoiseProfile();
@@ -101,6 +107,8 @@ private:
     juce::AbstractFifo eventFifo { kEventCapacity };
     std::vector<repair::DefectEvent> eventBuffer;
     std::uint64_t eventsSent = 0;
+
+    AssistantSession assistant;
 
     // Learned profiles: audio thread -> state, state -> audio thread.
     TripleBuffer<Learned> learnedOut, learnedIn;

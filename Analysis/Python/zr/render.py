@@ -94,6 +94,27 @@ def render(jobs: list[Job], threads: int = 5) -> list:
         return result
 
 
+def assist(recordings: list, threads: int = 4, fs: int = 48000, sets: dict | None = None) -> list[dict]:
+    """What the repair assistant measures and proposes. recordings: samples, or (samples, side-chain)."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=WORK) as d:
+        d = Path(d)
+        lines = []
+        for k, r in enumerate(recordings):
+            x, side = r if isinstance(r, tuple) else (r, None)
+            sf.write(d / f"i{k}.wav", np.asarray(x, np.float32), fs, subtype="FLOAT")
+            a = ["--in", str(d / f"i{k}.wav"), "--assist", str(d / f"o{k}.json")]
+            if side is not None:
+                sf.write(d / f"s{k}.wav", np.asarray(side, np.float32), fs, subtype="FLOAT")
+                a += ["--side", str(d / f"s{k}.wav")]
+            for n, v in (sets or {}).items():
+                a += ["--set", f"{n}={v}"]
+            lines.append("\t".join(a))
+        (d / "jobs.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        subprocess.run([str(EXE), "--batch", str(d / "jobs.txt"), "--threads", str(threads)], check=True)
+        return [json.loads((d / f"o{k}.json").read_text()) for k in range(len(recordings))]
+
+
 def table() -> list[dict]:
     """Parameter table of the engine."""
     out = subprocess.run([str(EXE), "--list"], capture_output=True, text=True, check=True).stdout

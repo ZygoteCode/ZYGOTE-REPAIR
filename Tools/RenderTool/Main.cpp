@@ -2,7 +2,7 @@
 //
 //   zyrepair_render --in in.wav --out out.wav [--side ref.wav] [--set key=value]... [--learn a,b]
 //                   [--block N] [--align] [--json report.json] [--frames frames.bin] [--repeat N] [--list]
-//                   [--net "De-Noise=file.zrn"]...
+//                   [--net "De-Noise=file.zrn"]... [--assist report.json]
 //   zyrepair_render --batch jobs.txt [--threads N]
 //
 // A batch file holds one job per line, the arguments separated by tabs: hundreds of short renders run in one
@@ -10,8 +10,10 @@
 //
 // Keys are the plug-in parameter identifiers (--list prints them), values are plain units. --learn holds the
 // noise-profile control between two times (seconds) in a first pass, then renders from the start. --align
-// removes the latency, so input and output line up. The JSON report holds latency, meters and events.
+// removes the latency, so input and output line up. The JSON report holds latency, meters and events. --assist writes
+// what the repair assistant measures and proposes, instead of rendering.
 
+#include "DSP/Assistant/RepairAssistant.h"
 #include "DSP/Core/Tune.h"
 #include "DSP/Engine/RepairEngine.h"
 #include "DSP/Neural/Network.h"
@@ -79,10 +81,52 @@ static std::shared_ptr<const NetworkModel> loadNetwork (const std::string& file)
     return known[file] = m;
 }
 
+static int runAssistant (const std::string& file, const tools::AudioData& audio, const tools::AudioData* reference, const ParamSet& base)
+{
+    const int channels = std::min (2, audio.numChannels());
+    const float* x[2] = { audio.channels[0].data(), audio.channels[(std::size_t) (channels - 1)].data() };
+    const float* s[2] = { nullptr, nullptr };
+    if (reference != nullptr && reference->numSamples() >= audio.numSamples())
+        for (int c = 0; c < 2; ++c)
+            s[c] = reference->channels[(std::size_t) std::min (c, reference->numChannels() - 1)].data();
+    RepairAssistant assistant;
+    assistant.threads = 1; // the batch has its own
+    const double start = threadSeconds();
+    const auto r = assistant.run (x, channels, audio.numSamples(), audio.sampleRate, s[0] != nullptr ? s : nullptr, base);
+    std::ostringstream os;
+    const auto readings = [&os] (const DefectReadings& d) {
+        os << "{";
+        for (int m = 0; m < kNumModules; ++m)
+        {
+            const auto& q = d[(std::size_t) m];
+            os << (m > 0 ? "," : "") << "\"" << moduleName ((ModuleId) m) << "\":{\"measured\":" << (q.measured ? "true" : "false") << ",\"severity\":" << q.severity << ",\"removed\":" << q.removedDb
+               << ",\"busy\":" << q.busy << ",\"perMinute\":" << q.perMinute << ",\"strong\":" << q.strong << ",\"strength\":" << q.strength << ",\"level\":" << q.eventDb << ",\"value\":" << q.value << "}";
+        }
+        os << "}";
+    };
+    os << "{\"valid\":" << (r.valid ? "true" : "false") << ",\"voice\":[" << r.voice.voiceDb << "," << r.voice.noiseDb << "," << r.voice.spoken << "," << r.voice.pitch
+       << "],\"voiceAfter\":[" << r.voiceAfter.voiceDb << "," << r.voiceAfter.noiseDb << "],\"latency\":" << r.latency << ",\"load\":" << r.load << ",\"seconds\":" << threadSeconds() - start << ",\"before\":";
+    readings (r.before);
+    os << ",\"after\":";
+    readings (r.after);
+    os << ",\"suggestions\":[";
+    for (std::size_t i = 0; i < r.suggestions.size(); ++i)
+    {
+        const auto& q = r.suggestions[i];
+        os << (i > 0 ? "," : "") << "{\"module\":\"" << moduleName (q.module) << "\",\"shown\":" << (q.shown ? "true" : "false") << ",\"use\":" << (q.use ? "true" : "false") << ",\"found\":\"" << q.found << "\",\"reason\":\"" << q.reason << "\",\"settings\":{";
+        for (std::size_t k = 0; k < q.settings.size(); ++k)
+            os << (k > 0 ? "," : "") << "\"" << paramInfo (q.settings[k].first).id << "\":" << q.settings[k].second;
+        os << "}}";
+    }
+    os << "]}";
+    std::ofstream (file) << os.str();
+    return r.valid ? 0 : 1;
+}
+
 static int runJob (const std::vector<std::string>& args)
 {
     const int argc = (int) args.size();
-    std::string in, out, json, side, frames, dump;
+    std::string in, out, json, side, frames, dump, assist;
     std::vector<std::pair<std::string, std::string>> networks; // module name, file
     int block = 512, repeat = 1;
     bool align = false;
@@ -110,6 +154,7 @@ static int runJob (const std::vector<std::string>& args)
                 networks.emplace_back (kv.substr (0, eq), kv.substr (eq + 1));
         }
         else if (a == "--dump") dump = next();
+        else if (a == "--assist") assist = next();
         else if (a == "--align") align = true;
         else if (a == "--block") block = std::max (1, std::atoi (next().c_str()));
         else if (a == "--repeat") repeat = std::max (1, std::atoi (next().c_str()));
@@ -169,6 +214,9 @@ static int runJob (const std::vector<std::string>& args)
         return 1;
     }
     const int channels = std::min (2, audio.numChannels()), n = audio.numSamples();
+
+    if (! assist.empty())
+        return runAssistant (assist, audio, side.empty() ? nullptr : &reference, p);
 
     RepairEngine engine;
     engine.setParameters (p);
