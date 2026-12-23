@@ -74,7 +74,7 @@ LIST = f"""
 {V} | Bright Voice | bright hiss=28..36 ess=7 mouth=2:-34..-22 | noise mouth ess | Keeps the brightness, lowers what makes it sharp. | Does not darken the voice.
 {V} | Dark Voice | dark brown=24..32 room=.3..5:4..8 | noise reverb | Rumble and room under a dark voice. | Does not add brightness.
 {V} | Intimate Voice | close soft mouth=5:-32..-18 breath=4:-26..-16:8 roomtone=24..30 | noise mouth breath | Very close and quiet: mouth sounds and breath in front. | Breaths stay audible on purpose.
-{V} | Aggressive Voice | any clip=soft:7 plosive=3:0..7 ess=8 | clip plosive ess | Loud delivery that overloads the microphone a little. | Heavy clipping needs a De-Clip preset.
+{V} | Aggressive Voice | any clip=soft:7 plosive=3:0..7 ess=8 | clip[clipShape=Rounded Peaks,clipMethod=Autoregressive] plosive ess | Loud delivery that overloads the microphone a little. | Heavy clipping needs a De-Clip preset.
 {V} | Soft Voice | soft roomtone=16..24 hiss=26..32 | noise | A quiet voice close to the noise. | Raise the level after the repair, not before it.
 {V} | Compressed Voice | any aircon=30..36 comp=10 breath=3:-26..-18:10 | noise breath | Compression has pulled noise and breaths up. | The compression itself stays.
 {N} | Broadband Hiss | any hiss=16..28 | noise | Steady hiss of preamplifiers and converters. | Very bright voices: lower the reduction.
@@ -146,7 +146,7 @@ LIST = f"""
 {E} | Singing Sibilance | sing ess=8 | ess | S in sung phrases, held notes stay. | Whistles are not S.
 {E} | Podcast De-Ess | close ess=7 roomtone=34..40 | ess noise | Close speech for headphones. | Not for telephone sound.
 {E} | Extreme Sibilance | any ess=14 | ess | S far above the voice. | Some sharpness stays, or the words would suffer.
-{L} | Soft Clipping | any clip=soft:9 | clip[clipSeverity=70] | Rounded peaks of a tape or a tube. | Rounded peaks have no exact edge: the gain is small.
+{L} | Soft Clipping | any clip=soft:9 | clip[clipShape=Rounded Peaks,clipMethod=Autoregressive] | Rounded peaks of a tape, a tube or a soft limiter. | The curve is learned from the voice: the first second passes as it is.
 {L} | Hard Clipping | any clip=hard:9 | clip | Flat peaks. | Lower the output: the peaks come back.
 {L} | ADC Clipping | any clip=adc:7 | clip | Overloaded converter. | Rounded peaks before the converter: Soft Clipping.
 {L} | Digital Distortion | any clip=hard:13 | clip | Strong overload in the computer. | Data-reduced files clip in another way.
@@ -183,7 +183,8 @@ LIST = f"""
 {X} | Archival Dialogue | any band=120..7000 tape=14..22 hum=50:26..34 click=vinyl:1.5:.3 | click hum noise | Archives: hum, clicks and noise of the medium. | Keep a copy of the untouched transfer.
 {X} | Extreme Restoration | any clip=hard:9 street=8..14 room=.5..9:1..5 click=vinyl:1.5:.4 | clip click noise reverb | When nothing else is left of a moment. | Expect artefacts; listen to the difference.
 """
-SPLITTERS = {"quality"}
+TEXT = {"": "", " - Gentle": " Gentle version: takes away less, changes less.", " - Strong": " Strong version: goes deeper, at the price of more risk.",
+        " - Low Latency": " Low latency version: 6 ms.", " - Best Quality": " Best quality version: longer context, 0.17 s of latency."}
 
 
 def parse():
@@ -274,14 +275,20 @@ def build(p, bench, seed):
         return s
 
     versions = [("", base), (" - Gentle", version(LESS, 0)), (" - Strong", version(MORE, 1))]
+    if p["modules"] == ["clip"] and base.get("clipShape") == "Rounded Peaks":
+        versions[1:] = [(" - Gentle", dict(base, clipSeverity=25)), (" - Strong", dict(base, clipSeverity=75))]
+    elif p["modules"] == ["clip"]:  # rebuilt or not rebuilt: what differs is how much of the surroundings is used
+        versions[1:] = [(" - Low Latency", dict(base, clipMethod="Autoregressive", clipLookahead="Short")), (" - Best Quality", dict(base, clipMethod="Hybrid", clipLookahead="Long"))]
+    elif p["modules"] == ["hum"]:
+        versions[1:] = [(" - Gentle", dict(base, humReduction=24)), (" - Strong", dict(base, humReduction=60, humHarmonics=40))]
     r, reports = bench.run([v for _, v in versions], check)
     best = worth(r[0])
     out = []
     for (suffix, s), q, rep in zip(versions, r, reports):
         e, pq, es = float(np.nanmean(q[:, 0])), float(np.nanmean(q[:, 1])), float(np.nanmean(q[:, 2]))
-        helps = (e > 0.2 or pq > 0.03) and es > -0.06 and (suffix != " - Strong" or worth(q) > best - 0.6)
+        helps = (e > 0.2 or pq > 0.03) and es > -0.06 and (suffix in ("", " - Gentle", " - Low Latency") or worth(q) > best - 0.6)
         same = suffix and all(s.get(k) == base.get(k) for k in set(s) | set(base))
-        out.append(dict(name=p["name"] + suffix, category=p["category"], description=p["text"] + {"": "", " - Gentle": " Gentle version: takes away less, changes less.", " - Strong": " Strong version: goes deeper, at the price of more risk."}[suffix],
+        out.append(dict(name=p["name"] + suffix, category=p["category"], description=p["text"] + TEXT[suffix],
                         limitations=p["limits"], situation=p["situation"], modules=[MODULE[m] for m in p["modules"]], parameters=s, error=round(e, 2), pesq=round(pq, 3), estoi=round(es, 3), worst=round(float(np.nanmin(q[:, 0])), 2),
                         latencyMs=round(1000 * rep["latency"] / FS, 1), load=round(100 * rep["load"], 1), helps=bool(helps), same=bool(same)))
     return out

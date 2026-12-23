@@ -54,12 +54,14 @@ void AssistantSession::push (const float* const* in, int channels, const float* 
 
 double AssistantSession::secondsHeard() const noexcept
 {
+    const juce::ScopedLock guard (lock); // prepare() may replace the ring
     const auto* r = ring.load (std::memory_order_acquire);
     return r == nullptr ? 0.0 : std::min (kSeconds, (double) r->written.load (std::memory_order_acquire) / fs);
 }
 
 bool AssistantSession::start (const repair::ParamSet& settings, const Networks& networks)
 {
+    const juce::ScopedLock guard (lock);
     auto* r = ring.load (std::memory_order_acquire);
     if (r == nullptr || isThreadRunning() || secondsHeard() < kLeast)
         return false;
@@ -81,10 +83,7 @@ bool AssistantSession::start (const repair::ParamSet& settings, const Networks& 
     assistant.networks = networks;
     assistant.threads = juce::jlimit (1, 4, juce::SystemStats::getNumCpus() / 3);
     done.store (0.0f);
-    {
-        const juce::ScopedLock guard (lock);
-        report = nullptr;
-    }
+    report = nullptr;
     return startThread (juce::Thread::Priority::low);
 }
 

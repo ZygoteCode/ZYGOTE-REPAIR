@@ -128,9 +128,10 @@ TEST_CASE ("The assistant keeps the settings it is not asked about, can be stopp
     const float* io[2] { x.data(), x.data() };
     RepairAssistant assistant;
     CHECK_FALSE (assistant.run (io, 2, (int) (1.0 * fs), fs, nullptr, {}).valid);
+    // It asks often enough to stop within a fraction of a second, and never again after a no.
     int calls = 0;
-    CHECK_FALSE (assistant.run (io, 2, n, fs, nullptr, {}, [&calls] (float) { return ++calls < 3; }).valid);
-    CHECK (calls == 3);
+    CHECK_FALSE (assistant.run (io, 2, n, fs, nullptr, {}, [&calls] (float) { return ++calls < 30; }).valid);
+    CHECK (calls == 30);
 
     ParamSet base;
     base.set (Param::OutputGain, 3.0);

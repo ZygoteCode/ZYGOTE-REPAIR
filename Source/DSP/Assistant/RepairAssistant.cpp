@@ -17,6 +17,7 @@ namespace
 {
 constexpr int kBlock = 256;
 using Audio = std::vector<std::vector<float>>;
+using Alive = std::function<bool()>; // false: give up, somebody closes the window
 
 /** The order of the examination: that of the chain, but crackle before clicks, and the room before the noise: the end of its
     tail lies in the noise and would go with it. */
@@ -76,7 +77,7 @@ std::string text (const char* format, ...)
 
 /** Runs the engine over the audio with these settings; the output lines up with the input. visit sees every block. */
 template <typename Visit>
-bool render (RepairEngine& engine, const ParamSet& p, const Audio& in, const float* const* side, Audio& out, const std::atomic<bool>* stop, Visit&& visit)
+bool render (RepairEngine& engine, const ParamSet& p, const Audio& in, const float* const* side, Audio& out, const Alive& alive, Visit&& visit)
 {
     const int channels = (int) in.size(), n = (int) in[0].size();
     engine.setParameters (p);
@@ -87,7 +88,7 @@ bool render (RepairEngine& engine, const ParamSet& p, const Audio& in, const flo
     std::array<std::array<float, kBlock>, 2> io {}, sc {};
     for (int at = 0; at < n + latency; at += kBlock)
     {
-        if (stop != nullptr && stop->load())
+        if (at % (32 * kBlock) == 0 && ! alive())
             return false;
         float* x[2] { io[0].data(), channels > 1 ? io[1].data() : nullptr };
         const float* s[2] { sc[0].data(), sc[1].data() };
@@ -116,7 +117,7 @@ struct Examination
 };
 
 /** One module on one recording. */
-bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, Examination& e, const std::atomic<bool>* stop)
+bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, Examination& e, const Alive& alive)
 {
     const int channels = (int) in.size(), n = (int) in[0].size(), skip = std::min (n / 4, (int) (1.0 * fs)); // the trackers settle
     const auto i = (std::size_t) m;
@@ -124,7 +125,7 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     std::vector<DefectEvent> events;
     std::vector<float> values, reductions;
     std::uint64_t read = 0;
-    const bool complete = render (engine, probe (m, base), in, side, e.repaired, stop, [&] (int at) {
+    const bool complete = render (engine, probe (m, base), in, side, e.repaired, alive, [&] (int at) {
         const auto& t = engine.telemetry();
         if (at >= skip)
         {
@@ -384,10 +385,10 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         return report;
     std::atomic<bool> stop { false };
     std::atomic<int> steps { 0 };
-    const auto progress = [&] (int weight) {
-        steps += weight;
-        if (keepGoing && ! keepGoing (std::min (1.0f, (float) steps / 32.0f)))
+    const Alive alive = [&] {
+        if (! stop && keepGoing && ! keepGoing (std::min (1.0f, (float) steps / 32.0f)))
             stop = true;
+        return ! stop;
     };
 
     // 1. One kind of defect after the other, each on the recording as the earlier repairs leave it.
@@ -410,7 +411,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
             const auto i = (std::size_t) m;
             if (m != ModuleId::DeBleed || side != nullptr)
             {
-                if (! examine (engine, m, now, side, fs, base, e, &stop))
+                if (! examine (engine, m, now, side, fs, base, e, alive))
                     return report;
                 if (m == kRound[0])
                     report.voice = e.voice;
@@ -421,15 +422,13 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                     ParamSet p = probe (m, base), q = p;
                     for (const auto& [param, value] : s.settings)
                         q.set (param, value);
-                    if (q.values != p.values && ! render (engine, q, now, side, e.repaired, &stop, [] (int) {}))
+                    if (q.values != p.values && ! render (engine, q, now, side, e.repaired, alive, [] (int) {}))
                         return report;
                     now.swap (e.repaired);
                 }
                 report.suggestions.push_back (std::move (s));
             }
-            progress (1);
-            if (stop)
-                return report;
+            ++steps;
         }
     }
     std::sort (report.suggestions.begin(), report.suggestions.end(), [] (const Suggestion& a, const Suggestion& b) {
@@ -442,21 +441,21 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         equip (engine);
         const auto p = applied (base, report.suggestions);
         const auto start = std::chrono::steady_clock::now();
-        if (! render (engine, p, original, side, now, &stop, [] (int) {}))
+        if (! render (engine, p, original, side, now, alive, [] (int) {}))
             return report;
         report.load = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() / report.seconds;
         report.latency = engine.latency();
-        progress (8);
+        steps += 8;
     }
     std::atomic<int> next { 0 };
     const auto work = [&] {
         RepairEngine engine;
         engine.prepare (fs, kBlock);
-        for (int k = next++; k < kNumModules && ! stop; k = next++)
+        for (int k = next++; k < kNumModules && alive(); k = next++)
         {
             const auto m = kRound[k];
             Examination e;
-            if ((m != ModuleId::DeBleed || side != nullptr) && examine (engine, m, now, side, fs, base, e, &stop))
+            if ((m != ModuleId::DeBleed || side != nullptr) && examine (engine, m, now, side, fs, base, e, alive))
             {
                 if (m == ModuleId::DeClip && report.before[(std::size_t) m].busy >= 0.002f)
                 {
@@ -468,7 +467,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (k == 0)
                     report.voiceAfter = e.voice;
             }
-            progress (1);
+            ++steps;
         }
     };
     std::vector<std::thread> pool;
