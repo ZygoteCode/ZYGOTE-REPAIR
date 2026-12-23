@@ -39,14 +39,14 @@ class Muon(torch.optim.Optimizer):
         lr, m, decay = group["lr"], group["momentum"], group["weight_decay"]
         params = group["params"]
         grads = [p.grad if p.grad is not None else torch.zeros_like(p) for p in params]
-        bad = getattr(self, "found_inf", None)  # 1 when the slopes overflowed (steps.py): the step counts for nothing then. It stays on the card
-        if bad is not None:
-            grads = [torch.where(bad > 0, torch.zeros_like(g), g) for g in grads]
-            lr = lr * (1 - bad)
         for p in params:
             if "momentum" not in self.state[p]:
                 self.state[p]["momentum"] = torch.zeros_like(p)
         kept = [self.state[p]["momentum"] for p in params]
+        bad = getattr(self, "found_inf", None)  # 1 when the slopes overflowed (steps.py): the step counts for nothing then. It stays on the card
+        if bad is not None:
+            grads = [torch.where(bad > 0, k, g) for g, k in zip(grads, kept)]  # the momentum drawn towards itself stays what it is
+            lr = lr * (1 - bad)
         torch._foreach_lerp_(kept, grads, 1 - m)
         ahead = torch._foreach_lerp(grads, kept, m)
         torch._foreach_mul_(params, 1 - lr * decay)

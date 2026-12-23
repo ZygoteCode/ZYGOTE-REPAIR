@@ -128,7 +128,7 @@ cd ML
 .venv\Scripts\python -m zygote_ml.night balanced live studio --hours 8    # le stesse reti in otto ore, ognuna con la sua parte
 ```
 
-Parte solo a mano. Un file vuoto `ML/runs/stop` ferma tutto al passo successivo, con tutto salvato; lo stesso comando riprende da lì. Una rete che si rompe (driver che riparte, un gioco che prende la memoria) riprova fino a quattro volte, poi lascia il posto alle altre. La prima rete parte dai pesi del pilota.
+Parte solo a mano. Un file vuoto `ML/runs/stop` ferma tutto al passo successivo, con tutto salvato; lo stesso comando riprende da lì. Una rete che si rompe (driver che riparte, un gioco che prende la memoria) lascia il posto alle altre e riprova dopo, fino a sette volte, ogni volta da dov'era. La prima rete parte dai pesi del pilota.
 
 ## Perdita
 

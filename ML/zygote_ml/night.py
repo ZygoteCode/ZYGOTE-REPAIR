@@ -50,7 +50,7 @@ PLAN = {
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
 }
 JUDGING = 0.7  # minutes of the card for the figures of one network
-WAITS = (20, 60, 180, 600)  # seconds before a broken run is started again
+WAITS = (20, 60, 180, 600, 1200, 1800, 3600)  # seconds before a broken run is started again; the others come first
 COMMON = ["--every", "1000", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.05"]
 
 
@@ -62,6 +62,18 @@ def possible(task, init, live=False):
     made = task + "-live" if live and task == "reverb" else task
     pairs = task not in ("clip", "reverb", "music", "mouth") or all((CACHE / f"pairs.{made}.{split}.json").exists() for split in ("train", "valid"))  # begun is enough
     return pairs and (not init or done(init))
+
+
+def recorded(task, live=False):
+    """How much of the recordings a network learns from is there, 0 to 1."""
+    if task not in ("clip", "reverb", "music", "mouth"):
+        return 1.0
+    made = task + "-live" if live and task == "reverb" else task
+    try:
+        d = json.loads((CACHE / f"pairs.{made}.train.json").read_text())
+    except (OSError, ValueError):
+        return 0.0
+    return d["count"] / max(1, d.get("of", d["count"]))
 
 
 def checked(plan, say):
@@ -76,7 +88,7 @@ def checked(plan, say):
         r = subprocess.run([sys.executable, "-m", "zygote_ml.preflight", task, *COMMON, *arguments], capture_output=True, text=True)
         say(f"{run}: {r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()[-300:]}")
         if r.returncode:
-            print(r.stdout, flush=True)
+            print(r.stdout, r.stderr[-1500:], flush=True)
             good = False
         else:
             (RUNS / run).mkdir(exist_ok=True)
@@ -89,15 +101,21 @@ def judged(run, task, before, count, results, lock):
     again, and the rest goes on beside the next training. The text is written when all of it is there."""
     flag, runs, python = RUNS / run / "answered", [*([before] if before else []), run], [sys.executable, "-u", "-m"]
     flag.unlink(missing_ok=True)
-    first = subprocess.Popen([*python, "zygote_ml.evaluate", task, *runs, "--count", count, "--keep", "--answered", str(flag)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    said, wrong = RUNS / run / "judged.txt", RUNS / run / "judged.err"  # files, not pipes: nobody reads a pipe meanwhile, and a full one stops the program
+    with open(said, "w") as a, open(wrong, "w") as b:
+        first = subprocess.Popen([*python, "zygote_ml.evaluate", task, *runs, "--count", count, "--keep", "--answered", str(flag)], stdout=a, stderr=b)
     while first.poll() is None and not flag.exists():
         time.sleep(0.5)
-    more = subprocess.run([*python, "zygote_ml.stress", *runs], capture_output=True, text=True).stdout if task == "noise" else ""
+    more = ""
+    if task == "noise":
+        r = subprocess.run([*python, "zygote_ml.stress", *runs], capture_output=True, text=True)
+        more = r.stdout if r.returncode == 0 else "no situations: " + r.stderr[-600:]
 
     def rest():
-        text, wrong = first.communicate()
+        first.wait()
+        text = said.read_text(errors="replace") if first.returncode == 0 else "no figures: " + wrong.read_text(errors="replace")[-600:]
         with lock, open(results, "a", encoding="utf-8") as out:
-            out.write(f"{time.strftime('%d.%m. %H:%M')} {task}\n{text or 'no figures: ' + wrong[-600:]}{more}\n")
+            out.write(f"{time.strftime('%d.%m. %H:%M')} {task}\n{text}{more}\n")
 
     t = threading.Thread(target=rest)
     t.start()
@@ -158,6 +176,9 @@ def main():
             sys.exit("nothing was started")
         (RUNS / "night.json").write_text(json.dumps({"parts": names, "scale": scale, "begun": time.strftime("%Y-%m-%d %H:%M")}))
     failed, judges, lock = collections.Counter(), [], threading.Lock()
+    for run, task, _, _, _, before in plan:  # finished before a stop, but never judged
+        if done(run) and not (RUNS / run / "judged.json").exists():
+            judges.append(judged(run, task, before, count, results, lock))
     while not (RUNS / "stop").exists():
         # A run that breaks (a driver that starts anew, a game that takes the memory of the card) goes on where it was after a while. One that keeps
         # breaking must not cost the others their night.
@@ -178,7 +199,12 @@ def main():
         if not ready:
             time.sleep(30)
             continue
-        run, task, arguments, minutes, init, before = ready[0]
+        # Rather one that has not broken yet, then one whose recordings are all there, then the next one of the plan.
+        run, task, arguments, minutes, init, before = min(ready, key=lambda p: (failed[p[0]], recorded(p[1], "--live" in p[2]) < 1))
+        if failed[run]:
+            time.sleep(WAITS[failed[run] - 1])
+        if (there := recorded(task, "--live" in arguments)) < 1:
+            say(f"{run} learns from {100 * there:.0f} % of its recordings, the others are not made yet")
         fresh = ["--init", init] if init and not (RUNS / run / "last.pt").exists() else []
         say(f"{run}, {scale * minutes:.0f} min")
         with open(RUNS / f"{run}.txt", "a", encoding="utf-8") as log:
@@ -189,7 +215,6 @@ def main():
         if r.returncode:
             failed[run] += 1
             say(f"{run}: ended with code {r.returncode}, see ML/runs/{run}.txt")
-            time.sleep(WAITS[min(failed[run], len(WAITS)) - 1])
             continue
         (RUNS / run / "done").write_text(time.strftime("%Y-%m-%d %H:%M"))
         judges.append(judged(run, task, before, count, results, lock))

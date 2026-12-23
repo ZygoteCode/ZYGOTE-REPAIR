@@ -72,12 +72,12 @@ def respond(net, chain, mix, more=()):
         g, _, q, a, *rest = net(f, low if grid else low[:, :2])
         steps = f.shape[1]
         X = chain.frames(x, pace - 1, steps, before)
-        other = chain.frames(m[0], pace - 1, steps, before) if m else None
+        other = chain.frames(m[0], pace - 1, steps, before) if m and grid else None  # those of version 0.1 hear one recording only
         if not grid:
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None, rotor, net.add if grid else 0, rest[0] if grid else None))
+        y = chain.sound(chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, rest[0] if grid else None))
         o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
     return torch.cat(out)

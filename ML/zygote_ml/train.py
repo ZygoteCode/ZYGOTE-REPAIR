@@ -99,9 +99,16 @@ def hear(front, *signals, heights=0, phases=0, pitch=0):
 def clock(name, seconds):
     """Seconds trained by every run."""
     path = RUNS / "clock.json"
-    c = json.loads(path.read_text()) if path.exists() else {}
+    try:
+        c = json.loads(path.read_text())
+    except (OSError, ValueError):  # none yet, or one that a power cut left half written: no reason to end a training
+        c = {}
     c[name] = round(seconds, 1)
-    path.write_text(json.dumps(c, indent=1))
+    try:
+        path.with_suffix(".tmp").write_text(json.dumps(c, indent=1))
+        path.with_suffix(".tmp").replace(path)
+    except OSError:
+        pass
 
 
 class Scene:
@@ -133,7 +140,7 @@ class Scene:
         self.usual = target.pow(2).mean(1).clamp(min=1e-10)
         short = lambda v: (v * 32767).round().clamp(-32767, 32767).to(torch.int16)
         self.mix, self.target, self.other = short(mix), short(target), short(more[0]) if more else None
-        self.cut = cut_off(self.mix, self.other) if mixer.task == "clip" else None  # of a clipped recording only these samples change
+        self.cut = cut_off(self.mix.float(), self.other.float()) if mixer.task == "clip" else None  # of a clipped recording only these samples change
 
     def to(self, device):
         for k in ("features", "low", "top", "scale", "usual", "mix", "target", "other", "cut"):
