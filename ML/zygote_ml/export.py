@@ -21,7 +21,7 @@ from .mixer import Mixer
 from .train import RUNS, lowest
 
 ROOT = Path(__file__).resolve().parents[2]
-MODELS = ROOT / "Models"
+MODELS = ROOT / "ML" / "exports"  # what ships is copied to Models/ by hand, after the validation
 
 
 def fnv(data: bytes) -> int:

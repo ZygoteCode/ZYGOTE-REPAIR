@@ -71,6 +71,7 @@ void ZygoteRepairProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     reader.read (current);
     engine.setParameters (current);
     engine.prepare (sampleRate, block);
+    giveNetworks();
     {
         const std::scoped_lock guard (learnedLock);
         refreshLearned();
@@ -217,6 +218,27 @@ void ZygoteRepairProcessor::timerCallback()
     const int now = engineLatency.load (std::memory_order_relaxed);
     if (now != getLatencySamples())
         setLatencySamples (now);
+    if (modelsSeen >= 0 && models->generation() != modelsSeen)
+    {
+        // Another model was installed: the engine takes it while the host gets silence for a moment.
+        suspendProcessing (true);
+        {
+            const juce::ScopedLock guard (getCallbackLock());
+            giveNetworks();
+        }
+        suspendProcessing (false);
+    }
+}
+
+void ZygoteRepairProcessor::giveNetworks()
+{
+    const auto weights = models->networks();
+    for (int m = 0; m < repair::kNumModules; ++m)
+        if (weights[(std::size_t) m] != nullptr || engine.hasNetwork ((repair::ModuleId) m))
+            engine.setNetwork ((repair::ModuleId) m, weights[(std::size_t) m]);
+    engine.applyNow(); // a module with a network may have another latency
+    engineLatency.store (engine.latency(), std::memory_order_relaxed);
+    modelsSeen = models->generation();
 }
 
 repair::ParamSet ZygoteRepairProcessor::readSettings() const
@@ -225,6 +247,25 @@ repair::ParamSet ZygoteRepairProcessor::readSettings() const
     for (int i = 0; i < repair::kNumParams; ++i)
         p[(repair::Param) i] = state.getRawParameterValue (repair::paramInfo ((repair::Param) i).id)->load();
     return p;
+}
+
+void ZygoteRepairProcessor::applyProposal (const std::vector<repair::Suggestion>& suggestions)
+{
+    const EditHistory::ScopedAction step (&history);
+    history.copyToOtherSlot();
+    const auto now = readSettings(), wanted = repair::RepairAssistant::applied (now, suggestions);
+    for (int i = 0; i < repair::kNumParams; ++i)
+    {
+        const auto p = (repair::Param) i;
+        if (juce::approximatelyEqual (now[p], wanted[p]))
+            continue;
+        if (auto* parameter = state.getParameter (params::idOf (p)))
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (wanted[p]));
+            parameter->endChangeGesture();
+        }
+    }
 }
 
 presets::PresetManager& ZygoteRepairProcessor::getPresetManager()

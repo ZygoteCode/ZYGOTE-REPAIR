@@ -1,7 +1,5 @@
 #include "UI/Assistant.h"
 
-#include "Parameters/ParameterLayout.h"
-
 namespace zygote::ui
 {
 using repair::ModuleId;
@@ -115,25 +113,7 @@ void AssistantView::apply()
 {
     if (report == nullptr)
         return;
-    auto& state = processor.getValueTreeState();
-    auto& history = processor.getEditHistory();
-    history.beginAction();
-    history.copyToOtherSlot();
-    const auto now = processor.readSettings();
-    const auto wanted = repair::RepairAssistant::applied (now, report->suggestions);
-    for (int i = 0; i < repair::kNumParams; ++i)
-    {
-        const auto p = (repair::Param) i;
-        if (juce::approximatelyEqual (now[p], wanted[p]))
-            continue;
-        if (auto* parameter = state.getParameter (params::idOf (p)))
-        {
-            parameter->beginChangeGesture();
-            parameter->setValueNotifyingHost (parameter->convertTo0to1 (wanted[p]));
-            parameter->endChangeGesture();
-        }
-    }
-    history.endAction();
+    processor.applyProposal (report->suggestions);
     applied = true;
     show();
 }

@@ -4,6 +4,7 @@
 
 #include "Assistant/AssistantSession.h"
 #include "DSP/Engine/RepairEngine.h"
+#include "Models/ModelStore.h"
 #include "Parameters/ParameterLayout.h"
 #include "Presets/PresetManager.h"
 #include "Utilities/EditHistory.h"
@@ -64,8 +65,13 @@ public:
 
     /** Z-ARA. Message thread only. */
     AssistantSession& getAssistant() noexcept { return assistant; }
-    bool startAssistant() { return assistant.start (readSettings(), {}); }
+    bool startAssistant() { return assistant.start (readSettings(), models->networks()); }
     [[nodiscard]] repair::ParamSet readSettings() const;
+    /** Takes over a proposal as one step for undo; the settings from before go into the other slot. */
+    void applyProposal (const std::vector<repair::Suggestion>& suggestions);
+
+    /** The networks, shared by all instances. Message thread only. */
+    models::ModelStore& getModels() noexcept { return *models; }
 
     [[nodiscard]] double getEngineSampleRate() const noexcept { return engine.sampleRate(); }
     /** What De-Noise and De-Bleed have learned; both are saved with the session. */
@@ -89,6 +95,8 @@ private:
     void refreshLearned();
     void sendLearned();
     void giveToEngine (const Learned& l) noexcept;
+    /** Only while the audio thread is out of the engine. */
+    void giveNetworks();
 
     juce::AudioProcessorValueTreeState state;
     EditHistory history;
@@ -109,6 +117,8 @@ private:
     std::uint64_t eventsSent = 0;
 
     AssistantSession assistant;
+    juce::SharedResourcePointer<models::ModelStore> models;
+    int modelsSeen = -1;
 
     // Learned profiles: audio thread -> state, state -> audio thread.
     TripleBuffer<Learned> learnedOut, learnedIn;

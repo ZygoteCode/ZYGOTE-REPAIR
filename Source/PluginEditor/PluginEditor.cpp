@@ -29,7 +29,8 @@ ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
       mix (p.getValueTreeState(), Param::GlobalMix, c::accent, "Mix"),
       ceiling (p.getValueTreeState(), Param::Ceiling, c::accent, "Ceiling"),
       routing (p.getValueTreeState(), feed),
-      assistant (p)
+      assistant (p),
+      models (p.getModels())
 {
     auto& s = p.getValueTreeState();
 
@@ -50,10 +51,11 @@ ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
     copySlot.onClick = [this] { processor.getEditHistory().copyToOtherSlot(); refreshHistoryButtons(); };
     quality.sideBySide = content.sideBySide = true;
 
-    const char* names[] = { "OVERVIEW", "SPECTROGRAM", "ROUTING", "PERFORMANCE", "ASSISTANT" };
+    const char* names[] = { "OVERVIEW", "SPECTROGRAM", "ROUTING", "PERFORMANCE", "ASSISTANT", "MODELS" };
     const char* tips[] = { "Waveform, defects and spectrum.", "What arrives, what leaves and what is taken out, over time and frequency.",
                            "Order and lanes of the modules. Drag them to where you want them.", "Latency and processor load of every module.",
-                           "Measures what is wrong with the recording and proposes a chain, with its reasons." };
+                           "Measures what is wrong with the recording and proposes a chain, with its reasons.",
+                           "The networks: what they are for, where they come from, how they are checked." };
     for (int i = 0; i < (int) View::Count; ++i)
     {
         auto& t = tabs[(std::size_t) i];
@@ -69,7 +71,7 @@ ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
     for (juce::Component* comp : std::initializer_list<juce::Component*> { &presetBar, &undoButton, &redoButton, &slotA, &slotB, &copySlot, &quality, &content, &delta, &match, &bypass,
                                                                           &ceilingOn, &input, &output, &mix, &ceiling, &inMeter, &outMeter })
         addAndMakeVisible (comp);
-    for (juce::Component* comp : std::initializer_list<juce::Component*> { &overview, &spectrogram, &routing, &performance, &assistant })
+    for (juce::Component* comp : std::initializer_list<juce::Component*> { &overview, &spectrogram, &routing, &performance, &assistant, &models })
         addChildComponent (comp);
     assistant.onSelect = [this] (ModuleId m) { selectModule (m); };
     assistant.onSave = [this] { presetBar.save(); };
@@ -115,6 +117,7 @@ void ZygoteRepairEditor::showView (View v)
     routing.setVisible (v == View::Routing);
     performance.setVisible (v == View::Performance);
     assistant.setVisible (v == View::Assistant);
+    models.setVisible (v == View::Models);
 }
 
 void ZygoteRepairEditor::selectModule (ModuleId m)
@@ -193,6 +196,8 @@ void ZygoteRepairEditor::refreshFromProcessor()
             routing.repaint();
         else if (view == View::Assistant)
             assistant.refresh();
+        else if (view == View::Models)
+            models.refresh();
         presetBar.update();
         if (processor.getEditHistory().getChangeCount() != historyCount)
             refreshHistoryButtons();
@@ -282,7 +287,7 @@ void ZygoteRepairEditor::resized()
     stripArea = r.removeFromBottom (24);
     r.removeFromBottom (6);
     displayArea = r;
-    for (juce::Component* comp : std::initializer_list<juce::Component*> { &overview, &spectrogram, &routing, &performance, &assistant })
+    for (juce::Component* comp : std::initializer_list<juce::Component*> { &overview, &spectrogram, &routing, &performance, &assistant, &models })
         comp->setBounds (displayArea);
     const float cw = (float) rack.getWidth() / 6.0f, ch = (float) rack.getHeight() / 2.0f;
     for (int i = 0; i < (int) cards.size(); ++i)

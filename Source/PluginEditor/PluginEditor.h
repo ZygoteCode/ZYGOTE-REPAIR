@@ -3,6 +3,7 @@
 #include "UI/Assistant.h"
 #include "UI/Controls.h"
 #include "UI/Displays.h"
+#include "UI/Models.h"
 #include "UI/PresetBar.h"
 #include "UI/Rack.h"
 #include "UI/Routing.h"
@@ -24,6 +25,7 @@ public:
         Routing,
         Performance,
         Assistant,
+        Models,
         Count
     };
 
@@ -61,6 +63,7 @@ private:
     ui::RoutingView routing;
     ui::PerformanceView performance { feed };
     ui::AssistantView assistant;
+    ui::ModelsView models;
     View view = View::Overview;
 
     std::vector<std::unique_ptr<ui::ModuleCard>> cards;

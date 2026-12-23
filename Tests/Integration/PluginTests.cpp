@@ -1,5 +1,11 @@
 // Plug-in integration: bus layouts, parameters, latency, state, bypass, A/B, presets, stability.
 #include "PluginProcessor/PluginProcessor.h"
+#include "Support/Signals.h"
+
+#if __has_include(<ZygoteRepairModels.h>)
+ #include <ZygoteRepairModels.h>
+ #define ZYGOTE_TEST_MODELS 1
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -245,3 +251,148 @@ TEST_CASE ("The editor opens and closes while audio runs", "[plugin][editor]")
         p.processBlock (io, midi);
     }
 }
+
+TEST_CASE ("The assistant hears the input, and its proposal is one step that can be undone and compared", "[plugin][assistant]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteRepairProcessor p;
+    const double fs = 48000.0;
+    p.setPlayConfigDetails (2, 2, fs, 512);
+    setParam (p, Param::NoiseReduction, 9.0f);
+    p.prepareToPlay (fs, 512);
+    CHECK_FALSE (p.getAssistant().isListening());
+    CHECK_FALSE (p.startAssistant()); // nothing heard yet
+    p.getAssistant().listen();
+
+    auto x = zygote::test::voice ((int) (7.0 * fs), fs);
+    const auto hum = zygote::test::sine ((int) x.size(), 60.0, fs, 0.03f);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> io (2, 512);
+    for (int at = 0; at + 512 <= (int) x.size(); at += 512)
+    {
+        for (int i = 0; i < 512; ++i)
+            for (int c = 0; c < 2; ++c)
+                io.setSample (c, i, x[(size_t) (at + i)] + hum[(size_t) (at + i)]);
+        p.processBlock (io, midi);
+    }
+    // A stopped transport sends zeros: they do not push the recording out.
+    for (int k = 0; k < 400; ++k)
+    {
+        io.clear();
+        p.processBlock (io, midi);
+    }
+    CHECK (p.getAssistant().secondsHeard() > 6.5);
+    CHECK (p.getAssistant().secondsHeard() < 8.0);
+    REQUIRE (p.startAssistant());
+    CHECK_FALSE (p.startAssistant()); // one at a time
+    for (int k = 0; k < 1200 && p.getAssistant().isRunning(); ++k)
+        juce::Thread::sleep (50);
+    const auto report = p.getAssistant().takeReport();
+    REQUIRE (report != nullptr);
+    CHECK (p.getAssistant().takeReport() == nullptr); // handed over once
+    CHECK (getParam (p, Param::HumOn) < 0.5f);          // nothing has been applied so far
+
+    const int steps = p.getEditHistory().getNumUndoSteps();
+    p.applyProposal (report->suggestions);
+    CHECK (getParam (p, Param::HumOn) > 0.5f);
+    CHECK_THAT (getParam (p, Param::HumMode), Catch::Matchers::WithinAbs (2.0, 1e-3));
+    CHECK (p.getEditHistory().getNumUndoSteps() == steps + 1);
+    p.getEditHistory().selectSlot (1); // the settings from before
+    CHECK (getParam (p, Param::HumOn) < 0.5f);
+    CHECK_THAT (getParam (p, Param::NoiseReduction), Catch::Matchers::WithinAbs (9.0, 1e-3));
+    p.getEditHistory().selectSlot (0);
+    CHECK (getParam (p, Param::HumOn) > 0.5f);
+    for (int k = 0; k < 3; ++k)
+        p.getEditHistory().undo();
+    CHECK (getParam (p, Param::HumOn) < 0.5f);
+
+    // Closing in the middle of an analysis must neither hang nor crash.
+    REQUIRE (p.startAssistant());
+    juce::Thread::sleep (30);
+}
+
+#ifdef ZYGOTE_TEST_MODELS
+TEST_CASE ("Models: built in, installed from a file, refused when damaged, restored", "[plugin][models]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto folder = juce::File::createTempFile ("zyrepair-models");
+    zygote::models::ModelStore::setFolderOverride (folder);
+    {
+        zygote::models::ModelStore store;
+        REQUIRE (store.entries().size() == (size_t) ZygoteRepairModels::namedResourceListSize);
+        for (const auto& e : store.entries())
+        {
+            INFO (e.task << " " << e.error);
+            CHECK (e.isReady());
+            CHECK_FALSE (e.installed);
+            CHECK (e.licence.isNotEmpty());
+            CHECK (e.data.isNotEmpty());
+        }
+        const auto task = store.entries().front().task;
+        const auto hash = store.entries().front().hash;
+        int size = 0;
+        const char* data = nullptr;
+        for (int i = 0; i < ZygoteRepairModels::namedResourceListSize; ++i)
+            if (juce::String (ZygoteRepairModels::namedResourceList[i]).startsWith (task))
+                data = ZygoteRepairModels::getNamedResource (ZygoteRepairModels::namedResourceList[i], size);
+        REQUIRE (data != nullptr);
+
+        const auto file = juce::File::createTempFile (".zrn");
+        juce::MemoryBlock damaged (data, (size_t) size);
+        static_cast<char*> (damaged.getData())[size / 2] ^= 1;
+        file.replaceWithData (damaged.getData(), damaged.getSize());
+        const int before = store.generation();
+        CHECK (store.install (file).failed());
+        file.replaceWithData (data, (size_t) size / 3);
+        CHECK (store.install (file).failed());
+        CHECK (store.generation() == before);
+        CHECK_FALSE (folder.getChildFile (task + ".zrn").existsAsFile());
+
+        file.replaceWithData (data, (size_t) size);
+        CHECK (store.install (file).wasOk());
+        CHECK (store.generation() > before);
+        CHECK (store.entries().front().installed);
+        CHECK (store.entries().front().hash == hash);
+        // A file that goes bad on the disk does not take the built-in model away.
+        folder.getChildFile (task + ".zrn").replaceWithData (damaged.getData(), damaged.getSize());
+        zygote::models::ModelStore again;
+        CHECK (again.entries().front().isReady());
+        CHECK_FALSE (again.entries().front().installed);
+        CHECK (again.entries().front().error.isNotEmpty());
+        again.restore (task);
+        CHECK (again.entries().front().error.isEmpty());
+        file.deleteFile();
+    }
+    {
+        // The engine of the plug-in works with them.
+        ZygoteRepairProcessor p;
+        p.setPlayConfigDetails (2, 2, 48000.0, 512);
+        setParam (p, Param::NoiseOn, 1);
+        setParam (p, Param::NoiseMode, 4);
+        p.prepareToPlay (48000.0, 512);
+        CHECK (p.getLatencySamples() == 1536);
+        const auto voice = zygote::test::voice (96000, 48000.0);
+        const auto hiss = zygote::test::gaussian (96000, 3, 0.01f);
+        juce::MidiBuffer midi;
+        double in = 0.0, out = 0.0;
+        for (int at = 0; at + 512 <= 96000; at += 512)
+        {
+            juce::AudioBuffer<float> io (2, 512);
+            for (int i = 0; i < 512; ++i)
+                for (int c = 0; c < 2; ++c)
+                    io.setSample (c, i, hiss[(size_t) (at + i)] + (at < 48000 ? voice[(size_t) (at + i)] : 0.0f));
+            p.processBlock (io, midi);
+            if (at > 72000)
+                for (int i = 0; i < 512; ++i)
+                {
+                    in += hiss[(size_t) (at + i)] * hiss[(size_t) (at + i)];
+                    out += io.getSample (0, i) * io.getSample (0, i);
+                }
+        }
+        INFO ("noise in the pause: " << 10.0 * std::log10 (out / in) << " dB");
+        CHECK (out < 0.1 * in);
+    }
+    folder.deleteRecursively();
+    zygote::models::ModelStore::setFolderOverride ({});
+}
+#endif

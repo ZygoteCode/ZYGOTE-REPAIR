@@ -15,13 +15,26 @@ if (ZYGOTE_FACTORY_PRESET_FILES)
     target_link_libraries(zyrepair_plugin_shared INTERFACE zyrepair_factory_presets)
 endif()
 
+# The trained networks are part of the binary too (Models/README.md).
+file(GLOB ZYGOTE_MODEL_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/Models/*.zrn")
+if (ZYGOTE_MODEL_FILES)
+    juce_add_binary_data(zyrepair_models
+        HEADER_NAME ZygoteRepairModels.h
+        NAMESPACE ZygoteRepairModels
+        SOURCES ${ZYGOTE_MODEL_FILES})
+    set_target_properties(zyrepair_models PROPERTIES FOLDER "ZYGOTE")
+    target_link_libraries(zyrepair_plugin_shared INTERFACE zyrepair_models)
+endif()
+
 target_sources(zyrepair_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor/PluginProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor/PluginEditor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Assistant/AssistantSession.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Assistant.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelStore.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Controls.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Displays.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/Models.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Rack.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Routing.cpp"
