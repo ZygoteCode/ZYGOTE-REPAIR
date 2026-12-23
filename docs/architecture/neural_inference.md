@@ -37,6 +37,9 @@ nuclei SSE2 e AVX2 scelti all'avvio, risultati identici. Nessuna allocazione dop
 | processore senza AVX2 | versione SSE2, stesso risultato, più lenta |
 | frequenza diversa da 48 kHz | le bande si ricalcolano in hertz sulla trasformata attuale |
 | cambio di motore durante l'ascolto | dissolvenza verso l'originale, nuovo piano, ritorno |
+| taglio, gate, silenzio digitale | la rete aspetta: pavimento e memoria restano quelli di prima, e ripartono con il suono |
+
+L'ultima riga vale mezzo decibel: senza, dopo ogni silenzio il pavimento di rumore restava per molti secondi quello degli zeri, e ogni riproduzione comincia da un silenzio.
 
 Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede un modello completo o nessuno.
 

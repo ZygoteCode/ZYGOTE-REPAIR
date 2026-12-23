@@ -1,10 +1,10 @@
 # Analisi della concorrenza
 
-Ricognizione documentale del 22 dicembre 2026 per ZYGOTE REPAIR. Le fonti sono manuali ufficiali, pagine dei produttori, stampa di settore e forum.
+Ricognizione documentale del 22 e 23 dicembre 2026 per ZYGOTE REPAIR. Le fonti sono manuali ufficiali, pagine dei produttori, stampa di settore e forum.
 
 ## Nessuna misura comparativa
 
-Non è ancora stata fatta alcuna misura comparativa né alcuna prova d'ascolto, e in questo documento non ne viene riportata nessuna. Il documento descrive funzioni, formati, latenze dichiarate o riferite e limiti documentati. Non dice quale prodotto suoni meglio.
+Questo documento non riporta misure comparative. Confronti con alcuni prodotti installati sono stati fatti in privato, con le stesse registrazioni e la latenza dichiarata; restano locali, perché alcune licenze ne limitano la pubblicazione. Prove d'ascolto con un gruppo di persone non ne sono ancora state fatte. Il documento descrive funzioni, formati, latenze dichiarate o riferite e limiti documentati. Non dice quale prodotto suoni meglio.
 
 ## Convenzioni
 
@@ -70,6 +70,19 @@ Il manuale non pubblica cifre in ms o campioni. L'unica eccezione dichiarata è 
 | X-Click | de-click | 2624 campioni |
 | DeBreath | de-breath | 32384 campioni a 44,1/48 kHz; 64768 a 88,2/96 kHz |
 | X-Crackle, X-Hum, DeEsser, NS1 | de-crackle, de-hum, de-ess, de-noise | manuali non letti |
+
+## FabFilter
+
+Nessun prodotto dichiarato per il restauro: nell'[elenco](https://www.fabfilter.com/products) l'unico che tocca uno dei dodici problemi è un de-esser.
+Pagine lette il 23 dicembre 2026.
+
+- [Pro-DS](https://www.fabfilter.com/products/pro-ds-de-esser-plug-in): due rilevatori, *Single Vocal* (riconosce le sibilanti di una voce sola) e *Allround* (soglia su una
+  fascia fra 2 e 20 kHz, per mix interi). Riduzione su tutta la banda oppure solo sugli acuti con divisione a fase lineare. Ascolto del solo tratto rilevato, side-chain esterno, solo centro o solo lati.
+- Latenza ([manuale](https://www.fabfilter.com/help/pro-ds/using/advancedcontrols)): zero senza anticipo, a banda intera e senza sovracampionamento; con l'anticipo acceso 15 ms, più un
+  piccolo resto per divisione di banda e sovracampionamento (2 o 4 volte). Il manuale indica circa 10 ms di anticipo come tipici per la voce.
+- [Pro-Q 4](https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in): equalizzatore dinamico con dinamica spettrale, che agisce solo sulle frequenze oltre la soglia. Può domare una risonanza o un ronzio a mano; il produttore non
+  lo presenta come riduzione di rumore. [Pro-G](https://www.fabfilter.com/products/pro-g-gate-expander-plug-in): gate ed expander, anticipo fino a 10 ms; può chiudere le pause, non togliere il rumore sotto la voce.
+- Che cosa insegna: comandi pochi e leggibili, ascolto di ciò che si rileva, latenza dichiarata caso per caso.
 
 ## Accentize
 
@@ -183,6 +196,7 @@ NR de-noise, REV de-reverb, CLK de-click, MTH mouth de-click, BRT de-breath, ESS
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | iZotope RX 12 | S | S | S | S | S | S | S | S | S | S | S | S | DAW e editor; de-wind solo editor |
 | Waves | S | S | S | ? | S | S | - | - | S | S | - | - | DAW |
+| FabFilter | - | - | - | - | - | S | - | - | - | - | - | - | DAW |
 | Accentize | S | S | - | - | - | - | - | - | - | - | - | - | DAW |
 | Acon Digital | S | S | S | ? | - | ? | S | P (batteria) | S | S | S | P | DAW |
 | CEDAR | S | P | S | ? | - | - | S | - | S | S | - | P | DAW |
