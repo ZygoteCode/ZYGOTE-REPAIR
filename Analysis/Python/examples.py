@@ -1,0 +1,96 @@
+"""Recordings before and after, for people who want to hear before they install.
+
+    python Analysis/Python/examples.py [folder]        default: dist/audio-examples
+
+Voices: speakers of the VCTK corpus that no network was trained on. Every example is the first one that comes out of its seed, with the
+factory settings of the modules it names; nothing was chosen by ear."""
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ML"))
+import numpy as np
+import soundfile as sf
+
+from zr import defects as D, material as M, situations as S
+from zr.render import ROOT, Job, networks, render
+
+FS = 48000
+
+
+def speakers():
+    from zygote_ml.prepare import DATA, share
+    files = {}
+    for p in sorted((DATA / "vctk").glob("*/*.flac")):
+        if share(p.parent.name, 14) == 3:
+            files.setdefault(p.parent.name, []).append(p)
+    return files
+
+
+def voice(name, files, seconds=8.0, seed=0):
+    r, x = np.random.default_rng(seed), [np.zeros(int(0.5 * FS))]
+    while sum(map(len, x)) < seconds * FS:
+        y = np.asarray(M.load(files[int(r.integers(len(files)))]), np.float64)
+        e = D.envelope(y, 0.02)
+        on = np.flatnonzero(e > 0.03 * e.max())
+        x += [y[max(0, on[0] - 2400): on[-1] + 4800], np.zeros(int(0.45 * FS))]
+    x = np.concatenate(x)[: int(seconds * FS)]
+    x = S.filtered(x, "high", 60)
+    return x * 0.09 / D.active_rms(x)
+
+
+def main():
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "audio-examples"
+    out.mkdir(parents=True, exist_ok=True)
+    people = speakers()
+    names = sorted(people)
+    noise = lambda kind, x, r, db: np.asarray(S.surroundings(kind, len(x), r), np.float64)[: len(x)] * 1.0
+    under = lambda n, x, db: n / D.rms(n) * D.active_rms(x) * 10 ** (-db / 20)
+    room = lambda x, k, t60, drr: np.asarray(D.room(x.astype(np.float32), np.random.default_rng(k), t60=t60, drr_db=drr, early_ms=50.0)[0], np.float64)
+
+    def example(k):
+        r = np.random.default_rng(k)
+        x = voice(names[k % len(names)], people[names[k % len(names)]], seed=k)
+        f = x.astype(np.float32)
+        if k == 0:
+            return "street noise", x + under(noise("street", x, r, 0), x, 9), {"noiseOn": 1}, "De-Noise"
+        if k == 1:
+            return "keyboard and fan", x + under(noise("typing", x, r, 0), x, 12) + under(noise("fan", x, r, 0), x, 16), {"noiseOn": 1}, "De-Noise"
+        if k == 2:
+            return "bare room", room(x, k, 0.8, -1.0), {"reverbOn": 1}, "De-Reverb"
+        if k == 3:
+            return "wind", x + under(D.wind(len(x), r)[0], x, 2), {"windOn": 1}, "De-Wind"
+        if k == 4:
+            return "plosives", x + D.plosives(f, r, 5, (0, 6))[0], {"plosiveOn": 1}, "De-Plosive"
+        if k == 5:
+            top = 0.28 * np.abs(x).max()
+            return "clipping", np.clip(x, -top, top) * 0.5 / top, {"clipOn": 1, "clipMethod": 3}, "De-Clip, Hybrid"
+        if k == 6:
+            return "clicks and crackle", x + D.clicks(len(x), r, 3.0)[0] * D.active_rms(x) / 0.08 + D.crackle(len(x), r)[0] * D.active_rms(x) / 0.08, {"clickOn": 1, "crackleOn": 1}, "De-Click, De-Crackle"
+        if k == 7:
+            return "mains hum", x + under(D.hum(len(x), r, 50.02, 24)[0], x, 12), {"humOn": 1}, "De-Hum"
+        if k == 8:
+            return "mouth clicks and breaths", x + D.mouth(f, r, 4.0)[0] + D.breaths(f, r, 3, (-18, -12))[0], {"mouthOn": 1, "breathOn": 1}, "Mouth De-Click, De-Breath"
+        y = room(x + D.plosives(f, r, 3, (-2, 4))[0], k, 0.5, 2.0)
+        y = y + under(noise("computer", y, r, 0), y, 16) + under(D.hum(len(y), r, 50.0, 16)[0], y, 20)
+        return "home recording: room, computer, hum, plosives", y, {"humOn": 1, "plosiveOn": 1, "noiseOn": 1, "reverbOn": 1}, "De-Hum, De-Plosive, De-Noise, De-Reverb"
+
+    items = [example(k) for k in range(10)]
+    done = render([Job(np.asarray(y * min(1.0, 0.9 / np.abs(y).max()), np.float32), sets=s, nets=networks()) for _, y, s, _ in items], 3)
+    text = ["ZYGOTE REPAIR, audio examples", "", "Factory settings of the modules named, one instance, Balanced quality. The defects were added to clean recordings;", "speakers and defects are the first that came out of the generator, not the best.", ""]
+    for k, ((name, y, _, modules), z) in enumerate(zip(items, done)):
+        y = y * min(1.0, 0.9 / np.abs(y).max())
+        stem = f"{k + 1:02d} {name.split(':')[0]}"
+        sf.write(out / f"{stem} - before.wav", y, FS, subtype="PCM_16")
+        sf.write(out / f"{stem} - after.wav", np.clip(z, -1, 1), FS, subtype="PCM_16")
+        text.append(f"{k + 1:02d}  {name}: {modules}. Voice: VCTK {names[k % len(names)]}")
+    text += ["", "Voices: CSTR VCTK Corpus 0.92, J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, CC BY 4.0,", "https://doi.org/10.7488/ds/2645, cut, joined and mixed with defects. Noises, breaths and mouth clicks: partly recordings of",
+             "Freesound contributors (CC0), partly synthetic."]
+    (out / "CREDITS.txt").write_text("\n".join(text) + "\n", encoding="utf-8", newline="\r\n")
+    print("\n".join(text[5:15]))
+
+
+if __name__ == "__main__":
+    main()
