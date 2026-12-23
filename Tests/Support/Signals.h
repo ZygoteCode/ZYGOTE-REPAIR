@@ -101,4 +101,39 @@ inline double snrDb (const std::vector<float>& reference, const std::vector<floa
     return 10.0 * std::log10 (r / e);
 }
 
+/** Noise bursts shaped by a raised cosine: centre frequency through a two-pole resonance. */
+inline void burst (std::vector<float>& x, int at, int length, double hz, double width, double fs, float peak, std::uint32_t seed)
+{
+    const auto w = gaussian (length, seed, 1.0f);
+    const double r = std::exp (-3.14159265358979323846 * width / fs), a1 = -2.0 * r * std::cos (2.0 * 3.14159265358979323846 * hz / fs), a2 = r * r;
+    double y1 = 0, y2 = 0, top = 1e-9;
+    std::vector<double> s ((size_t) length);
+    for (int i = 0; i < length; ++i)
+    {
+        const double y = w[(size_t) i] - a1 * y1 - a2 * y2;
+        y2 = y1;
+        y1 = y;
+        s[(size_t) i] = y * std::pow (std::sin (3.14159265358979323846 * (i + 0.5) / length), 0.5);
+        top = std::max (top, std::abs (s[(size_t) i]));
+    }
+    for (int i = 0; i < length; ++i)
+        x[(size_t) (at + i)] += (float) (peak * s[(size_t) i] / top);
+}
+
+/** A whisper: syllables of noise around two formants, some with a bright beginning, and nothing with a pitch. */
+inline std::vector<float> whispered (int n, double fs)
+{
+    std::vector<float> x ((size_t) n, 0.0f);
+    const auto samples = [fs] (double seconds) { return (int) std::lround (seconds * fs); };
+    for (int k = 0; samples (0.32 * k + 0.25) < n; ++k)
+    {
+        const int at = samples (0.32 * k + 0.02);
+        burst (x, at, samples (0.2), 700.0 + 150.0 * (k % 4), 500.0, fs, 0.05f, (std::uint32_t) (100 + k));
+        burst (x, at, samples (0.2), 1900.0 + 200.0 * (k % 3), 900.0, fs, 0.04f, (std::uint32_t) (200 + k));
+        if (k % 3 == 0)
+            burst (x, at, samples (0.09), 6000.0, 2500.0, fs, 0.08f, (std::uint32_t) (300 + k));
+    }
+    return x;
+}
+
 } // namespace zygote::test

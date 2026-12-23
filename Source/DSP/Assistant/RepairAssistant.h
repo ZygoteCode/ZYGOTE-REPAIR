@@ -35,6 +35,7 @@ struct VoiceSummary
     float voiceDb = -120.0f, noiseDb = -120.0f; // level while somebody speaks, and in the pauses
     float spoken = 0.0f;                        // share of the time with a voice
     float pitch = 0.0f;                         // median, Hz
+    bool whispered = false;                     // speaks without a pitch
 };
 
 /** One proposal: a module and the settings that suit what was measured. */

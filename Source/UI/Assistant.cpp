@@ -166,7 +166,7 @@ void AssistantView::show()
         h = applied ? "Applied" : (count > 0 ? "Proposal" : (rows.empty() ? "Nothing to repair" : "Nothing necessary"));
         if (applied)
             m << "The settings from before are in the other slot: compare with A and B. UNDO takes the whole step back.\n";
-        m << "Voice " << juce::roundToInt (v.voiceDb) << " dB, pauses " << juce::roundToInt (v.noiseDb) << " dB";
+        m << (v.whispered ? "Whisper " : "Voice ") << juce::roundToInt (v.voiceDb) << " dB, pauses " << juce::roundToInt (v.noiseDb) << " dB";
         if (report->voiceAfter.noiseDb > -119.0f && count > 0)
             m << " (after: " << juce::roundToInt (report->voiceAfter.noiseDb) << " dB)";
         m << ".\n" << count << (count == 1 ? " module" : " modules") << ", latency " << juce::roundToInt (1000.0 * report->latency / processor.getEngineSampleRate()) << " ms, "

@@ -141,14 +141,19 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
         return false;
 
     // The voice: level of the frames with a pitch, and of the pauses. The analysis hears the input of the engine.
-    double speech = 0.0, silence = 0.0;
-    int spoken = 0, quiet = 0, all = 0;
+    double speech = 0.0, silence = 0.0, anything = 0.0;
+    int spoken = 0, quiet = 0, lively = 0, all = 0;
     std::vector<float> pitches, floors;
     const auto& v = engine.voice();
     for (std::int64_t t = std::max<std::int64_t> (skip, n - (std::int64_t) (20.0 * fs)); t < n; t += v.hopSize(), ++all)
     {
         const auto& f = v.at (t);
         floors.push_back (f.noiseDb);
+        if (f.active > 0.5f)
+        {
+            anything += dbToPower (f.levelDb);
+            ++lively;
+        }
         if (f.active > 0.5f && f.voicing > 0.5f)
         {
             speech += dbToPower (f.levelDb);
@@ -161,10 +166,12 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
             ++quiet;
         }
     }
-    const double level = spoken > 0 ? speech / spoken : 1.0e-6;
+    // Somebody who whispers has no pitch: everything above the floor is the voice.
+    e.voice.whispered = lively > all / 10 && spoken < lively / 25;
+    const double level = e.voice.whispered ? anything / lively : (spoken > 0 ? speech / spoken : 1.0e-6);
     e.voice.voiceDb = (float) powerToDb (level + 1.0e-12);
     e.voice.noiseDb = quiet > 8 ? (float) powerToDb (silence / quiet + 1.0e-12) : middle (floors);
-    e.voice.spoken = (float) spoken / (float) std::max (1, all);
+    e.voice.spoken = (float) (e.voice.whispered ? lively : spoken) / (float) std::max (1, all);
     e.voice.pitch = middle (pitches);
 
     auto& r = e.reading;
@@ -218,6 +225,8 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     else if (! values.empty())
         r.value = middle (std::vector<float> (values.begin() + (std::ptrdiff_t) (values.size() / 2), values.end()));
     r.severity = RepairAssistant::severityOf (m, r);
+    if (e.voice.whispered && (m == ModuleId::DeBreath || m == ModuleId::DeEss))
+        r.severity = 0.0f; // a whisper consists of what these two lower
     return true;
 }
 

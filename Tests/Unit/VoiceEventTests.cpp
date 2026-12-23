@@ -20,25 +20,6 @@ std::vector<float> plus (std::vector<float> a, const std::vector<float>& b)
     return a;
 }
 
-/** Noise bursts shaped by a raised cosine: centre frequency through a two-pole resonance. */
-void burst (std::vector<float>& x, int at, int length, double hz, double width, double fs, float peak, std::uint32_t seed)
-{
-    const auto w = gaussian (length, seed, 1.0f);
-    const double r = std::exp (-kPi * width / fs), a1 = -2.0 * r * std::cos (2.0 * kPi * hz / fs), a2 = r * r;
-    double y1 = 0, y2 = 0, top = 1e-9;
-    std::vector<double> s ((size_t) length);
-    for (int i = 0; i < length; ++i)
-    {
-        const double y = w[(size_t) i] - a1 * y1 - a2 * y2;
-        y2 = y1;
-        y1 = y;
-        s[(size_t) i] = y * std::pow (std::sin (kPi * (i + 0.5) / length), 0.5);
-        top = std::max (top, std::abs (s[(size_t) i]));
-    }
-    for (int i = 0; i < length; ++i)
-        x[(size_t) (at + i)] += (float) (peak * s[(size_t) i] / top);
-}
-
 int samples (double seconds, double fs) { return (int) std::lround (seconds * fs); }
 
 /** The syllables of voice() last 220 ms and start every 320 ms: pause k starts at 0.32 k + 0.22 s. */
@@ -237,16 +218,7 @@ TEST_CASE ("A whisper is no row of breaths, and its consonants are no sharp S", 
 {
     const double fs = 48000.0;
     const int n = samples (9.0, fs), from = samples (3.0, fs);
-    // Syllables of noise around two formants, some with a brighter beginning, and nothing with a pitch.
-    std::vector<float> whisper ((size_t) n, 0.0f);
-    for (int k = 0; 0.32 * k + 0.25 < 9.0; ++k)
-    {
-        const int at = samples (0.32 * k + 0.02, fs);
-        burst (whisper, at, samples (0.2, fs), 700.0 + 150.0 * (k % 4), 500.0, fs, 0.05f, (std::uint32_t) (100 + k));
-        burst (whisper, at, samples (0.2, fs), 1900.0 + 200.0 * (k % 3), 900.0, fs, 0.04f, (std::uint32_t) (200 + k));
-        if (k % 3 == 0)
-            burst (whisper, at, samples (0.09, fs), 6000.0, 2500.0, fs, 0.08f, (std::uint32_t) (300 + k));
-    }
+    const auto whisper = whispered (n, fs);
     const auto change = [&] (const std::vector<float>& x, Param on) {
         const auto y = render (with ({ { on, 1 } }), x, x, fs);
         std::vector<float> d ((size_t) n);

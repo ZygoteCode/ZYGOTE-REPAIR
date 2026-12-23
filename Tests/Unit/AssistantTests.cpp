@@ -120,6 +120,24 @@ TEST_CASE ("The assistant tells rounded peaks from flat ones", "[assistant]")
     CHECK (r.after[(size_t) ModuleId::DeClip].spread > r.before[(size_t) ModuleId::DeClip].spread + 1.0f);
 }
 
+TEST_CASE ("The assistant knows a whisper", "[assistant][whisper]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs);
+    auto x = whispered (n, fs);
+    const auto hiss = gaussian (n, 3, 0.00003f);
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] += hiss[(size_t) i];
+    const auto r = examine (x, x, fs);
+    INFO (readings (r) << "voice " << r.voice.voiceDb << " dB, pauses " << r.voice.noiseDb << " dB");
+    REQUIRE (r.valid);
+    CHECK (r.voice.whispered);
+    CHECK (r.voice.voiceDb > r.voice.noiseDb + 30.0f);
+    CHECK_FALSE (used (r, ModuleId::DeBreath));
+    CHECK_FALSE (used (r, ModuleId::DeEss));
+    CHECK_FALSE (used (r, ModuleId::DeNoise));
+}
+
 TEST_CASE ("The assistant keeps the settings it is not asked about, can be stopped, and refuses too little sound", "[assistant]")
 {
     const double fs = 44100.0;
