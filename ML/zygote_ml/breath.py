@@ -85,6 +85,8 @@ def scenes(voices, rng, held_out):
         X = np.fft.rfft(y)
         f = np.maximum(np.fft.rfftfreq(len(y), 1 / FS), 60)
         y = np.fft.irfft(X * (f / 1000) ** (rng.uniform(-3, 3) / 6.02), len(y))
+        if rng.random() < 0.3:  # calls, old files, encoders
+            y = D.narrowed(y, 3400 * 5 ** rng.random())
         y *= 0.06 / D.active_rms(y)
         out.append(((y * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32), l["events"], other, t60))
     return out
@@ -141,7 +143,7 @@ def part(job):
     return np.concatenate(X), np.concatenate(Y), np.concatenate([np.full(len(y), first + i) for i, y in enumerate(Y)])
 
 
-def make(workers=4):
+def make(workers=2):
     from concurrent.futures import ProcessPoolExecutor
     t = time.time()
     speakers = SC.vctk(104, 9.0, seed=71)

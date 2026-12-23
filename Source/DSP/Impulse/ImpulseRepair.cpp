@@ -524,9 +524,17 @@ double ImpulseRepair::fallback (Channel& c, int start, int length) noexcept
 void ImpulseRepair::apply (Channel& c, int start, int length) noexcept
 {
     float* x = c.x.data();
+    // A long gap in a signal the model hardly knows can come back many times too loud. What was under a disturbance was not much
+    // louder than its surroundings, and never louder than both together.
+    float around = 0.0f;
+    const int span = length + 64;
+    for (int i = std::max (0, start - span); i < start; ++i)
+        around = std::max (around, std::abs (x[i]));
+    for (int i = start + length; i < std::min (total(), start + length + span); ++i)
+        around = std::max (around, std::abs (x[i]));
     for (int i = 0; i < length; ++i)
     {
-        const double target = solution[(std::size_t) i];
+        const double most = std::max (4.0 * around, (double) std::abs (x[start + i])), target = std::clamp (solution[(std::size_t) i], -most, most);
         if (! std::isfinite (target))
             continue;
         const float change = set.reduction * (float) (target - x[start + i]);

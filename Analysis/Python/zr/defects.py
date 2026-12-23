@@ -10,7 +10,7 @@ import functools
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import butter, fftconvolve, lfilter, resample_poly, sosfilt
+from scipy.signal import butter, fftconvolve, firwin, lfilter, resample_poly, sosfilt
 
 from . import material as M
 
@@ -344,6 +344,12 @@ def room(x, rng, t60=None, drr_db=None, early_ms=30.0):
     y = fftconvolve(x, h)[: len(x)]
     d = fftconvolve(x, e)[: len(x)]
     return y.astype(np.float32), d.astype(np.float32), {"t60": t60, "drr_db": drr_db, "early_ms": early_ms}
+
+
+def narrowed(x, hz):
+    """What a converter to a lower rate or an encoder leaves: nothing above hz, no delay."""
+    h = firwin(1601, hz / (FS / 2), window=("kaiser", 9))
+    return fftconvolve(np.asarray(x, np.float64), h, "same")
 
 
 def bleed(x, other, rng, level_db=-12.0, t60=0.3):

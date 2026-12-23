@@ -205,7 +205,8 @@ void ZygoteRepairEditor::refreshFromProcessor()
         const double rate = feed.sampleRate();
         const auto db = [] (float v) { return v > -100.0f ? juce::String (v, 1) + " dB" : juce::String ("-"); };
         const juce::String left = "VOICE " + db (t.speechDb) + "     NOISE " + db (t.noiseDb) + "     SNR " + (t.snrDb > 0.0f ? juce::String (juce::roundToInt (t.snrDb)) + " dB" : juce::String ("-"))
-                                  + "     PITCH " + (t.voicing > 0.5f && t.f0 > 0.0f ? juce::String (juce::roundToInt (t.f0)) + " Hz" : juce::String ("-"));
+                                  + "     PITCH " + (t.voicing > 0.5f && t.f0 > 0.0f ? juce::String (juce::roundToInt (t.f0)) + " Hz" : juce::String ("-"))
+                                  + (t.bandwidth > 0.0f ? "     ENDS AT " + juce::String (0.001 * t.bandwidth, 1) + " kHz" : juce::String());
         float load = 0.0f;
         for (const float l : t.load)
             load += l;

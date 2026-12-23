@@ -802,6 +802,7 @@ void RepairEngine::processChunk (float* const* io, int channels, const float* co
     tele.snrDb = v.speechLevelDb - v.noiseDb;
     tele.voicing = v.voicing;
     tele.f0 = v.f0;
+    tele.bandwidth = analyzer.bandwidth();
     tele.gainMatchDb = (float) gainToDb (matchGain);
     const double lr = std::exp (-seconds / 0.5);
     for (int m = 0; m < kNumModules; ++m)

@@ -91,6 +91,7 @@ public:
     {
         float inputDb = -120.0f, outputDb = -120.0f, inputPeak = 0.0f, outputPeak = 0.0f;
         float speechDb = -60.0f, noiseDb = -120.0f, snrDb = 0.0f, voicing = 0.0f, f0 = 0.0f, gainMatchDb = 0.0f;
+        float bandwidth = 0.0f; // Hz, where the recording ends; 0: it uses the whole band
         int latency = 0;
         std::array<float, kNumModules> reductionDb {}, activity {}, value {}, load {};
         std::array<int, kNumModules> moduleLatency {}, upstream {};

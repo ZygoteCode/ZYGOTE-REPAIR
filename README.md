@@ -2,65 +2,148 @@
 
 **Restore What Matters. Preserve What Makes It Real.**
 
-An audio restoration suite in **one VST3 plug-in**: twelve repair modules that share one analysis, one
-spectral transform and one latency budget. C++20, JUCE, free software (AGPL-3.0).
+Audio restoration in **one VST3 plug-in**: twelve repair modules that share one analysis, one spectral transform and one
+latency budget, four neural networks trained for this project, and an assistant that measures a recording and explains what
+it proposes. C++20, JUCE, free software (AGPL-3.0). Windows 10/11 x64.
 
-> **Status: in development, no release yet.** The engine, the VST3 shell and the signal processing of all twelve
-> modules work and are tested; the neural modes and the interface are being built. This page describes what
-> exists; planned parts are marked as planned.
+![Overview](docs/images/overview.png)
 
-## Modules
+## Twelve modules
 
-| Module | State |
-|---|---|
-| De-Noise | working (statistical engine; neural mode planned) |
-| De-Click | working (digital, vinyl and thump modes) |
-| De-Crackle | working |
-| De-Hum | working |
-| De-Plosive | working |
-| Mouth De-Click | working (neural detector planned) |
-| De-Breath | working: natural, controlled, remove (neural detector planned) |
-| De-Ess | working: wide, split, spectral, hybrid |
-| De-Clip | working: smooth, autoregressive, sparse, hybrid; finds the clipping level by itself |
-| De-Wind | working (neural mode planned) |
-| De-Bleed | working: side-chain reference, learned profile, blind gate |
-| De-Reverb | working, being tuned: linear prediction, bank of room models, stereo ambience (neural mode planned) |
+| Module | What it does | Engines |
+|---|---|---|
+| **De-Noise** | steady and changing noise | statistical, neural, hybrid |
+| **De-Reverb** | the tail of a room | linear prediction with a bank of room models, neural, hybrid |
+| **De-Wind** | moving air, low rumble | level times shape of the turbulence, neural, hybrid |
+| **De-Plosive** | blasts of P, B and T | bank of burst shapes, four-band filter (lowest latency), neural |
+| **De-Bleed** | other sources in the microphone | side-chain reference, learned spectra, blind gate, neural without a reference |
+| **De-Clip** | overloaded peaks; finds the level by itself | smooth, autoregressive, sparse, hybrid |
+| **De-Click** | clicks, scratches, knocks | standard, digital, vinyl, thump |
+| **De-Crackle** | dense ticks | vinyl, voice, music |
+| **De-Hum** | mains hum with up to 48 harmonics, tracked | zero latency |
+| **Mouth De-Click** | tongue and lips | small network decides where, the repair is signal processing |
+| **De-Breath** | natural, controlled, remove | small network decides where |
+| **De-Ess** | six functions; two are the complete engine of ZYGOTE DEESS | leveler, adaptive, wide, split, spectral, hybrid |
 
-Every module can be switched, soloed, listened to (what it removes), reordered, mixed and placed in one of two
-parallel lanes.
+Every module can be switched, soloed, bypassed, mixed, reordered, moved into one of two parallel lanes, and played as *only what
+it takes away*.
+
+## Repair assistant
+
+Play some seconds and press ANALYSE. The assistant goes through the recording one kind of defect after the other, each measured by
+the detector of its own module after the earlier ones have been repaired. It proposes a chain, says why, runs that chain on a copy
+and shows what is left of every defect, the latency and the measured load. Nothing changes before you press APPLY; the settings
+from before wait in the other A/B slot. It knows a whisper, and it notices when the two sides of a stereo file are two recordings (two people, two
+microphones): every module then works on each side by itself. Where nobody speaks or sings it measures as for music and leaves out the modules
+that listen for a mouth.
+
+![Assistant](docs/images/assistant.png)
+
+## Networks and signal processing, side by side
+
+Four networks of 1.5 million weights each were trained from scratch on one RTX 2060 in one night, with openly licensed data only (VCTK, TSP,
+VocalSet, the CC0 Freesound part of the DNS Challenge, MOTUS rooms). They run on the processor, inside the common spectral transform,
+with 8-bit weights and integer sums: no graphics card, no other program, no internet.
+
+- **Neural** lets the network decide alone. It is the default of De-Noise.
+- **Hybrid** keeps the signal processing beside it, answering the same frame. What is neither a voice nor steady noise (laughter, effects,
+  music) is lowered less.
+- In **De-Reverb** the two work one on top of the other, by default: a linear prediction takes out what follows from the past, with its phase, and
+  the network cleans what no prediction reaches. Neither gets as far alone.
+- In **Live** quality both always work together: a network alone would come 8 ms late for the beginning of a sound.
+- With **Content: Music** or *Mixed* the signal processing works in their place, and the panel says so. The networks know voices, spoken and sung.
+
+A network takes away what it has never heard. So whispering, breathing, two people at once, robot voices and overdriven microphones were built
+into the training, and are [checked separately](docs/validation/voice_results.md).
+
+The MODELS view shows where every network comes from and what it was measured to do. A model is used only after its checksum, its structure and
+its own test frames have been verified on your computer.
+
+@@MEASURED@@
 
 ## What is different
 
-- **Shared look-ahead.** The voice analysis runs once, on the input of the engine. A module that comes after a
-  delay reads the shared analysis ahead of its own signal and pays for look-ahead only once.
-- **Fused spectral modules.** Neighbouring spectral modules (noise, reverb, bleed, wind) work inside the *same*
-  short-time transform: four modules cost the latency of one.
-- **Impulse repair as estimation.** Under a click the signal is still there, with something added. De-Click
-  estimates the size of the disturbance and takes it off, instead of throwing the samples away and guessing them;
-  the limits of the damaged region are the ones that maximise the exact likelihood of the model.
-- **Noise estimation with a finite memory.** The noise floor is read inside short pauses of dense speech, where
-  recursive averages still hear the voice.
-- **Untouched means untouched.** De-Click, De-Plosive, De-Ess, De-Breath and Mouth De-Click return the input bit for
-  bit (delayed by their latency) wherever they find nothing to repair.
-- **Nothing is hidden.** Latency is reported to the host and shown per module; every module can play only what it
-  removes.
+- **Shared look-ahead.** The voice analysis runs once, on the input. A module that comes after a delay reads it ahead of its own
+  signal and pays for look-ahead only once.
+- **Fused spectral modules.** Neighbouring spectral modules work inside the same transform: four of them cost the latency of one.
+- **Impulse repair as estimation.** Under a click the signal is still there with something added. De-Click estimates the
+  disturbance and takes it off instead of guessing the samples; and it knows the release of a P, T or K from a click.
+- **Two reconstructions check each other.** Hybrid De-Clip rebuilds the peaks twice, with nothing in common but the known samples. Where
+  the two disagree they are wrong, and that much is taken out.
+- **Wind is a level times a shape.** Below 60 Hz there is no voice, so the level of a gust is always heard there; the shape of its
+  spectrum hardly changes, and an unsteady problem becomes a steady one.
+- **Real files.** Hardly any recording that needs repair comes straight from a converter. De-Clip finds a clipping level that resampling or an
+  encoder has blurred; De-Click and De-Crackle work at the rate a call or an old file really has; silence, cuts, offsets, very low levels and empty
+  channels do not lead any module astray.
+- **Untouched means untouched.** Impulse and voice-event modules return the input bit for bit wherever they find nothing.
+- **Nothing is hidden.** Latency is reported to the host and shown per module; figures in the interface are measured, not drawn.
+
+## Latency
+
+| At 48 kHz | Live | Balanced | Studio |
+|---|---|---|---|
+| all spectral modules together, signal processing | 5.3 ms | 21.3 ms | 42.7 ms |
+| the same with networks | 5.3 ms | 32 ms | 32 ms |
+| De-Hum | 0 | 0 | 0 |
+| De-Click | 5 ms | 8 ms | 9 ms |
+
+## Presets
+
+@@PRESETS@@ factory presets in ten categories. Each belongs to a situation with recordings of its own: its settings were searched on
+some of them and checked on others with different voices, noises and rooms
+([figures](docs/validation/preset_results.md)). A preset that did not help was not written.
+
+## Installing
+
+1. Download the ZIP of the [latest release](https://github.com/ZygoteCode/ZYGOTE-REPAIR/releases/latest).
+2. Copy the whole `ZYGOTE REPAIR.vst3` folder to `C:\Program Files\Common Files\VST3\` (needs administrator rights).
+3. Rescan the plug-ins of your host.
+
+The binaries are not code-signed. No Visual C++ redistributable is needed. Mono, stereo, mono to stereo; 44.1 to 192 kHz; optional
+side-chain for De-Bleed.
+
+## Limits
+
+- What was not recorded cannot come back. Where a repair is a guess, the documentation says so.
+- The figures are automatic measures on speech with known damage. They do not replace listening, and no listening test with a panel
+  has been made yet.
+- The networks know voices. For music choose *Content: Music*: noise, hum, clicks, crackle and clipping are repaired without them. De-Wind,
+  De-Plosive and De-Breath listen for a voice and would take a kick drum for wind; taking a hall away from music hardly works.
+- Very loud babble, a second voice that should go, and sounds like laughter are cases where a network can be wrong: compare with *Hybrid*.
+- Windows VST3 only.
 
 ## Building
 
-Windows 10/11 x64, Visual Studio 2022 (or later) with the C++ workload, CMake 3.25 or later, Ninja.
+Visual Studio 2022 or later with the C++ workload, CMake 3.25 or later, Ninja.
 
 ```powershell
 scripts/fetch_dependencies.ps1
+scripts/build.ps1
+```
+
+The signal-processing library alone, with its tests and the offline renderer, needs no JUCE:
+
+```powershell
 cmake -S . -B build/dsp -G Ninja -DCMAKE_BUILD_TYPE=Release -DZYGOTE_BUILD_PLUGIN=OFF
 cmake --build build/dsp
 build/dsp/Tests/zyrepair_tests.exe
 ```
 
-The machine-learning lab in `ML/` is a separate Python environment. It is not part of the plug-in; datasets are
-downloaded only on an explicit command and are never redistributed (`ML/datasets/registry.json` lists source,
-licence and use of each).
+The training environment in `ML/` is separate and never part of the plug-in. Datasets are downloaded only on an explicit command and are
+not redistributed.
+
+## Documentation
+
+Mathematics of every module: [docs/mathematics](docs/mathematics/dsp_formulation.md). Architecture:
+[core](docs/architecture/zcore_architecture.md), [coordination](docs/architecture/module_coordination.md),
+[routing](docs/architecture/routing_engine.md), [real time](docs/architecture/realtime_engine.md),
+[inference](docs/architecture/neural_inference.md). Networks: [training](docs/machine_learning/training_strategy.md),
+[export](docs/machine_learning/onnx_pipeline.md), [data and licences](docs/datasets/dataset_registry.md). Validation:
+[method](docs/validation/benchmark_strategy.md), [modules](docs/validation/module_results.md),
+[presets](docs/validation/preset_results.md), [listening tests](docs/validation/listening_tests.md). The documents are in Italian.
 
 ## Licence
 
-GNU AGPL-3.0, see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-VST is a registered trademark of Steinberg Media Technologies GmbH.
+GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)). Third-party components:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The trained weights are part of the project and carry the same licence; the sources of
+their training data are listed in the MODELS view and in the dataset registry.

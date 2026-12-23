@@ -452,16 +452,15 @@ bit. Nessuna statistica di curtosi, di proposito.
 **Riconoscerlo: Z-BreathNet.** Una rete piccola (6305 pesi, circa 12 000 moltiplicazioni ogni 5,3 ms) legge 37 valori per frame
 dell'analisi condivisa: 16 unità per frame, poi 32 sui frame di 245 ms di passato e, quando la latenza lo consente, 21 ms
 di futuro. È addestrata da questo progetto (`ML/zygote_ml/breath.py`) su voci VCTK e TSP con respiri e altri rumori veri (Freesound,
-CC0). Su parlanti e respiri mai visti:
+CC0). Su parlanti e respiri mai visti, sei su dieci dentro una stanza e tre su dieci a banda stretta (3,4-17 kHz):
 
-| Rilevatore | AUC respiro contro consonante | Consonanti prese per respiri |
+| Rilevatore | AUC respiro contro consonanti e altri rumori | presi per respiri |
 |---|---|---|
-| Criterio a regole (resta come *DSP*) | 0,785 | - |
-| Z-BreathNet, senza futuro | 0,992 | 1,8 % |
-| Z-BreathNet, con 21 ms di futuro | 0,998 | 0,9 % |
+| Z-BreathNet, senza futuro | 0,986 | 3,2 % |
+| Z-BreathNet, con 21 ms di futuro | 0,988 | 3,1 % |
 
-Nel modulo completo, voci e respiri mai visti, riduzione 18 dB: abbassati di oltre 3 dB 16 respiri su 16 in voci asciutte, 16 su 16 in una stanza da 0,4 s, 10 su 16 in
-una da 1 s.
+(Su sole voci asciutte la prima versione dava 0,992 e 0,998, il criterio a regole che resta come *DSP* 0,785.) Nel modulo completo, voci e respiri mai visti, riduzione 18 dB, abbassati di
+oltre 3 dB: 16 respiri su 16 in voci asciutte, 16 su 16 in una stanza da 0,4 s, 9 su 16 in una da 1 s; il resto del segnale cambia di −90, −63 e −51 dB. In voci che finiscono a 7,8 e 3,8 kHz 16 su 16.
 
 **Sussurro.** Per questo modulo ogni parola sussurrata è un respiro. L'analisi condivisa misura quanta parte del tempo *attivo* ha un'altezza (memoria di 8 s di
 attività: le pause non contano): zero in un sussurro, da 0,2 a 0,9 in ogni altra voce provata, anche con rumore a 16 dB. Sotto 0,04-0,15 De-Breath resta fermo e De-Ess accetta S più forti di 9 dB, perché
@@ -469,7 +468,8 @@ le vocali sussurrate sono deboli per natura.
 
 **Stanze.** Dopo ogni parola la coda di una stanza somiglia a un respiro. La prima versione, addestrata su voci asciutte, ne trovava 27-75 falsi al minuto in
 stanze da 0,3 a 2 s. Ora sei voci su dieci dell'addestramento stanno in una stanza (sintetica o MOTUS) e la coda che segue una parola è un esempio negativo difficile. In stanze da
-0,4 e 1 s il resto del segnale cambia ora di −63 e −59 dB invece di −34 e −30, e i respiri veri trovati restano gli stessi.
+0,4 e 1 s il resto del segnale cambiava così di −63 e −59 dB invece di −34 e −30, con gli stessi respiri veri trovati. Voci a banda stretta nell'addestramento hanno tolto l'ultimo punto debole: a 7,8 kHz
+le S tagliate passavano per respiri (resto −24 dB, ora −84), a 3,8 kHz sfuggivano 7 respiri su 16.
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo

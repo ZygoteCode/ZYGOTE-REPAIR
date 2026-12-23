@@ -62,7 +62,14 @@ TEST_CASE ("Any settings at any time: finite, bounded, no allocation", "[.][soak
         ++engines;
         ParamSet p;
         const int length = (int) (3.0 * fs);
-        const auto speech = voice (length, fs), hiss = gaussian (length, (std::uint32_t) random(), 0.02f);
+        auto speech = voice (length, fs), hiss = gaussian (length, (std::uint32_t) random(), 0.02f);
+        if (engines % 2 == 0 && fs > 40000.0 && fs < 100000.0) // a call, an old file: the engines of the impulses change their rate
+        {
+            static constexpr double kEnds[] { 3800.0, 7800.0, 11000.0, 16000.0 };
+            const double end = kEnds[random() % std::size (kEnds)];
+            speech = lowPassed (speech, end, fs);
+            hiss = lowPassed (hiss, end, fs);
+        }
         std::vector<float> left ((size_t) largest), right ((size_t) largest), sideL ((size_t) largest), sideR ((size_t) largest);
         std::size_t allocations = 0;
         bool finite = true;
@@ -90,8 +97,11 @@ TEST_CASE ("Any settings at any time: finite, bounded, no allocation", "[.][soak
                 if (info.labels != nullptr || info.unit == Unit::Toggle)
                     v = std::floor (unit() * (info.maximum - info.minimum + 0.999)) + info.minimum;
                 p.set (id, v);
-                what += name + "=" + std::to_string (v) + " ";
             }
+            // What is worth knowing if this goes wrong: every control of a module at work that is not where it usually is.
+            for (int k = 0; k < kNumParams; ++k)
+                if (const auto& info = paramInfo ((Param) k); p[(Param) k] != info.defaultValue && (info.module == ModuleId::Global || p.on (commonParam (info.module, Common::On))))
+                    what += std::string (info.id) + "=" + std::to_string (p[(Param) k]).substr (0, 6) + " ";
             e.setParameters (p);
             ++changes;
             const int kind = (int) (random() % 6), n = (int) ((0.2 + 0.8 * unit()) * fs);
