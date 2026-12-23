@@ -63,6 +63,24 @@ Rumore, stanza, respiri, bocca e sibilanti appartengono anche a una registrazion
 cambia finché l'utente non preme APPLY: un solo passo per l'annullamento, impostazioni di prima nell'altro slot A/B. Misure:
 [assistant_results](../validation/assistant_results.md).
 
+## Registrazioni che non sono come le altre
+
+Un modulo tarato su voci pulite a livello normale può fallire in silenzio su registrazioni del tutto comuni. Ognuno di questi casi è stato trovato misurando, e ognuno ha un test:
+
+| Registrazione | Che cosa succedeva | Che cosa succede ora |
+|---|---|---|
+| tagli e silenzio digitale | ronzio e rientri scritti nel silenzio; vento e reti fuori strada per secondi | un silenzio non insegna nulla e resta silenzio |
+| molto bassa (−30, −50 dB) | De-Plosive perdeva due terzi dei colpi | il livello della voce si corregge al primo decimo di secondo |
+| offset costante | quasi ogni modulo dimezzato | tolto prima dei moduli, rimesso dopo (o tolto davvero con De-Hum) |
+| un solo canale pieno | De-Hum e De-Wind quasi fermi | il canale vuoto non ha voce in capitolo |
+| 88-192 kHz da file a 48 | De-Click e De-Crackle fermi | il motore degli impulsi lavora fra 44 e 88 kHz |
+| sussurro | De-Breath abbassava le parole, la rete le toglieva | riconosciuto: nessuna altezza in tutto il tempo attivo |
+| due persone sui due lati | una risposta sola per entrambe | *Dual Mono* dà a ogni lato il suo motore; l'assistente lo propone da solo |
+| riproduzione che parte a metà parola | la prima sillaba si abbassava di 5 dB | la prima stima del rumore sta nelle valli fra le armoniche |
+
+Come ultima difesa, se un filtro impazzisse (uscita oltre 16 volte il fondo scala e 32 volte l'ingresso) si sente subito l'originale e la catena riparte; la vista Performance lo dice.
+Un test casuale (`[soak]`: impostazioni, blocchi, frequenze, ingressi guasti, reti) cerca di farlo accadere e non deve riuscirci.
+
 ## Orologio e grafo dei difetti
 
 Ogni tempo è espresso in campioni dell'**orologio d'ingresso**. Un evento trovato da un modulo a valle si confronta quindi con
