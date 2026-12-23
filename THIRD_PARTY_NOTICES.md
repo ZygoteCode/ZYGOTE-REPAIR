@@ -82,16 +82,60 @@ source tree at the paths listed in that file.
 VST is a registered trademark of Steinberg Media Technologies GmbH. The VST 3 SDK interfaces (3.8.0, MIT licence) are
 included in JUCE.
 
+## Training data of the networks
+
+The networks inside the plug-in were trained by this project. No recording is distributed, neither with the plug-in nor in this repository. The
+weights were learned from:
+
+| Collection | Licence | Attribution |
+|---|---|---|
+| CSTR VCTK Corpus 0.92 | CC BY 4.0 | J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, https://doi.org/10.7488/ds/2645 |
+| TSP Speech Database | BSD style, below | P. Kabal, McGill University |
+| VocalSet 1.1 | CC BY 4.0 | J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, https://zenodo.org/records/1442513 |
+| DNS Challenge 5, full-band noise, Freesound part | CC0 1.0 | Freesound contributors, collected by the Microsoft DNS Challenge |
+| MOTUS, room impulse responses | CC BY 4.0 | G. Götz, S. J. Schlecht, V. Pulkki, Aalto University, https://zenodo.org/records/4923187 |
+
+Changes: the recordings were cut, equalised, played faster or slower, mixed, given synthetic rooms and turned into other kinds of voices
+(ML/zygote_ml/mixer.py). Licence of the TSP Speech Database:
+
+```
+Copyright (c) 2018 Peter Kabal
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+```
+
 ## Development-only tools (not distributed with the plug-in)
 
 | Tool | Licence |
 |---|---|
 | Catch2 3.16.1 (unit tests) | BSL-1.0 |
-| NumPy, SciPy (analysis harness) | BSD-3-Clause |
-| Matplotlib (analysis plots) | Matplotlib licence (PSF-based) |
+| PyTorch (training) | BSD-3-Clause |
+| ONNX, ONNX Runtime (second check of the networks) | Apache-2.0, MIT |
+| NumPy, SciPy, soundfile (analysis) | BSD-3-Clause |
+| pesq (quality measure, wrapper of ITU-T P.862.2 code) | MIT; the ITU code has its own terms |
 
 ## Trademarks
 
-Drawmer is a trademark of Drawmer Electronics; Valley People and Dyna-mite are trademarks of their respective owners; dbx is a trademark of Harman; SSL is a trademark of Solid State Logic; other product names belong to their owners.
-They are mentioned in the documentation only as engineering references. ZYGOTE REPAIR is not affiliated with, endorsed by
-or an emulation of any of these products or companies.
+Product names mentioned in the documentation belong to their owners. They serve only as engineering references. ZYGOTE REPAIR is not
+affiliated with, endorsed by or an emulation of any of these products or companies.
