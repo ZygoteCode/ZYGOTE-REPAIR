@@ -27,11 +27,14 @@ latenza dal thread dei messaggi.
 | | Live | Balanced | Studio |
 |---|---|---|---|
 | stadio spettrale (uno o più moduli fusi) | 256 campioni, 5,3 ms | 1024, 21,3 ms | 2048, 42,7 ms |
+| lo stesso con una rete nel gruppo | 256, 5,3 ms | 1536, 32 ms | 1536, 32 ms |
 | De-Hum | 0 | 0 | 0 |
 | De-Clip, autoregressivo, Lookahead Short / Normal / Long | 192 / 384 / 640 | uguale | uguale |
 
 *Live* usa una finestra asimmetrica: analisi lunga (risoluzione), sintesi corta (ritardo). I moduli nel tempo dichiarano la
 propria latenza secondo i parametri; quando stanno dopo uno stadio con latenza ne risparmiano una parte.
+
+Sopra 88 kHz finestre e passi raddoppiano (stessi millisecondi); De-Click e De-Crackle lavorano internamente fra 44,1 e 88,2 kHz e aggiungono 0,63 ms.
 
 Il motore riporta zero soltanto quando la latenza è zero davvero: tutti i moduli accesi sono senza anticipo.
 

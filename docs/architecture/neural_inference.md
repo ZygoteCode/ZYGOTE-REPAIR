@@ -22,7 +22,7 @@ Un modulo con rete chiede la finestra Balanced e il passo di 256 campioni: su qu
 5. la riduzione massima e le altre manopole del modulo valgono anche qui.
 
 In *Balanced* l'uscita appartiene al frame di due passi prima (10,7 ms): la rete sente già un po' di ciò che segue. In *Live* appartiene al
-frame più nuovo. La latenza dichiarata all'host comprende tutto.
+frame più nuovo. La latenza dichiarata all'host comprende tutto: 256 campioni in Live, 1536 in Balanced (1024 della trasformata più due passi).
 
 ## Motore
 
@@ -44,3 +44,11 @@ Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede
 
 Rete e DSP sbagliano in modo diverso. Il DSP non inventa e non rovina una voce che conosce male, ma non riconosce i rumori che cambiano; la
 rete il contrario. Nelle modalità *Hybrid* i due risultati si combinano nello stesso frame.
+
+**Chi decide, bin per bin.** Il DSP dice da solo quanto è sicuro: dove toglie molto ha riconosciuto rumore stazionario o niente voce, e lì la rete sa
+fare di più (tiene la voce che il DSP coprirebbe); dove non toglie niente c'è una voce chiara, e la mano più prudente è la sua. Con $R$ rapporto fra potenza dopo e
+prima del DSP, mediato su sette bin e sui frame passati, la quota del DSP è
+
+$$ w=0{,}2+0{,}6\;\min\!\left(1,\max\!\left(0,\;1+\frac{10\log_{10}R}{4}\right)\right),\qquad \hat X=w\,X_{DSP}+(1-w)\,X_{rete}. $$
+
+Le due stime condividono frame, finestra e latenza, quindi si sommano con la loro fase.

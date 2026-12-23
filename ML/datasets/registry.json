@@ -30,7 +30,7 @@
     },
     "ace_single": {
       "title": "ACE Challenge corpus, single-microphone room impulse responses and noise",
-      "use": "train", "licence": "CC BY 4.0", "attribution": "Eaton, Gaubitch, Moore, Naylor, Imperial College London, zenodo 6257551",
+      "use": "eval", "licence": "CC BY 4.0", "attribution": "Eaton, Gaubitch, Moore, Naylor, Imperial College London, zenodo 6257551",
       "content": "measured impulse responses of 7 rooms with recorded noise", "kind": "tar.bz2",
       "url": "https://zenodo.org/api/records/6257551/files/ACE_Corpus_RIRN_Single.tbz2/content", "bytes": 417202565, "md5": "d365026b3974a198ef58e8d3e647a415"
     },
@@ -41,7 +41,7 @@
       "url": "https://zenodo.org/api/records/4923187/files/best_of.zip/content", "bytes": 461467032, "md5": "2631fb020ac959754f601b7db2c06b5c"
     },
     "vocalset": {
-      "title": "VocalSet 1.2", "use": "train", "licence": "CC BY 4.0", "attribution": "Wilkins, Seetharaman, Wahl, Pardo, zenodo 1193957",
+      "title": "VocalSet 1.1", "use": "train", "licence": "CC BY 4.0", "attribution": "Wilkins, Seetharaman, Wahl, Pardo, zenodo 1442513",
       "content": "singing, 20 singers", "kind": "local", "local": "../../ZYGOTE-TUNE/Research/Datasets/VocalSet"
     },
     "ptdb": {

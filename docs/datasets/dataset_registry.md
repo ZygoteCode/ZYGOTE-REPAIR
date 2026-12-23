@@ -24,16 +24,16 @@ Le dimensioni sono in unità decimali e, salvo indicazione, sono quelle dell'arc
 | `dns5_freesound`: DNS Challenge 5, rumore full-band, parte Freesound 000 | rumore ambientale e di apparecchi, 48 kHz | CC0 1.0 (parte Freesound) | Microsoft DNS Challenge; contributori di Freesound | [archivio tar.bz2](https://dnschallengepublic.blob.core.windows.net/dns5archive/V5_training_dataset/noise_fullband/datasets_fullband.noise_fullband.freesound_000.tar.bz2) | 3,47 GB |
 | `dns5_freesound_1`: stessa raccolta, parte 001 | come sopra | CC0 1.0 (parte Freesound) | come sopra | [archivio tar.bz2](https://dnschallengepublic.blob.core.windows.net/dns5archive/V5_training_dataset/noise_fullband/datasets_fullband.noise_fullband.freesound_001.tar.bz2) | 0,99 GB |
 | `tsp`: TSP Speech Database | frasi di Harvard, 24 parlanti, 48 kHz | tipo BSD (vedi file di licenza nell'archivio) | P. Kabal, McGill University. Vanno riprodotti l'avviso di copyright e la liberatoria | [48k.zip](https://mmsp.ece.mcgill.ca/Documents/Data/TSP-Speech-Database/48k.zip) | 254 MB |
-| `ace_single`: ACE Challenge, microfono singolo | risposte impulsive misurate di 7 stanze con rumore registrato | CC BY 4.0 | Eaton, Gaubitch, Moore, Naylor, Imperial College London, zenodo 6257551 | [Zenodo](https://zenodo.org/records/6257551), tar.bz2, MD5 nel registro | 417 MB |
 | `motus`: MOTUS, selezione best_of | risposte impulsive di una stanza con arredi variabili | CC BY 4.0 | Götz, Schlecht, Pulkki, Aalto University, zenodo 4923187 | [Zenodo](https://zenodo.org/records/4923187), zip, MD5 nel registro | 461 MB |
-| `vocalset`: VocalSet 1.2 | canto, 20 cantanti | CC BY 4.0 | Wilkins, Seetharaman, Wahl, Pardo, zenodo 1193957 | copia locale già presente, non riscaricata; fonte [Zenodo](https://zenodo.org/records/1193957) | non riportata nel registro (vedi nota) |
+| `vocalset`: VocalSet 1.1 | canto, 20 cantanti | CC BY 4.0 | Wilkins, Seetharaman, Wahl, Pardo, zenodo 1442513 | copia locale già presente (`VocalSet11.zip`), non riscaricata; fonte [Zenodo](https://zenodo.org/records/1442513) | 2,1 GB |
 
-Nota su VocalSet: il registro indica la versione 1.2 con il record 1193957. Le note di ricerca indicano 2,1 GB per quel record e attribuiscono le versioni 1.1 (2,1 GB) e 1.2 (6,0 GB) al record [1442513](https://zenodo.org/records/1442513). Il record effettivamente usato va confermato.
+Le risposte impulsive di `motus` si alternano a stanze sintetiche generate durante l'addestramento; quelle misurate di `ace_single` servono solo per i confronti, mai per tarare o addestrare.
 
 ### Solo valutazione
 
 | Nome | Contenuto | Licenza | Attribuzione | Come si ottiene | Dimensione |
 |---|---|---|---|---|---|
+| `ace_single`: ACE Challenge, microfono singolo | risposte impulsive misurate di 7 stanze con rumore registrato | CC BY 4.0 | Eaton, Gaubitch, Moore, Naylor, Imperial College London, zenodo 6257551 | [Zenodo](https://zenodo.org/records/6257551), tar.bz2, MD5 nel registro | 417 MB |
 | `ptdb`: PTDB-TUG | parlato inglese letto, 20 parlanti, 48 kHz; tenuto fuori del tutto | ODbL 1.0 (la pagina ufficiale indica ODbL con DbCL) | Pirker, Wohlmayr, Petrik, Pernkopf, TU Graz | copia locale già presente; [pagina ufficiale](https://www.spsc.tugraz.at/databases-and-tools/ptdb-tug-pitch-tracking-database-from-graz-university-of-technology.html) | non riportata nel registro; archivio ufficiale 3,9 GB |
 | `vocadito` | brani di canto solista; tenuto fuori | CC BY 4.0 | Bittner et al., zenodo 5578807 | copia locale già presente; zenodo 5578807 | non riportata |
 | `musdb18_7s`: estratti di 7 secondi di MUSDB18 | stem musicali | solo uso didattico, nessuna ridistribuzione | Rafii et al. | copia locale già presente | non riportata |

@@ -36,6 +36,16 @@ dall'autocorrelazione dello spettro compresso, sibilanza, respiro, attacchi. Sot
 1,2 dB/s al massimo (punto 4). Una media a memoria finita e non ricorsiva:
 quella ricorsiva ricorda una voce per un terzo di secondo dopo la sua fine.
 
+**Il silenzio non insegna.** Una registrazione montata contiene zeri. Un pavimento di rumore che li segue vale zero anche dopo, e
+un modello che continua per conto suo li riempie. Perciò: un frame digitalmente muto non aggiorna alcun pavimento, uno 30 dB sotto il
+pavimento noto solo dopo 3 s; De-Hum e De-Bleed non tolgono mai più di quanto c'è. Prima di questa regola De-Hum scriveva il suo ronzio nei tagli e De-Wind perdeva
+5,5 dB su 9,2 nei secondi seguenti.
+
+**Offset costante [originale nella forma].** Un convertitore con un offset disturba quasi ogni modello (De-Crackle −9 dB con 0,05). Si riconosce
+dalla **fermezza**: medie di 0,1 s, mediana $m$ e distanza interquartile $d$ delle ultime 32; è un offset se $|m|>0{,}001$ e
+$d<|m|/4$. Vento, esplosive e ronzio hanno medie grandi ma non d'accordo fra loro, e il segnale resta bit per bit com'era. I moduli non lo vedono mai; in uscita torna
+al suo posto, a meno che De-Hum sia acceso: nessuna riparazione non richiesta.
+
 *Numero di armoniche* **[originale]**: con $a_h$ altezza dell'armonica $h$ sopra gli avvallamenti vicini nello spettro
 compresso,
 
@@ -128,6 +138,15 @@ prima dell'evento e nella seconda metà del tratto che segue: oltre 18 dB di sal
 fretta. Su 40 voci pulite il cambio più grande scende da −20 a −34 dB; la riparazione dei click veri resta uguale.
 
 **Thump.** Stesse formule sul segnale decimato di 16, dove un colpo a bassa frequenza è corto.
+
+**Frequenze alte: si ricampiona la modifica, non la registrazione [originale nella forma].** Un file a 48 kHz in una sessione a 96 è sovracampionato: metà
+dello spettro è vuota, il modello predice fino all'ultimo bit e scambia l'arrotondamento per un evento. Il motore lavora quindi fra 44,1 e 88,2 kHz
+($D$, filtro a fase lineare, −80 dB a 28 kHz). Con $u$ segnale a bassa frequenza e $\hat u$ quello riparato:
+
+$$ y=x_{-L}+I(\hat u-u)-g\,\bigl(x_{-L}-I(u)\bigr),$$
+
+$I$ interpolazione, $g\in[0,1]$ diverso da zero solo durante una riparazione: anche la banda ultrasonica del click sparisce. Senza eventi $y=x_{-L}$ bit per
+bit. A 96 kHz De-Click passa da +1,5 a +14,7 dB, De-Crackle da +3,1 a +7,8. Costo: 0,63 ms di latenza in più, solo sopra 88 kHz.
 
 ## 3. De-Ess
 
@@ -309,8 +328,15 @@ Tre stadi.
 
 **9.1 Predizione dal proprio passato.** Stesso predittore del punto 8, con $R=Y$ e prima presa dopo 48 ms: ciò che segue
 linearmente dal passato è riverbero e si sottrae **con la sua fase** (WPE ricorsivo, Nakatani et al. 2010; Yoshioka e
-Nakatani 2012). Peso: potenza del suono diretto stimato all'uscita. Una sottrazione che *aumenta* la potenza di un bin è
-un errore e si annulla.
+Nakatani 2012). Una sottrazione che *aumenta* la potenza di un bin è un errore e si annulla.
+
+*Peso limitato* **[originale nella forma]**. Il peso di un frame è l'inverso della potenza $p$ del suono diretto stimato all'uscita. Nella forma nota è
+senza limite: dopo un silenzio digitale pochi frame quasi vuoti pesano milioni di volte più della voce, e la stima della stanza resta sbagliata per
+mezzo minuto (+0,6 dB invece di +2,6). Con $\bar p$ livello abituale del bin (massimo che scende con costante di 10 s) e $|Y|^2$ potenza del frame:
+
+$$ w=\frac{1}{p+10^{-2{,}5}\,\bar p},\qquad w'=\frac{w}{1+0{,}01\,w\,|Y|^2}. $$
+
+Il secondo limite riguarda gli attacchi: il peso viene dal frame precedente, e il suono che comincia adesso è diretto, non deve decidere della stanza.
 
 **9.2 Banco di stanze [originale].** 42 modelli $(T_{60},\kappa)$, sette tempi di decadimento per sei rapporti fra energia
 riverberata e diretta, girano in parallelo in 40 bande. Ognuno segue la ricorsione

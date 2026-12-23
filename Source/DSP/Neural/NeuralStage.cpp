@@ -156,7 +156,7 @@ void NetworkModule::combine (SpectralFrame& frame, int bins, const Shares& share
     {
         const auto i = (std::size_t) k;
         const int lo = std::max (0, k - kSide), hi = std::min (bins, k + kSide + 1);
-        // Differences of running running lose digits far below a loud bin; both suffer in the same way and never fall below zero.
+        // Differences of running sums lose digits far below a loud bin; both suffer in the same way and never fall below zero.
         leftPower[i] = 0.5f * leftPower[i] + 0.5f * std::max (0.0f, after[hi] - after[lo]);
         fullPower[i] = 0.5f * fullPower[i] + 0.5f * std::max (0.0f, before[hi] - before[lo]);
         const float left = fastLog2 ((leftPower[i] + 1.0e-20f) / (fullPower[i] + 1.0e-20f)) * scale + 1.0f;
