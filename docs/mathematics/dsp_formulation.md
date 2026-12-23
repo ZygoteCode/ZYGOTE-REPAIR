@@ -61,6 +61,20 @@ con uno spigolo (salto ai bordi maggiore di 6 volte le differenze interne) e rag
 quantizzato grossolanamente ogni gradino è piatto ma arriva da un altro piatto. Il livello vale quando due corse
 concordano entro lo 0,4 %, e decade appena un campione lo supera dell'1 %. Corse oltre 5 ms non sono clipping.
 
+*Livello sfocato* **[originale]**. Quasi ogni file tagliato che si incontra è stato poi ricampionato o codificato: due campioni di un piatto non sono più uguali, e la ricerca di
+piatti non trova nulla (+0,1 dB su un taglio seguito da un filtro a 16 kHz). Restano due segni. La *densità* delle ampiezze ha una gobba stretta (±0,25 dB) al vecchio livello: mezzo
+decibel contiene almeno il doppio di campioni di quanti ne aspetterebbero i due decibel sotto. E le semionde che finiscono lì sono *piatte*: il tempo sopra −0,5 dB è più del 55 % di quello
+sopra −3 dB (una sinusoide 43 %, una voce meno). Insieme non sono mai comparsi in 90 voci pulite, compresse e limitate. Un piatto resta esatto finché niente lo supera: qualunque filtro fa
+oltrepassare di più di 0,05 dB almeno lo 0,4 % dei campioni, un taglio vero nessuno.
+
+Il filtro sbava anche gli spigoli, tanto più quanto più stretta è la banda $B$ (misurata dall'analisi comune: spettro medio sotto il bordo contro il momento più forte oltre il
+bordo). Contano come tagliati i campioni entro 0,6 dB dal livello per $B>17$ kHz, 1,8 dB a 12 kHz, 2,1 dB a 8 kHz con un campione in più per lato. Dopo i primi 1,5 s, autoregressivo:
+
+| dopo il taglio | nessun filtro | 44,1 kHz e ritorno | fino a 16 kHz | 11 kHz | 7,8 kHz | 3,8 kHz |
+|---|---|---|---|---|---|---|
+| ricerca di piatti | +10,3 | +4,2 | +0,3 | 0,0 | 0,0 | 0,0 |
+| con il livello sfocato | +10,3 | +8,3 | +6,1 | +3,7 | +3,8 | +1,1 |
+
 **Informazione disponibile.** Di un campione tagliato si sa solo che $|y|\ge\theta$. Solo quei campioni cambiano, e
 possono solo crescere.
 

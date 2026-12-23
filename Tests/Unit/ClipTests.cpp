@@ -2,6 +2,8 @@
 #include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
 
+#include "DSP/Analysis/VoiceAnalyzer.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -269,4 +271,80 @@ TEST_CASE ("Rounded peaks: a saturation is undone from the levels alone, a clean
     odd[1000] = 0.9f;
     const auto y = render (settings, odd, odd, fs);
     CHECK (y.left == odd);
+}
+
+namespace
+{
+/** What a converter to a lower rate or an encoder leaves: nothing above `hz`. Linear phase, no delay. */
+std::vector<float> lowPassed (const std::vector<float>& x, double hz, double fs)
+{
+    const int half = 400;
+    std::vector<double> h ((size_t) half + 1);
+    double sum = 0.0;
+    for (int i = 0; i <= half; ++i)
+    {
+        const double w = 0.42 + 0.5 * std::cos (3.14159265358979 * i / (half + 1)) + 0.08 * std::cos (6.28318530717959 * i / (half + 1));
+        h[(size_t) i] = w * (i == 0 ? 2.0 * hz / fs : std::sin (6.28318530717959 * hz * i / fs) / (3.14159265358979 * i));
+        sum += (i == 0 ? 1.0 : 2.0) * h[(size_t) i];
+    }
+    std::vector<float> y (x.size());
+    for (int i = 0; i < (int) x.size(); ++i)
+    {
+        double v = h[0] * x[(size_t) i];
+        for (int k = 1; k <= half; ++k)
+            v += h[(size_t) k] * ((i >= k ? x[(size_t) (i - k)] : 0.0f) + (i + k < (int) x.size() ? x[(size_t) (i + k)] : 0.0f));
+        y[(size_t) i] = (float) (v / sum);
+    }
+    return y;
+}
+} // namespace
+
+TEST_CASE ("De-Clip finds a level that a later filter has blurred", "[declip][blurred]")
+{
+    // Nearly every clipped file in the world was resampled or encoded afterwards. No two samples of a plateau are equal then, and
+    // a search for flat tops finds nothing.
+    const double fs = 48000.0;
+    const int n = (int) (6.0 * fs), from = (int) (2.0 * fs);
+    const auto clean = voice (n, fs);
+    float peak = 0.0f;
+    for (const float v : clean)
+        peak = std::max (peak, std::abs (v));
+    auto cut = clean;
+    for (auto& v : cut)
+        v = std::clamp (v, -0.35f * peak, 0.35f * peak);
+    for (const double hz : { 16000.0, 11000.0, 7800.0 })
+    {
+        const auto x = lowPassed (cut, hz, fs), wanted = lowPassed (clean, hz, fs);
+        const auto out = render (with ({ { Param::ClipOn, 1 } }), x, x, fs);
+        const double before = snrDb (wanted, x, from, n), after = snrDb (wanted, out.left, from, n);
+        INFO ("ends at " << hz << " Hz: " << before << " dB clipped, " << after << " dB repaired");
+        CHECK (after > before + 2.5);
+    }
+    // The same voice without clipping, whole or filtered, passes bit for bit; a steady tone as well.
+    for (const auto& x : { clean, lowPassed (clean, 7800.0, fs), sine (n, 220.0, fs, 0.3f) })
+        CHECK (render (with ({ { Param::ClipOn, 1 } }), x, x, fs).left == x);
+}
+
+TEST_CASE ("The shared analysis knows where a recording ends", "[analysis][bandwidth]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (4.0 * fs);
+    auto x = voice (n, fs);
+    const auto room = gaussian (n, 3, 0.03f); // the test voice itself has no highs
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] += room[(size_t) i];
+    const auto edge = [&] (const std::vector<float>& y) {
+        zygote::repair::VoiceAnalyzer a;
+        a.prepare (fs);
+        a.process (y.data(), nullptr, n);
+        return a.bandwidth();
+    };
+    CHECK (edge (x) == 0.0f);
+    for (const double hz : { 16000.0, 11000.0, 7800.0, 3800.0 })
+    {
+        const float found = edge (lowPassed (x, hz, fs));
+        INFO ("ends at " << hz << " Hz, found " << found);
+        CHECK (found > 0.8 * hz);
+        CHECK (found < 1.15 * hz);
+    }
 }

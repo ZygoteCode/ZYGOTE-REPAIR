@@ -316,7 +316,7 @@ static int runJob (const std::vector<std::string>& args)
         std::ostringstream os;
         os << "{\"sampleRate\":" << audio.sampleRate << ",\"samples\":" << n << ",\"latency\":" << latency << ",\"seconds\":" << seconds
            << ",\"load\":" << seconds / (n / audio.sampleRate) << ",\"inputDb\":" << t.inputDb << ",\"outputDb\":" << t.outputDb
-           << ",\"speechDb\":" << t.speechDb << ",\"noiseDb\":" << t.noiseDb << ",\"modules\":{";
+           << ",\"bandwidth\":" << engine.voice().bandwidth() << ",\"speechDb\":" << t.speechDb << ",\"noiseDb\":" << t.noiseDb << ",\"modules\":{";
         bool first = true;
         for (int m = 0; m < kNumModules; ++m)
             if (t.active[(std::size_t) m])

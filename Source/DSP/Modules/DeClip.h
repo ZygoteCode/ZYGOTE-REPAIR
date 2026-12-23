@@ -40,8 +40,33 @@ private:
         float runStart = 0.0f, before = 0.0f, slope = 0.0f, inside = 0.0f, lowest = 0.0f, last = 0.0f, previous = 0.0f;
         int run = 0;
         int quiet = 0;            // plateaus at another level since the last agreement
+        float reference = 0.0f;   // last value believed near the top of the signal
+        float near = 0.0f, over = 0.0f; // samples from 0.3 dB below the reference, and those more than 0.05 dB above (slowly forgotten)
+        /** The plateaus are intact: nothing is larger than they are. Whatever a filter does to them, some of their edges overshoot. */
+        [[nodiscard]] bool passed() const noexcept { return over > 0.002f * near; }
         void push (float v, int shortest, int longest) noexcept;
         void close (float after, int shortest, int longest) noexcept;
+    };
+    /** The same for a recording that was filtered after it had been clipped: resampled, encoded, equalised. No two samples of a
+        plateau are equal any more, but the density of the amplitudes still has a narrow bump at the old level, and the half waves
+        that end there are flat. Both together never happened in 90 voices, clean, compressed and limited. */
+    struct Blur
+    {
+        static constexpr int kBins = 640, kLobes = 256, kSteps = 28, kLongest = 1024;
+        static constexpr float kPerDb = 8.0f; // bins per dB, from -68 dBFS up
+        struct Lobe
+        {
+            float topDb = -200.0f;
+            std::array<std::uint16_t, kSteps> above {}; // samples within k quarters of a dB below its top
+        };
+        std::array<float, kBins> density {};
+        std::array<Lobe, kLobes> lobes {};
+        std::array<float, kLongest> wave {};
+        int length = 0, next = 0, fresh = 0, missing = 0, longest = 240;
+        float peak = 0.0f, level = 0.0f; // linear; level 0 = none
+        void push (float v) noexcept;
+        void finish() noexcept;
+        void judge (float forget, float decay) noexcept;
     };
     struct Channel
     {
@@ -49,6 +74,10 @@ private:
         std::vector<float> sparse;     // ring: overlap-add of the sparse estimate (difference to the input)
         std::vector<float> fused;      // ring: overlap-add of what both reconstructions agree on
         std::array<Level, 2> level;    // positive, negative
+        std::array<Blur, 2> blur;
+        std::array<float, 2> soft {};  // blurred level in use for each polarity, 0 = the exact one
+        std::array<float, 2> hard {};  // exact level that has been seen often, 0 = none
+        bool intact = false;           // the plateaus were never exceeded
         std::int64_t done = 0;         // samples before this time are final
         // sparse solver, one frame at a time
         bool busy = false;
@@ -84,6 +113,8 @@ private:
         line[i] = line[i + (std::size_t) lineSize] = v;
     }
     [[nodiscard]] int clipped (const Channel& c, float x) const noexcept;
+    void choose (const Channel& c, const float* x, int n) noexcept;
+    void findBlurred (Channel& c, float forget, float decay) noexcept;
     void autoregressive (Channel& c, std::int64_t from, std::int64_t until, std::int64_t end) noexcept;
     void smooth (Channel& c, std::int64_t from, std::int64_t until, std::int64_t end) noexcept;
     void beginFrame (Channel& c, std::int64_t start) noexcept;
@@ -104,7 +135,10 @@ private:
     ArModel ar;
     BandedSolver solver;
     std::vector<int> unknown;
-    std::vector<signed char> sign;
+    std::vector<signed char> sign, mark;
+    static constexpr int kGrow = 24;
+    int grow = 0;            // samples beside a blurred plateau that are rebuilt with it
+    double blurMargin = 0.6; // dB below a blurred level from where on samples count as cut off
     std::vector<double> rhs, residual, truncated;
     std::vector<float> limit, frameWindow, wRe, wIm, wMag, wTime, zRe, zIm;
     std::array<RealFft, 3> fft; // one per look-ahead: configure() must not allocate
@@ -118,7 +152,7 @@ private:
     std::array<Curve, kMaxChannels> curve;
     double activity = 0.0;
     double overshoot = 0.0;
-    int repairedSamples = 0;
+    int repairedSamples = 0, unjudged = 0;
     struct
     {
         std::int64_t start = -1, end = 0; // internal time of the event being collected

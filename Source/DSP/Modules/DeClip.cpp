@@ -24,6 +24,8 @@ void DeClip::Level::push (float v, int shortest, int longest) noexcept
         evidence = 0;
         value = 0.0f;
     }
+    if (reference > 0.0f && v > 0.966f * reference)
+        (v > 1.006f * reference ? over : near) += 1.0f;
     const float tolerance = 0.0015f * runStart + 1.0e-5f;
     if (run > 0 && std::abs (v - runStart) <= tolerance)
     {
@@ -70,14 +72,158 @@ void DeClip::Level::close (float after, int, int longest) noexcept
     }
 }
 
+/** v: sample times polarity. */
+void DeClip::Blur::push (float v) noexcept
+{
+    if (v > 0.0f)
+    {
+        if (length < kLongest)
+            wave[(std::size_t) length] = v;
+        ++length;
+    }
+    else if (length > 0)
+        finish();
+}
+
+/** A half wave is over. */
+void DeClip::Blur::finish() noexcept
+{
+    const int n = length;
+    length = 0;
+    if (n > kLongest || n < 3)
+        return;
+    float top = 0.0f;
+    for (int i = 0; i < n; ++i)
+        top = std::max (top, wave[(std::size_t) i]);
+    peak = std::max (peak, top);
+    if (top < 0.316f * peak || top < 0.0005f)
+        return; // more than 10 dB below the loudest
+    int flat = 0;
+    for (int i = 0; i < n; ++i)
+        flat += wave[(std::size_t) i] > 0.944f * top ? 1 : 0;
+    if (flat > longest)
+        return; // a rectangular wave, not a voice
+    const float topDb = 6.0205999f * fastLog2 (top), least = 0.316f * peak;
+    Lobe lobe;
+    lobe.topDb = topDb;
+    for (int i = 0; i < n; ++i)
+        if (const float v = wave[(std::size_t) i]; v > least)
+        {
+            const float db = 6.0205999f * fastLog2 (v);
+            density[(std::size_t) std::clamp ((int) ((db + 68.0f) * kPerDb), 0, kBins - 1)] += 1.0f;
+            const int step = std::max (0, (int) ((topDb - db) * 4.0f));
+            if (step < kSteps)
+                ++lobe.above[(std::size_t) step];
+        }
+    for (int k = 1; k < kSteps; ++k)
+        lobe.above[(std::size_t) k] = (std::uint16_t) (lobe.above[(std::size_t) k] + lobe.above[(std::size_t) k - 1]);
+    lobes[(std::size_t) next] = lobe;
+    next = (next + 1) % kLobes;
+    ++fresh;
+}
+
+void DeClip::Blur::judge (float forget, float decay) noexcept
+{
+    peak *= decay;
+    if (fresh == 0)
+        return; // a pause says nothing
+    fresh = 0;
+    int last = kBins - 1;
+    while (last > 0 && density[(std::size_t) last] < 0.3f)
+        --last;
+    float best = 0.0f, bestDb = 0.0f, above = 0.0f;
+    // Half a decibel against the two decibels below it, from the top down to 7 dB below it.
+    for (int k = last - 3; k > std::max (20, last - 56); --k)
+    {
+        float here = 0.0f, below = 0.0f;
+        for (int i = k; i < k + 4 && i < kBins; ++i)
+            here += density[(std::size_t) i];
+        for (int i = k - 18; i < k - 2; ++i)
+            below += 0.25f * density[(std::size_t) i];
+        above = 0.0f;
+        for (int i = k + 6; i <= last; ++i)
+            above += density[(std::size_t) i];
+        if (here < 30.0f || above > 0.6f * here)
+            continue;
+        if (const float bump = here / (below + 3.0f); bump > best)
+        {
+            best = bump;
+            bestDb = ((float) k + 2.0f) / kPerDb - 68.0f;
+        }
+    }
+    bool found = false;
+    if (best > (float) ZR_TUNED (clipBump, 2.0))
+    {
+        // How flat are the half waves that end there? Time above -0.5 dB over time above -3 dB: 0.43 for a sine, less for a voice.
+        int near = 0, wide = 0, count = 0;
+        for (const auto& l : lobes)
+        {
+            const float over = l.topDb - bestDb;
+            if (over < -0.27f || over > 1.6f)
+                continue;
+            near += l.above[(std::size_t) std::clamp ((int) ((over + 0.5f) * 4.0f) - 1, 0, kSteps - 1)];
+            wide += l.above[(std::size_t) std::clamp ((int) ((over + 3.0f) * 4.0f) - 1, 0, kSteps - 1)];
+            ++count;
+        }
+        found = count > 5 && (float) near > (float) ZR_TUNED (clipFlat, 0.55) * (float) wide;
+    }
+    if (found)
+    {
+        const float now = std::pow (10.0f, bestDb / 20.0f);
+        level = level > 0.0f && std::abs (now / level - 1.0f) < 0.03f ? level + 0.3f * (now - level) : now;
+        missing = 0;
+    }
+    else if (level > 0.0f && ++missing > 20)
+        level = 0.0f;
+    for (auto& d : density)
+        d *= forget;
+}
+
 int DeClip::clipped (const Channel& c, float x) const noexcept
 {
     if (! automatic)
         return x >= manual ? 1 : (x <= -manual ? -1 : 0);
+    if (const float soft = c.soft[x >= 0.0f ? 0 : 1]; soft > 0.0f)
+        return std::abs (x) < soft ? 0 : (x >= 0.0f ? 1 : -1);
     const auto& l = c.level[x >= 0.0f ? 0 : 1];
-    if (l.evidence < kEnough || std::abs (x) < l.value * (1.0f - margin))
+    const float level = std::max (l.evidence >= kEnough ? l.value : 0.0f, c.hard[x >= 0.0f ? 0 : 1]);
+    if (level == 0.0f || std::abs (x) < level * (1.0f - margin))
         return 0;
     return x >= 0.0f ? 1 : -1;
+}
+
+void DeClip::findBlurred (Channel& c, float forget, float decay) noexcept
+{
+    for (auto& b : c.blur)
+        b.judge (forget, decay);
+    for (std::size_t s = 0; s < 2; ++s)
+        if (auto& l = c.level[s]; l.evidence >= kEnough && l.value > 0.8f * c.blur[s].peak && std::abs (l.value - l.reference) > 0.003f * l.reference)
+        {
+            l.reference = l.value;
+            l.near = l.over = 0.0f;
+        }
+    // Where the plateaus are intact nothing has to be guessed: something was cut there, and nothing is larger.
+    const auto intact = [&c] (std::size_t s) {
+        const auto& l = c.level[s];
+        const float bump = c.blur[s].level;
+        return l.reference > 0.0f && ! l.passed() && (bump == 0.0f || std::abs (l.reference / bump - 1.0f) < 0.04f);
+    };
+    c.intact = ! c.level[0].passed() && ! c.level[1].passed() && (intact (0) || intact (1));
+    for (std::size_t s = 0; s < 2; ++s)
+    {
+        c.level[s].near *= forget;
+        c.level[s].over *= forget;
+        float found = c.blur[s].level;
+        // The inside of a long plateau tells the level sooner than the density does.
+        if (found == 0.0f && c.level[s].evidence >= kEnough && c.level[s].passed())
+            found = c.level[s].value;
+        // Both sides are cut at the same height, unless one never gets there.
+        if (const float other = c.blur[1 - s].level; found == 0.0f && other > 0.0f && c.blur[s].peak > 0.97f * other && c.blur[s].peak < 1.2f * other)
+            found = other;
+        // Known for long: quiet passages with small plateaus of their own do not make it forgotten.
+        c.hard[s] = c.intact && c.level[s].near > 100.0f ? c.level[s].reference : 0.0f;
+        c.soft[s] = c.intact ? 0.0f : found * (float) dbToGain (-blurMargin);
+    }
 }
 
 // ---- set-up -----------------------------------------------------------------------------------------------
@@ -92,6 +238,7 @@ void DeClip::prepare (double sampleRate, int)
     lineSize = 2 * maxFrame + maxReach + maxHop + (int) std::lround (2200 * rate) + 8192;
     ar.prepare (160, (int) std::lround (2100 * rate) + maxReach + maxHop, 4);
     solver.prepare (maxReach + maxHop, 160);
+    mark.assign ((std::size_t) std::max (maxReach + maxHop, maxFrame) + 8, 0);
     unknown.assign ((std::size_t) (maxReach + maxHop), 0);
     sign.assign ((std::size_t) (maxReach + maxHop), 0);
     limit.assign ((std::size_t) (maxReach + maxHop), 0.0f);
@@ -138,13 +285,21 @@ void DeClip::reset() noexcept
         for (auto* v : { &c.in, &c.out, &c.sparse, &c.fused })
             std::fill (v->begin(), v->end(), 0.0f);
         c.level = {};
+        c.soft = {};
+        c.hard = {};
+        c.intact = false;
+        for (auto& b : c.blur)
+        {
+            b = {};
+            b.longest = longestRun;
+        }
         c.done = lineSize;
         c.busy = false;
         c.iteration = 0;
     }
     curve = {};
     clock = lineSize; // times are positive
-    fill = frameFill = fusionFill = 0;
+    fill = frameFill = fusionFill = unjudged = grow = 0;
     activity = overshoot = 0.0;
     event = {};
 }
@@ -193,22 +348,54 @@ int DeClip::configure (const ParamSet& p, Quality, int) noexcept
     return latency;
 }
 
+/** The samples to rebuild among x[0 .. n), in `mark`; x[-kGrow] must exist. A later filter has smeared the corners of the plateaus:
+    then the samples beside a plateau are wrong as well. */
+void DeClip::choose (const Channel& c, const float* x, int n) noexcept
+{
+    const int g = automatic && c.soft[0] + c.soft[1] > 0.0f ? grow : 0;
+    int since = kGrow + 1, side = 0; // samples since the last one of a plateau
+    for (int i = -g; i < 0; ++i)
+    {
+        const int s = clipped (c, x[i]);
+        since = s != 0 ? 0 : since + 1;
+        side = s != 0 ? s : side;
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        const int s = clipped (c, x[i]);
+        auto& m = mark[(std::size_t) i];
+        m = (signed char) s;
+        if (s != 0)
+        {
+            for (int k = 1; k <= g && i - k >= 0 && mark[(std::size_t) (i - k)] == 0 && x[i - k] * (float) s > 0.0f; ++k)
+                mark[(std::size_t) (i - k)] = (signed char) s;
+            since = 0;
+            side = s;
+        }
+        else if (++since <= g && x[i] * (float) side > 0.0f)
+            m = (signed char) side;
+        else
+            since = kGrow + 1;
+    }
+}
+
 // ---- cubic ------------------------------------------------------------------------------------------------
 
 void DeClip::smooth (Channel& c, std::int64_t from, std::int64_t until, std::int64_t end) noexcept
 {
     const float* x = at (c.in, from);
     const int n = (int) (until - from), all = (int) (end - from);
+    choose (c, x, all);
     for (int i = 0; i < n;)
     {
-        const int s = clipped (c, x[i]);
+        const int s = mark[(std::size_t) i];
         if (s == 0)
         {
             ++i;
             continue;
         }
         int e = i;
-        while (e < all && clipped (c, x[e]) == s)
+        while (e < all && mark[(std::size_t) e] == s)
             ++e;
         if (e + 1 < all && e - i <= longestRun)
         {
@@ -232,9 +419,10 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
     const float* x = at (c.in, from);
     const int span = (int) (end - from);
     int count = 0, firstUnknown = -1;
+    choose (c, x, span);
     for (int i = 0; i < span; ++i)
     {
-        const int s = clipped (c, x[i]);
+        const int s = mark[(std::size_t) i];
         if (s == 0)
             continue;
         if (firstUnknown < 0)
@@ -342,10 +530,11 @@ void DeClip::beginFrame (Channel& c, std::int64_t start) noexcept
     const float* x = at (c.in, start);
     const float* y = at (method == 3 ? c.out : c.in, start); // the hybrid begins at the autoregressive solution
     int count = 0;
+    choose (c, x, frameSize);
     for (int i = 0; i < frameSize; ++i)
     {
         const auto k = (std::size_t) i;
-        const int s = clipped (c, x[i]);
+        const int s = mark[k];
         c.kind[k] = (signed char) s;
         count += s != 0;
         c.target[k] = x[i] * frameWindow[k];
@@ -646,7 +835,21 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                 ch.fused[(std::size_t) ((clock + i) % lineSize)] = 0.0f;
                 ch.level[0].push (v, shortest, longestRun);
                 ch.level[1].push (-v, shortest, longestRun);
+                ch.blur[0].push (v);
+                ch.blur[1].push (-v);
             }
+        }
+        unjudged += m;
+        if (automatic && unjudged > (int) (0.1 * fs))
+        {
+            // The narrower the band, the further the filter has smeared the plateaus (measured from 22 down to 4 kHz).
+            const double edge = context.voice->bandwidth() > 0.0f ? context.voice->bandwidth() : 24000.0;
+            grow = edge < 9500.0 ? std::clamp ((int) std::lround (fs / 48000.0), 1, kGrow) : 0;
+            blurMargin = edge < 8000.0 ? 2.1 + 0.9 * (8000.0 - std::max (edge, 4000.0)) / 4000.0 : (edge < 11500.0 ? 2.1 - 0.3 * (edge - 8000.0) / 3500.0 : (edge < 13000.0 ? 1.8 : (edge < 17000.0 ? 1.8 - 0.3 * (edge - 13000.0) / 1000.0 : 0.6)));
+            const double t = unjudged / fs;
+            unjudged = 0;
+            for (int c = 0; c < channels; ++c)
+                findBlurred (channel[(std::size_t) c], (float) std::exp (-t / 8.0), (float) std::exp (-t / 20.0));
         }
         clock += m;
         fill += m;
@@ -746,7 +949,8 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     overshoot = std::max (overshoot * a, top > 1.0 ? 20.0 * std::log10 (top) : 0.0);
     meter.reductionDb.store ((float) overshoot, std::memory_order_relaxed);
     meter.activity.store ((float) activity, std::memory_order_relaxed);
-    const float level = automatic ? std::max (channel[0].level[0].evidence >= kEnough ? channel[0].level[0].value : 0.0f, channel[0].level[1].evidence >= kEnough ? channel[0].level[1].value : 0.0f) : manual;
+    const float blurred = std::max (channel[0].soft[0], channel[0].soft[1]);
+    const float level = automatic && blurred > 0.0f ? blurred : automatic ? std::max (channel[0].level[0].evidence >= kEnough ? channel[0].level[0].value : 0.0f, channel[0].level[1].evidence >= kEnough ? channel[0].level[1].value : 0.0f) : manual;
     meter.value.store ((float) powerToDb (level * level + 1.0e-12), std::memory_order_relaxed);
 }
 

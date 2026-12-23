@@ -66,6 +66,9 @@ public:
     [[nodiscard]] int delay() const noexcept { return size / 2 + hop; }
     [[nodiscard]] std::int64_t frameCount() const noexcept { return frames; }
     [[nodiscard]] static float bandEdge (int i) noexcept;
+    /** Highest frequency of the recording in Hz, 0 if it uses the whole band. A file that was once sampled at 16 kHz, or went
+        through an encoder, ends with a cliff: beyond it there is less than any room or preamplifier leaves. */
+    [[nodiscard]] float bandwidth() const noexcept { return edgeHz; }
 
 private:
     static constexpr int kHistory = 4096; // power of two, about 21 s
@@ -73,6 +76,7 @@ private:
     static constexpr int kAverage = 8;    // frames, power of two
 
     void analyse() noexcept;
+    void findBandwidth (double whole) noexcept;
     void estimatePitch (VoiceFrame& f, double broadbandPower) noexcept;
 
     double fs = 48000.0;
@@ -93,6 +97,9 @@ private:
     double cohXX = 0.0, cohYY = 0.0, cohXY = 0.0;
     bool stereo = false;
     double speechHold = 0.0;
+    std::vector<float> usual, highest, levels; // spectrum of the last seconds: mean, loudest moment
+    int spectra = 0;
+    float edgeHz = 0.0f;
     double activeTime = 0.0, voicedTime = 0.0; // seconds, with a memory of eight active ones
 };
 

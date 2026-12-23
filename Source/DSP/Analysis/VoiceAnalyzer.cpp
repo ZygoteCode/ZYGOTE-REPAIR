@@ -57,6 +57,9 @@ void VoiceAnalyzer::prepare (double sampleRate)
     acfWindow.assign (acf.begin(), acf.begin() + pitchSize);
     ring.assign ((std::size_t) kHistory, VoiceFrame {});
     subLength = std::max (4, (int) std::lround (0.2 * fs / hop));
+    usual.assign ((std::size_t) size / 2 + 1, 0.0f);
+    highest.assign ((std::size_t) size / 2 + 1, 0.0f);
+    levels.assign ((std::size_t) size / 2 + 1, 0.0f);
     reset();
 }
 
@@ -78,8 +81,55 @@ void VoiceAnalyzer::reset() noexcept
     firstLevel = voicedLevel = -120.0;
     speechHold = 0.0;
     activeTime = voicedTime = 0.0;
+    std::fill (usual.begin(), usual.end(), 0.0f);
+    std::fill (highest.begin(), highest.end(), 0.0f);
+    spectra = 0;
+    edgeHz = 0.0f;
     cohXX = cohYY = cohXY = 0.0;
     stereo = false;
+}
+
+/** Where does the recording end? Below the edge counts the mean spectrum, beyond it the loudest moment of the last seconds: after a
+    vowel there is little above 3 kHz, but with the next S there is; after the filter of a converter or an encoder there never is. */
+void VoiceAnalyzer::findBandwidth (double whole) noexcept
+{
+    if (whole < 1.0e-9)
+        return; // silence has no spectrum
+    const int bins = size / 2 + 1;
+    const float a = std::max (1.0f / (float) (spectra + 1), (float) (hop / fs / 3.0)), decay = (float) std::exp (-hop / fs / 6.0);
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        usual[i] += a * (power[i] - usual[i]);
+        highest[i] = std::max (power[i], highest[i] * decay);
+    }
+    if (++spectra % 48 != 0)
+        return;
+    const double hz = fs / size;
+    const auto bin = [&] (double f) { return std::clamp ((int) std::lround (f / hz), 1, bins - 2); };
+    const int under = bin (800.0), past = bin (1000.0), last = bins - 2 - past;
+    double sum = 0.0;
+    for (int k = 0; k < bins; ++k)
+        levels[(std::size_t) k] = 3.0103f * fastLog2 (usual[(std::size_t) k] + 1.0e-17f);
+    for (int k = last; k > last - under; --k)
+        sum += levels[(std::size_t) k];
+    float beyond = 1.0e-17f, deepest = 0.0f;
+    int where = 0, top = bins - 2;
+    for (int k = last; k > bin (3050.0); --k)
+    {
+        for (; top >= k + past; --top)
+            beyond = std::max (beyond, highest[(std::size_t) top]);
+        if (const float cliff = (float) (sum / under) - 3.0103f * fastLog2 (beyond); cliff > deepest)
+        {
+            deepest = cliff;
+            where = k;
+        }
+        sum += levels[(std::size_t) (k - under)] - levels[(std::size_t) k];
+    }
+    if (deepest > (float) ZR_TUNED (bandCliff, 10.0))
+        edgeHz = (float) (where * hz);
+    else if (deepest < (float) ZR_TUNED (bandCliff, 10.0) - 5.0f)
+        edgeHz = 0.0f;
 }
 
 void VoiceAnalyzer::process (const float* left, const float* right, int n) noexcept
@@ -131,6 +181,7 @@ void VoiceAnalyzer::analyse() noexcept
             whole += power[(std::size_t) k];
         for (const double p : floorPower)
             known += p;
+        findBandwidth (whole);
         const bool under = warm > 60 && whole < 1.0e-3 * known;
         gatedFrames = under ? gatedFrames + 1 : 0;
         gone = whole < 1.0e-12 || (under && gatedFrames < (int) (3.0 * fs / hop));
