@@ -94,6 +94,28 @@ Ogni prova: 3000 passi da zero (circa 14 minuti), sempre la stessa scaletta, 64 
 | quinto blocco, e dal terzo in poi solo sotto 6 kHz | base nuova | +0,09 ± 0,15 dB | **+0,055 ± 0,015** | **+0,0055 ± 0,0018** | uguale | sì |
 | passi ortogonali per le matrici delle GRU (`muon.py`) | base nuova | 0,00 ± 0,13 dB | **+0,044 ± 0,014** | **+0,0063 ± 0,0017** | uguale | sì |
 
+**Tutte insieme, su scene più dure.** Dopo le correzioni ai dati le scene fisse sono nuove (risate e tosse da sole, stanze giuste, voci bassissime, un decimo quasi pulite). Stesse 64 scene per tutte:
+
+| Rete | Minuti | errore | PESQ | ESTOI |
+|---|---|---|---|---|
+| base nuova | 14 | +4,22 dB | +0,357 | +0,0211 |
+| **tutte le scelte insieme, con l'immagine dell'altezza** | 14 | **+4,94 dB** | **+0,439** | **+0,0406** |
+| rete della 0.1 | 230 | +5,58 dB | +0,491 | +0,0316 |
+| primo pilota della 0.2 | 150 | +6,09 dB | +0,618 | +0,0506 |
+
+Contro la base a pari passi: +0,72 ± 0,30 dB, PESQ +0,082 ± 0,024, ESTOI +0,0195 ± 0,0036. In un quarto d'ora la rete nuova si fa capire meglio di quella della 0.1 dopo quasi quattro ore.
+
+## Quanto dura
+
+I minuti sono un limite fisso: ogni rete finisce quando ha finito il suo tempo, caricamento e validazione compresi. Il tempo va dove rende. Una rete che parte da zero guadagna ancora 0,6 dB a ogni raddoppio; quelle che partono dai suoi pesi solo 0,2 (registri della 0.1: riverbero da 16 a
+149 minuti +0,65 dB, bleed da 4 a 30 minuti +0,57 dB).
+
+| Parte | Reti (minuti) | Somma |
+|---|---|---|
+| `balanced` | rumore 240, riverbero 45, clipping 40, vento ed esplosive 35, bleed 25, bocca 15 | 400 |
+| `live` | rumore 75, riverbero 20, vento 20, bleed 15 | 130 |
+| `studio` | rumore 40, riverbero 20, musica 20 | 80 |
+
 ## Perdita
 
 Tutto si misura sul suono finito, dopo la sovrapposizione dei frame:

@@ -21,7 +21,7 @@ Nel callback audio non si può allocare né aspettare; la rete avanza un frame a
 |---|---|
 | intestazione | `ZRN2`, testo JSON: nome, compito, struttura, frequenza, dati di addestramento, passi, minuti, validazione, risultato misurato |
 | compito | quale modulo può usarlo, e se è fatto per Live |
-| struttura | larghezza, blocchi, blocchi che guardano avanti, anticipo, passo, parti dello spettro, seconda registrazione |
+| struttura | larghezza, blocchi, blocchi che guardano avanti, anticipo, passo, parti dello spettro, seconda registrazione, che cosa ascolta dei bin bassi, rotore, parte aggiunta, quota intatta |
 | pesi | mezza precisione (16 bit); ogni parte dello spettro porta l'elenco di ciò che ascolta |
 | frame di prova | 48 frame di ingresso con le risposte di PyTorch, calcolate con gli stessi pesi arrotondati |
 | firma | FNV-1a a 64 bit di tutto il file |

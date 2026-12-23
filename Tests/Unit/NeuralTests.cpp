@@ -616,7 +616,7 @@ TEST_CASE ("What a network calls good already passes as it came", "[neural][engi
         g.sparing.assign (g.level.size(), sure);
         return std::shared_ptr<const NetworkModel> (m);
     };
-    const auto run = [&] (ModuleId id, int quality, std::shared_ptr<const NetworkModel> network, int& latency) {
+    const auto run = [&] (ModuleId id, int quality, std::shared_ptr<const NetworkModel> network, int& latency, std::shared_ptr<const NetworkModel> partner = nullptr) {
         RepairEngine engine;
         if (id == ModuleId::DeNoise)
             engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 }, { Param::Quality, quality } }));
@@ -624,6 +624,8 @@ TEST_CASE ("What a network calls good already passes as it came", "[neural][engi
             engine.setParameters (with ({ { Param::ReverbOn, 1 }, { Param::ReverbEngine, 2 }, { Param::ReverbTail, 40 }, { Param::ReverbAmount, 100 }, { Param::Quality, quality } }));
         engine.prepare (48000.0, 256);
         engine.setNetwork (id, std::move (network));
+        if (partner != nullptr)
+            engine.setNetwork (id, std::move (partner), (int) kPartner);
         engine.applyNow();
         engine.reset();
         latency = engine.latency();
@@ -657,6 +659,9 @@ TEST_CASE ("What a network calls good already passes as it came", "[neural][engi
         CHECK (level (lost, nothing, latency) < -47.0); // the largest reduction the module allows
         const auto half = run (ModuleId::DeNoise, quality, muting (quality, false, false, 0.0f), latency);
         CHECK (std::abs (level (half, nothing, latency) - 20.0 * std::log10 (0.5 + 0.5 * std::pow (10.0, -48.0 / 20.0))) < 0.1);
+
+        // The second network of Studio must not spoil what the first one leaves alone.
+        CHECK (level (run (ModuleId::DeNoise, quality, muting (quality, false, false, 30.0f), latency, constantNetwork (0.5f)), clean, latency) < -80.0);
 
         const auto original = run (ModuleId::DeReverb, quality, muting (quality, true, true, 30.0f), latency);
         CHECK (level (original, clean, latency) < -80.0);

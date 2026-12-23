@@ -24,26 +24,27 @@ from .mixer import CACHE
 
 RUNS = guard.RUNS
 # What the trials of 23 December 2026 chose (docs/machine_learning/training_strategy.md)
-NEW = ["--phases", "1", "--rotor", "1", "--tops", "2", "--muon", "1"]
+NEW = ["--phases", "1", "--rotor", "1", "--tops", "2", "--untouched", "1", "--muon", "1"]
 SHAPE = [*NEW, "--pace", "2", "--width", "96", "--across", "48", "--frames", "1024"]
 B = [*SHAPE, "--blocks", "5", "--batch", "8", "--tag=-b"]
 S = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "4", "--tag=-s"]  # begins as Balanced and learns to look ahead
 L = [*NEW, "--live", "--blocks", "5", "--batch", "8", "--frames", "1024"]
-# run, task, arguments, minutes, first weights, network of version 0.1 to compare with
+# run, task, arguments, minutes, first weights, network of version 0.1 to compare with. The first network of each kind learns from nothing, and every doubling
+# of its time still gives 0.6 dB; those that begin with its weights gain 0.2 dB by a doubling (logs of version 0.1), so the time belongs to the first.
 PLAN = {
     "balanced": [("noise-grid-b", "noise", B, 240, "", "noise-voice-whisper"),
-                 ("reverb-grid-b", "reverb", B, 80, "noise-grid-b", "reverb-voice"),
-                 ("clip-grid-b", "clip", B, 60, "noise-grid-b", ""),
-                 ("bleed-grid-b", "bleed", B, 60, "noise-grid-b", "bleed-voice"),
-                 ("wind-grid-b", "wind", B, 60, "noise-grid-b", "wind-voice"),
-                 ("mouth-grid-b", "mouth", B, 25, "noise-grid-b", "")],
-    "studio": [("noise-grid-s", "noise", S, 110, "noise-grid-b", "noise-grid-b"),
-               ("reverb-grid-s", "reverb", S, 70, "reverb-grid-b", "reverb-grid-b"),
-               ("music-grid-b", "music", B, 60, "reverb-grid-b", "")],  # De-Reverb for instruments
-    "live": [("noise-grid-live", "noise", L, 100, "", "noise-voice-whisper"),
-             ("reverb-grid-live", "reverb", L, 45, "noise-grid-live", "reverb-voice"),
-             ("wind-grid-live", "wind", L, 35, "noise-grid-live", "wind-voice"),
-             ("bleed-grid-live", "bleed", L, 30, "noise-grid-live", "bleed-voice")],
+                 ("reverb-grid-b", "reverb", B, 45, "noise-grid-b", "reverb-voice"),
+                 ("clip-grid-b", "clip", B, 40, "noise-grid-b", ""),
+                 ("bleed-grid-b", "bleed", B, 25, "noise-grid-b", "bleed-voice"),
+                 ("wind-grid-b", "wind", B, 35, "noise-grid-b", "wind-voice"),
+                 ("mouth-grid-b", "mouth", B, 15, "noise-grid-b", "")],
+    "studio": [("noise-grid-s", "noise", S, 40, "noise-grid-b", "noise-grid-b"),
+               ("reverb-grid-s", "reverb", S, 20, "reverb-grid-b", "reverb-grid-b"),
+               ("music-grid-b", "music", B, 20, "reverb-grid-b", "")],  # De-Reverb for instruments
+    "live": [("noise-grid-live", "noise", L, 75, "", "noise-voice-whisper"),
+             ("reverb-grid-live", "reverb", L, 20, "noise-grid-live", "reverb-voice"),
+             ("wind-grid-live", "wind", L, 20, "noise-grid-live", "wind-voice"),
+             ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
 }
 JUDGING = 0.7  # minutes of the card for the figures of one network
 WAITS = (20, 60, 180, 600)  # seconds before a broken run is started again
@@ -56,7 +57,7 @@ def done(run):
 
 def possible(task, init, live=False):
     made = task + "-live" if live and task == "reverb" else task
-    pairs = task not in ("clip", "reverb", "music", "mouth") or all((CACHE / f"pairs.{made}.{split}.json").exists() for split in ("train", "valid"))
+    pairs = task not in ("clip", "reverb", "music", "mouth") or all((CACHE / f"pairs.{made}.{split}.json").exists() for split in ("train", "valid"))  # begun is enough
     return pairs and (not init or done(init))
 
 

@@ -6,9 +6,11 @@ reconstruction, the reverberant one after the linear prediction. The plug-in eng
     python -m zygote_ml.pairs music 5
     python -m zygote_ml.pairs reverb-live 6        for the networks of Live
     python -m zygote_ml.pairs mouth 6              here the first row is the target: the voice without its own clicks
+    python -m zygote_ml.pairs music 4 --first 100  only the first hundred scenes of the four hours, the rest another time
 
 Three rows of 16-bit samples: after the signal processing, the target, the recording as it was. Scenes of 16 s one after the other.
-An interrupted run goes on where it was. While the computer is busy with other things one thread has to do."""
+An interrupted run goes on where it was, and what is there already can be used: the .json file says how much that is. While the computer is busy
+with other things one thread has to do."""
 from __future__ import annotations
 
 import json
@@ -54,22 +56,29 @@ def main():
     sys.path.insert(0, str(ROOT / "Analysis" / "Python"))
     from zr.render import Job, render
     task, hours = sys.argv[1], float(sys.argv[2])
-    torch.set_num_threads(1)
+    first_ones = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[3] == "--first" else 10 ** 9
+    torch.set_num_threads(int(os.environ.get("ZYREPAIR_MIXERS", 1)))
     sets, tune = WORK[task]
     n = SECONDS * FS
-    for split, share in (("train", 1.0), ("valid", 0.04)):
+    for split, share in (("valid", 0.04), ("train", 1.0)):
         count = max(16, int(hours * share * 3600 / SECONDS))
-        path, mark = CACHE / f"pairs.{task}.{split}.npy", CACHE / f"pairs.{task}.{split}.progress"
-        note = CACHE / f"pairs.{task}.{split}.json"
-        if note.exists() and json.loads(note.read_text())["count"] >= count:
+        path, note = CACHE / f"pairs.{task}.{split}.npy", CACHE / f"pairs.{task}.{split}.json"
+        ready = json.loads(note.read_text())["count"] if note.exists() and path.exists() else 0
+        if ready >= count:
             print(f"{split}: made already", flush=True)
             continue
-        at = int(mark.read_text()) if mark.exists() and path.exists() and np.load(path, mmap_mode="r").shape == (3, count * n) else 0
+        at = ready if ready and np.load(path, mmap_mode="r").shape == (3, count * n) else 0
+        if at >= first_ones:
+            continue
         out = np.lib.format.open_memmap(path, "r+" if at else "w+", np.int16, (3, count * n))
         # Mixing is the work of the graphics card if there is one; the processor renders. After a stop: other cuts than the first ones.
         m = Mixer(task.split("-")[0], split, torch.device("cuda" if torch.cuda.is_available() else "cpu"), (20 if split == "train" else 21) + 2 * at)
         t0, first = time.time(), at
         m.g.manual_seed(1000 + at)
+
+        def noted():
+            out.flush()
+            note.write_text(json.dumps({"source": "; ".join(sorted(set(m.sources().values()))), "seconds": SECONDS, "count": at, "of": count}))
 
         def mixed(b):
             """b recordings and their targets, or None if there are none left to make."""
@@ -83,11 +92,11 @@ def main():
             return x, s
 
         coming, renderer = mixed(min(24, count - at)), ThreadPoolExecutor(1)
-        while at < count:
+        while at < min(count, first_ones):
             (x, s), free = coming, threads()
             b = len(x)
             work = renderer.submit(render, [Job(v, sets=sets, tune=tune) for v in x], free)
-            coming = mixed(min(24, count - at - b))  # the next ones, meanwhile
+            coming = mixed(min(24, count - at - b) if at + b < first_ones else 0)  # the next ones, meanwhile
             z = work.result()
             for k in range(b):
                 y = np.zeros(n, np.float32)
@@ -97,12 +106,9 @@ def main():
             del x, s, z  # other programs need the memory
             at += b
             if at % 96 < 24:
-                out.flush()
-                mark.write_text(str(at))
+                noted()
                 print(f"{split}: {at * SECONDS / 3600:.2f} h of {count * SECONDS / 3600:.1f}, {(at - first) * SECONDS / (time.time() - t0):.0f} times faster than it plays, {free} threads", flush=True)
-        out.flush()
-        mark.unlink(missing_ok=True)
-        (CACHE / f"pairs.{task}.{split}.json").write_text(json.dumps({"source": "; ".join(sorted(set(m.sources().values()))), "seconds": SECONDS, "count": count}))
+        noted()
 
 
 if __name__ == "__main__":

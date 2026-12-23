@@ -216,7 +216,9 @@ class Mixer:
         self.front = Front(device)
         self.breaths = torch.from_numpy(np.load(CACHE / "breaths.train.npy")).to(device)  # those kept for the figures are not in it
         made = task + "-live" if live and (CACHE / f"pairs.{task}-live.{split}.json").exists() else task
-        self.pairs = Row(CACHE / f"pairs.{made}.{split}.npy") if (CACHE / f"pairs.{made}.{split}.json").exists() else None
+        note = CACHE / f"pairs.{made}.{split}.json"
+        self.pairs = Row(CACHE / f"pairs.{made}.{split}.npy") if note.exists() else None
+        self.finished = (lambda v: v["count"] * v["seconds"] * FS)(json.loads(note.read_text())) if note.exists() else 0  # the file may still be growing
         self.coming = Ahead(self.pair) if ahead and self.pairs is not None else None
         self.turn = 0
 
@@ -509,7 +511,7 @@ class Mixer:
 
     def pair(self, long):
         with self.speech.lock:
-            i = int(self.speech.rng.integers(0, len(self.pairs) - long))
+            i = int(self.speech.rng.integers(0, self.finished - long))
         return np.stack([self.pairs.read(i, long, k) for k in range(3)])
 
     def paired(self, b, n):

@@ -196,9 +196,11 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
         auto& pr = partnerRe[(std::size_t) c];
         auto& pi = partnerIm[(std::size_t) c];
         apply ((*partner)[d], partnerGain[d].data(), nullptr, filtered, limit, c, (*partner)[d].get()->delay (false), pr.data() + now, pi.data() + now);
-        const float w = (float) ZR_TUNED (partnerShare, 0.5);
+        // Where the first network leaves the recording alone, so does the second.
+        const float share2 = (float) ZR_TUNED (partnerShare, 0.5);
         for (int k = 0; k < bins; ++k)
         {
+            const float w = share2 * (1.0f - rest[d][(std::size_t) k]);
             yr[k] += w * (pr[(std::size_t) (then + k)] - yr[k]);
             yi[k] += w * (pi[(std::size_t) (then + k)] - yi[k]);
         }

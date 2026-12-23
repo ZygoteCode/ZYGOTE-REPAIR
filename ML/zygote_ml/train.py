@@ -175,6 +175,8 @@ class Trainer:
         self.a = a
         self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         torch.backends.cudnn.benchmark = True
+        if self.dev.type == "cuda":  # what PyTorch keeps in reserve is missing elsewhere: where the memory of the card is full, everybody crawls
+            torch.cuda.set_per_process_memory_fraction(min(1.0, a.memory * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory))
         torch.set_num_threads(2)
         self.dir = RUNS / f"{a.task}-grid{'-live' if a.live else ''}{a.tag}"
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -409,6 +411,7 @@ def arguments():
     p.add_argument("--parts", type=float, default=0.0, help="weight of what the filter does to the voice alone and to the defect alone")
     p.add_argument("--keep", type=float, default=0.6, help="weight of the voice that is lost")
     p.add_argument("--ear", type=float, default=0.0, help="weight of the disturbance that is heard (ear.py)")
+    p.add_argument("--memory", type=float, default=4.6, help="GB of the graphics card at most")
     p.add_argument("--tag", default="")
     p.add_argument("--fresh", action="store_true")
     p.add_argument("--yield", dest="yield_", type=int, default=0, help="1: make room when the computer is used")
