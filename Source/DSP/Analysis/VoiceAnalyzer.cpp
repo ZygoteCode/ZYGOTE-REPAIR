@@ -75,7 +75,7 @@ void VoiceAnalyzer::reset() noexcept
         s.fill (1.0e30);
     subIndex = subCount = warm = voicedFrames = gatedFrames = spokenFrames = 0;
     speechLevel = -22.0; // assumed until a voice has been heard
-    firstLevel = -120.0;
+    firstLevel = voicedLevel = -120.0;
     speechHold = 0.0;
     activeTime = voicedTime = 0.0;
     cohXX = cohYY = cohXY = 0.0;
@@ -269,12 +269,15 @@ void VoiceAnalyzer::analyse() noexcept
             if (++spokenFrames == enough && firstLevel < speechLevel - 6.0)
                 speechLevel = firstLevel;
         }
+        voicedLevel = speechLevel;
         speechHold = 1.0;
     }
     else if (f.whisper > 0.5f && f.active > 0.5f)
     {
         const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));
         speechLevel += rate * f.whisper * (f.levelDb - speechLevel);
+        if (spokenFrames > 0) // it may as well be a noise in a long pause
+            speechLevel = std::max (speechLevel, voicedLevel - 20.0);
     }
     f.speechLevelDb = (float) speechLevel;
 

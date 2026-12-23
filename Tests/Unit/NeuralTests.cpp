@@ -154,7 +154,7 @@ TEST_CASE ("Network features: level does not matter, layouts agree, no allocatio
 namespace
 {
 /** A network that answers every frame with the same gain: enough to see where the answer goes. */
-std::shared_ptr<const NetworkModel> constantNetwork (float gain)
+std::shared_ptr<const NetworkModel> constantNetwork (float gain, float presence = 0.5f)
 {
     auto m = std::make_shared<NetworkModel>();
     m->kind = NetworkModel::Kind::Band;
@@ -167,7 +167,7 @@ std::shared_ptr<const NetworkModel> constantNetwork (float gain)
     };
     dense (m->enter, w, NetworkModel::kFeatures, 0.0f);
     dense (m->gains, NetworkModel::kBands, w, std::log (gain / (1.0f - gain)));
-    dense (m->presence, 1, w, 0.0f);
+    dense (m->presence, 1, w, std::log (presence / (1.0f - presence)));
     m->core.resize (1);
     auto& g = m->core[0];
     g.units = w;
@@ -315,4 +315,25 @@ TEST_CASE ("With music the networks stay out: the signal processing works, with 
     CHECK (music == plain);
     (void) run ({ { Param::Content, 0 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 } }, c);
     CHECK (c > 1024);
+}
+
+TEST_CASE ("A whisper goes to the signal processing, a noise in a long pause does not", "[neural][engine][whisper]")
+{
+    // To the shared analysis both are active sound without a pitch. What decides is whether the network hears somebody.
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs), from = (int) (5.0 * fs);
+    const auto sound = whispered (n, fs);
+    const auto level = [&] (float presence, bool speech) {
+        const auto x = speech ? voice (n, fs) : sound;
+        RepairEngine e;
+        e.prepare (fs, 512);
+        e.setNetwork (ModuleId::DeNoise, constantNetwork (0.2f, presence));
+        const auto y = render (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 } }), x, x, fs, 512, &e);
+        return rmsDb (y.left, from, n) - rmsDb (x, from, n);
+    };
+    const double somebody = level (0.9f, false), nobody = level (0.1f, false), voiced = level (0.9f, true);
+    INFO ("whisper " << somebody << " dB, noise without anybody " << nobody << " dB, voice " << voiced << " dB");
+    CHECK (somebody > nobody + 6.0); // the signal processing has most of the say
+    CHECK (nobody < -13.0);  // the network alone: a gain of 0.2
+    CHECK (voiced < -13.0);
 }

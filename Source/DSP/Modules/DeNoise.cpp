@@ -106,6 +106,7 @@ void DeNoise::reset() noexcept
     }
     subIndex = subCount = tracked = blockFill = blockCount = 0;
     speaking = gated = 0.0f;
+    heard = 1.0f;
     toneCount = toneAt = toneSeen = voicedFrames = subFrames = 0;
     settle = layout.size / std::max (1, layout.hop);
     resting = true;
@@ -430,7 +431,10 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
         // shared analysis knows that somebody whispers.
         const auto& voice = frame.context->voice->at (frame.time);
         const bool alone = mode == Neural && networkAlone (layout);
-        const float whisper = (float) ZR_TUNED (hyWhisper, 0.85) * voice.whisper;
+        // A long pause with nothing but typing looks like a whisper to the analysis, not to the network: it has to hear somebody.
+        if (voice.active > 0.5f)
+            heard += (1.0f - layout.coefficient (1.5)) * (stage.presence() - heard);
+        const float whisper = (float) (ZR_TUNED (hyWhisper, 0.85) * voice.whisper * smoothstep (heard, ZR_TUNED (hyHeard0, 0.35), ZR_TUNED (hyHeard1, 0.55)));
         if (alone && whisper < 0.01f)
         {
             answer (frame, bins, reduction);

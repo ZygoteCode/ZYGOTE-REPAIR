@@ -63,6 +63,7 @@ private:
     int subIndex = 0, subCount = 0, subLength = 13, tracked = 0, settle = 0;
     int blockFrames = 3, blockFill = 0, blockCount = 0;
     float speaking = 0.0f;
+    float heard = 1.0f; // presence of a voice in the active frames according to the network, slow
     float gated = 0.0f; // 1 after digital silence, fades within seconds
     int toneSpacing = 4, toneCount = 0, toneAt = 0, toneSeen = 0; // frames per step; steps
     int voicedFrames = 0, subFrames = 0; // of the running sub-window of the minimum search
