@@ -207,6 +207,11 @@ propria incertezza non è ronzio e non si sottrae. La rotazione comune di tutte 
 secondo ordine, veloce quanto le letture sono chiare). La modalità automatica cerca il pettine di righe più netto nello
 spettro medio.
 
+**Trovarlo.** Se lo spettro medio non mostra un pettine, si guarda uno spettro in cui ogni istante pesa per l'inverso della sua
+potenza **[originale nella forma]**: decidono le pause, dove il ronzio continua e la voce no. Così si trova un ronzio 32 dB sotto la voce
+in 29 registrazioni su 32. La modalità automatica accetta solo le frequenze di rete, entro 0,6 Hz (0,25 se decidono le pause): una nota di
+basso è altrettanto ferma, ma la più vicina sta a un hertz. Per un nastro a velocità sbagliata c'è *Manual*.
+
 ## 6. De-Plosive
 
 **Trovarla.** Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il

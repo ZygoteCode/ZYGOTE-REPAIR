@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
 from zr import bench as B, trials as T
-from zr.render import ROOT, Job, render
+from zr.render import ROOT, Job, networks, render
 
 RUNS = [
     ("clip", "De-Clip", [("Autoregressive", {}), ("Hybrid", {"clipMethod": 3})]), ("click", "De-Click", [("", {})]), ("crackle", "De-Crackle", [("", {})]), ("hum", "De-Hum", [("", {})]),
@@ -20,7 +20,7 @@ RUNS = [
     ("bleed", "De-Bleed", [("Reference", {}), ("Neural, no side-chain", {"bleedModel": 3})]), ("noise", "De-Noise", [("DSP", {"noiseReduction": 24}), ("Hybrid", {"noiseReduction": 24, "noiseMode": 5})]),
     ("reverb", "De-Reverb", [("DSP", {}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("", {})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
 ]
-NETS = {m: str(ROOT / "Models" / f) for m, f in (("De-Noise", "noise.zrn"), ("De-Reverb", "reverb.zrn"), ("De-Wind", "wind.zrn"), ("De-Plosive", "wind.zrn"), ("De-Bleed", "bleed.zrn")) if (ROOT / "Models" / f).exists()}
+NETS = networks()
 
 
 def main():

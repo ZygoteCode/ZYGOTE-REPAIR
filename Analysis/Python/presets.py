@@ -20,13 +20,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
 from zr import metrics as ME, situations as S
-from zr.render import ROOT, Job, render, table
+from zr.render import ROOT, Job, networks, render, table
 
 FS, SECONDS = 48000, 6.0
 OUT = ROOT / "Presets"
 MODULE = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb",
           "mouth": "Mouth De-Click", "breath": "De-Breath", "ess": "De-Ess"}
-NETS = {m: str(ROOT / "Models" / f) for m, f in (("De-Noise", "noise.zrn"), ("De-Reverb", "reverb.zrn"), ("De-Wind", "wind.zrn"), ("De-Plosive", "wind.zrn"), ("De-Bleed", "bleed.zrn")) if (ROOT / "Models" / f).exists()}
+NETS = networks()
 
 # What the search may try for a module when a preset says nothing else: (settings, settings, ...), from careful to deep.
 GRID = {

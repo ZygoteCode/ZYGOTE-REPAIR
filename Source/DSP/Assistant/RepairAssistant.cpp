@@ -220,8 +220,8 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     return true;
 }
 
-/** Settings and words for one reading. */
-Suggestion decide (ModuleId m, const DefectReading& r)
+/** Settings and words for one reading. network: the module has one, so network and signal processing can work together. */
+Suggestion decide (ModuleId m, const DefectReading& r, bool network)
 {
     Suggestion s;
     s.module = m;
@@ -268,6 +268,7 @@ Suggestion decide (ModuleId m, const DefectReading& r)
         case ModuleId::DeWind:
             s.found = text ("%s %.0f dB below the voice", r.strength > 0.45f ? "Wind" : "Low rumble", -r.removedDb);
             set (Param::WindReduction, strong ? 28 : (clear ? 20 : 14));
+            set (Param::WindEngine, network ? 2 : 0);
             s.reason = "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.";
             break;
         case ModuleId::DePlosive:
@@ -286,6 +287,7 @@ Suggestion decide (ModuleId m, const DefectReading& r)
             const int reduction = (int) std::lround (std::clamp (52.0f - r.value, 6.0f, strong ? 24.0f : 18.0f));
             s.found = text ("Noise %.0f dB below the voice", r.value);
             set (Param::NoiseReduction, reduction);
+            set (Param::NoiseMode, network ? 5 : 1);
             s.reason = text ("%d dB of reduction bring it to %.0f dB below the voice.", reduction, r.value + (float) reduction);
             break;
         }
@@ -293,6 +295,7 @@ Suggestion decide (ModuleId m, const DefectReading& r)
             s.found = text ("The room rings for %.2f s", r.value);
             set (Param::ReverbAmount, strong ? 75 : (clear ? 62 : 48));
             set (Param::ReverbTail, strong ? 24 : (clear ? 18 : 12));
+            set (Param::ReverbEngine, network ? 2 : 0);
             s.reason = "Predicts the tail from the past of the voice and lowers it.";
             break;
         case ModuleId::MouthDeClick:
@@ -316,6 +319,8 @@ Suggestion decide (ModuleId m, const DefectReading& r)
             break;
         default: break;
     }
+    if (network && (m == ModuleId::DeWind || m == ModuleId::DeNoise || m == ModuleId::DeReverb))
+        s.reason += " Network and signal processing together.";
     if (! s.shown)
         s.settings.clear();
     return s;
@@ -390,9 +395,15 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
     for (int c = 0; c < std::min (channels, 2); ++c)
         now.emplace_back (x[c], x[c] + n);
     const Audio original = now;
+    const auto equip = [this, fs] (RepairEngine& engine) {
+        engine.prepare (fs, kBlock);
+        for (int m = 0; m < kNumModules; ++m)
+            if (networks[(std::size_t) m] != nullptr)
+                engine.setNetwork ((ModuleId) m, networks[(std::size_t) m]);
+    };
     {
         RepairEngine engine;
-        engine.prepare (fs, kBlock);
+        equip (engine);
         for (const auto m : kRound)
         {
             Examination e;
@@ -404,7 +415,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (m == kRound[0])
                     report.voice = e.voice;
                 report.before[i] = e.reading;
-                auto s = decide (m, e.reading);
+                auto s = decide (m, e.reading, networks[i] != nullptr);
                 if (s.use)
                 {
                     ParamSet p = probe (m, base), q = p;
@@ -428,10 +439,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
     // 2. The proposed chain as the plug-in would run it: its latency, its load, and what is left of the defects.
     {
         RepairEngine engine;
-        engine.prepare (fs, kBlock);
-        for (int m = 0; m < kNumModules; ++m)
-            if (networks[(std::size_t) m] != nullptr)
-                engine.setNetwork ((ModuleId) m, networks[(std::size_t) m]);
+        equip (engine);
         const auto p = applied (base, report.suggestions);
         const auto start = std::chrono::steady_clock::now();
         if (! render (engine, p, original, side, now, &stop, [] (int) {}))

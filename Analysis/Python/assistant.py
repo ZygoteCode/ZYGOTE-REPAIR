@@ -16,11 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
 from zr import bench as B, defects as D, material as M, metrics as ME, scenes as SC
-from zr.render import Job, assist, render
+from zr.render import ROOT, Job, assist, networks, render
 
 FS, SECONDS = 48000, 9.0
 KINDS = ["De-Clip", "De-Click", "De-Crackle", "De-Hum", "De-Wind", "De-Plosive", "De-Bleed", "De-Noise", "De-Reverb", "Mouth De-Click", "De-Breath", "De-Ess"]
-GRADES = ("light", "clear", "strong")
 
 
 def voices(n, seed):
@@ -84,7 +83,8 @@ def main():
             for i, x in enumerate(base):
                 y, t = damage(k, g, x, np.random.default_rng(100 * g + i + 7), others[i])
                 items.append((k, g, np.float32(y), np.float32(t), others[i] if k == "De-Bleed" else None))
-    reports = assist([(y, side) if side is not None else y for _, _, y, _, side in items], 4)
+    nets = networks()
+    reports = assist([(y, side) if side is not None else y for _, _, y, _, side in items], 4, nets=nets)
     if len(sys.argv) > 2:
         pickle.dump([(k, g, o) for (k, g, *_), o in zip(items, reports)], open(sys.argv[2], "wb"))
     jobs = []
@@ -96,7 +96,7 @@ def main():
             if q["use"] and kind in ("clean", q["module"]):
                 s[{"Mouth De-Click": "mouth"}.get(q["module"], q["module"].replace("De-", "").lower()) + "On"] = 1
                 s.update(q["settings"])
-        jobs.append(Job(y, sets=s, side=side))
+        jobs.append(Job(y, sets=s, side=side, nets=nets))
     out = render(jobs, 4)
     f = [B.pool().submit(score, y, t, z) if k != "clean" else None for (k, _, y, t, _), z in zip(items, out)]
     q = [v.result() if v else None for v in f]
@@ -104,17 +104,22 @@ def main():
     used = lambda o, m: any(s["module"] == m and s["use"] for s in o["suggestions"])
     clean = [o for (k, *_), o in zip(items, reports) if k == "clean"]
     change = [10 * np.log10(np.sum((z - y) ** 2) / np.sum(y ** 2) + 1e-20) for (k, _, y, _, _), z in zip(items, out) if k == "clean"]
-    print(f"{len(items)} recordings of {SECONDS:.0f} s in {time.time() - t0:.0f} s; an analysis takes {np.mean([o['seconds'] for o in reports]):.1f} s of processor time")
-    print(f"clean voices: {np.mean([sum(s['use'] for s in o['suggestions']) for o in clean]):.1f} modules proposed on average, the whole proposal changes the voice by {np.median(change):.0f} dB (median), {max(change):.0f} dB at most")
+    head = [f"{len(items)} registrazioni di {SECONDS:.0f} s; un'analisi costa {np.mean([o['seconds'] for o in reports]):.1f} s di processore.",
+            f"Voci pulite: in media {np.mean([sum(q['use'] for q in o['suggestions']) for o in clean]):.1f} moduli proposti; l'intera proposta cambia la voce di {np.median(change):.0f} dB (mediana), {max(change):.0f} dB al massimo."]
+    print("\n".join(head))
+    d = ["# Assistente: trova i difetti, e le sue proposte servono?", "", *head, "", "Per ogni difetto tre gradi. *Trovato*: quante volte propone il modulo giusto. *Gravità*: letta prima e dopo la catena proposta. *Effetto*: errore contro la voce",
+         "pulita (dB) e PESQ, con la sola proposta per quel difetto. *Voci pulite* e *altri difetti*: quante volte propone il modulo senza che quel difetto sia stato aggiunto (rumore, respiri e S",
+         "le voci li hanno davvero). Generato da `Analysis/Python/assistant.py`.", "", "| Modulo | Grado | Trovato | Gravità | Errore dB | PESQ | Voci pulite | Altri difetti |", "|---|---|---|---|---|---|---|---|"]
     for m in KINDS:
-        c = [severity(o, m) for o in clean]
-        cells = []
+        other = sum(used(o, m) for (k, *_), o in zip(items, reports) if k not in ("clean", m))
         for g in range(3):
             own = [(o, v) for (k, j, *_), o, v in zip(items, reports, q) if k == m and j == g]
-            cells.append("%s %d/%d %.2f>%.2f  %+5.1f dB %+.2f" % (GRADES[g], sum(used(o, m) for o, _ in own), len(own), np.mean([severity(o, m) for o, _ in own]), np.mean([severity(o, m, "after") for o, _ in own]),
-                                                                  np.mean([v[0] for _, v in own]), np.nanmean([v[1] for _, v in own])))
-        other = sum(used(o, m) for (k, *_), o in zip(items, reports) if k not in ("clean", m))
-        print("%-15s clean %d/%d (%.2f) | %s | with other defects %d/%d" % (m, sum(used(o, m) for o in clean), len(clean), np.percentile(c, 90), " | ".join(cells), other, len(items) - len(clean) - 3 * count), flush=True)
+            row = (m, ("lieve", "chiaro", "forte")[g], sum(used(o, m) for o, _ in own), len(own), np.mean([severity(o, m) for o, _ in own]), np.mean([severity(o, m, "after") for o, _ in own]), np.mean([v[0] for _, v in own]),
+                   np.nanmean([v[1] for _, v in own]), sum(used(o, m) for o in clean), len(clean), other, len(items) - len(clean) - 3 * count)
+            print("%-15s %-6s %d/%d  %.2f > %.2f  %+5.1f dB  PESQ %+.2f   clean %d/%d  other %d/%d" % row, flush=True)
+            d.append("| %s | %s | %d/%d | %.2f → %.2f | %+.1f | %+.2f | %d/%d | %d/%d |" % row)
+    if count >= 4:
+        (ROOT / "docs" / "validation" / "assistant_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

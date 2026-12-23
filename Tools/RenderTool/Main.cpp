@@ -81,7 +81,8 @@ static std::shared_ptr<const NetworkModel> loadNetwork (const std::string& file)
     return known[file] = m;
 }
 
-static int runAssistant (const std::string& file, const tools::AudioData& audio, const tools::AudioData* reference, const ParamSet& base)
+static int runAssistant (const std::string& file, const tools::AudioData& audio, const tools::AudioData* reference, const ParamSet& base,
+                         const std::vector<std::pair<std::string, std::string>>& networks)
 {
     const int channels = std::min (2, audio.numChannels());
     const float* x[2] = { audio.channels[0].data(), audio.channels[(std::size_t) (channels - 1)].data() };
@@ -91,6 +92,10 @@ static int runAssistant (const std::string& file, const tools::AudioData& audio,
             s[c] = reference->channels[(std::size_t) std::min (c, reference->numChannels() - 1)].data();
     RepairAssistant assistant;
     assistant.threads = 1; // the batch has its own
+    for (const auto& [name, model] : networks)
+        for (int m = 0; m < kNumModules; ++m)
+            if (name == moduleName ((ModuleId) m))
+                assistant.networks[(std::size_t) m] = loadNetwork (model);
     const double start = threadSeconds();
     const auto r = assistant.run (x, channels, audio.numSamples(), audio.sampleRate, s[0] != nullptr ? s : nullptr, base);
     std::ostringstream os;
@@ -216,7 +221,7 @@ static int runJob (const std::vector<std::string>& args)
     const int channels = std::min (2, audio.numChannels()), n = audio.numSamples();
 
     if (! assist.empty())
-        return runAssistant (assist, audio, side.empty() ? nullptr : &reference, p);
+        return runAssistant (assist, audio, side.empty() ? nullptr : &reference, p, networks);
 
     RepairEngine engine;
     engine.setParameters (p);

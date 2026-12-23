@@ -94,7 +94,7 @@ def render(jobs: list[Job], threads: int = 5) -> list:
         return result
 
 
-def assist(recordings: list, threads: int = 4, fs: int = 48000, sets: dict | None = None) -> list[dict]:
+def assist(recordings: list, threads: int = 4, fs: int = 48000, sets: dict | None = None, nets: dict | None = None) -> list[dict]:
     """What the repair assistant measures and proposes. recordings: samples, or (samples, side-chain)."""
     WORK.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=WORK) as d:
@@ -109,10 +109,18 @@ def assist(recordings: list, threads: int = 4, fs: int = 48000, sets: dict | Non
                 a += ["--side", str(d / f"s{k}.wav")]
             for n, v in (sets or {}).items():
                 a += ["--set", f"{n}={v}"]
+            for n, v in (nets or {}).items():
+                a += ["--net", f"{n}={v}"]
             lines.append("\t".join(a))
         (d / "jobs.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         subprocess.run([str(EXE), "--batch", str(d / "jobs.txt"), "--threads", str(threads)], check=True)
         return [json.loads((d / f"o{k}.json").read_text()) for k in range(len(recordings))]
+
+
+def networks() -> dict:
+    """The networks that ship with the plug-in, by module."""
+    files = (("De-Noise", "noise"), ("De-Reverb", "reverb"), ("De-Wind", "wind"), ("De-Plosive", "wind"), ("De-Bleed", "bleed"))
+    return {m: str(ROOT / "Models" / f"{f}.zrn") for m, f in files if (ROOT / "Models" / f"{f}.zrn").exists()}
 
 
 def table() -> list[dict]:
