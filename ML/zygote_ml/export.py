@@ -80,7 +80,7 @@ def load(name, rounded=True, file="best.pt"):
     s = runs[-1]
     if len(runs) > 1:  # Wortsman et al. 2022: runs that began at the same place lie in one valley, and its middle is a good place
         s["mean"] = {k: sum(r["mean"][k].float() for r in runs) / len(runs) for k in s["mean"]}
-        s["steps"], s["spent"] = sum(r["step"] for r in runs), sum(r["spent"] for r in runs)
+        s["step"], s["spent"] = sum(r["step"] for r in runs), sum(r["spent"] for r in runs)
     net = nets.build(s["config"])
     net.load_state_dict({k: v.half().float() if rounded else v for k, v in nets.finished(s["mean"]).items()})
     return net.eval(), s
@@ -101,7 +101,7 @@ def pack(name, count=48, to=None):
     measured = RUNS / last / "benchmark.txt"  # what the finished network was measured to do in the plug-in; without it the plug-in says so
     benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-2{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": 2, "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
-                    "precision": "float16", "data": run["data"], "steps": s.get("steps", s["step"]), "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
+                    "precision": "float16", "data": run["data"], "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
                     "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
     out = bytearray(b"ZRN2" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net))
     weights = len(out)
