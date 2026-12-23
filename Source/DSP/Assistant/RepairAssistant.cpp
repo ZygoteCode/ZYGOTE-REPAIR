@@ -66,6 +66,7 @@ ParamSet probe (ModuleId m, const ParamSet& base) noexcept
     p.set (Param::WindReduction, 20.0);
     p.set (Param::PlosiveEngine, 0.0);
     p.set (Param::BleedModel, 0.0);
+    p.set (Param::BleedLeakage, 18.0);
     return p;
 }
 

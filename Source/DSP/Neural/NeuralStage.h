@@ -141,12 +141,14 @@ protected:
         multiply (frame, bins, share);
     }
 
+    /** Meters of the answer now in the frame against the frame as it had come in, and the difference if that is wanted. */
+    void finish (SpectralFrame& frame, int bins) noexcept;
+
     NeuralStage stage;
 
 private:
     void multiply (SpectralFrame& frame, int bins, float share) noexcept;
     void combine (SpectralFrame& frame, int bins, const Shares& shares) noexcept;
-    void finish (SpectralFrame& frame, int bins) noexcept;
 
     std::array<std::vector<float>, kMaxChannels> netRe, netIm;
     std::array<std::vector<float>, kMaxChannels> leftPower, fullPower; // power after and before the DSP, averaged over neighbours and the last frames

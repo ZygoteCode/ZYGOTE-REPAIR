@@ -73,6 +73,9 @@ void DeBleed::reset() noexcept
         c.atom = 0;
     }
     path.reset();
+    asCame.fill (0.0f);
+    asLeft.fill (0.0f);
+    leak.fill (0.0f);
     std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
     refDifference = refSum = 0.0f;
 }
@@ -421,12 +424,58 @@ void DeBleed::suppress (Channel& c, const SpectralFrame& frame) noexcept
     }
 }
 
+/** Power per band, all channels together, over about 30 ms. */
+void DeBleed::weigh (const SpectralFrame& frame, std::array<float, (std::size_t) kBands>& level) noexcept
+{
+    std::fill (work.begin(), work.begin() + bins, 1.0e-16f);
+    for (int c = 0; c < frame.channels; ++c)
+        for (int k = 0; k < bins; ++k)
+            work[(std::size_t) k] += (frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k]) * (float) norm;
+    std::array<float, (std::size_t) kBands> now {};
+    map.gather (work.data(), now.data());
+    const float a = layout.coefficient (0.03);
+    for (int b = 0; b < kBands; ++b)
+        level[(std::size_t) b] = now[(std::size_t) b] + a * (level[(std::size_t) b] - now[(std::size_t) b]);
+}
+
+/** The network was trained to keep the close, clear source. A voice in a room, or on a telephone, is neither, and would be taken
+    for the other one. But here the filter knows whether anything leaks at all, and where: only there the network has a say. */
+void DeBleed::answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noexcept
+{
+    weigh (frame, asLeft);
+    const float fade = layout.coefficient (ZR_TUNED (leakHold, 0.2));
+    std::array<float, (std::size_t) kBands> trust {};
+    for (int b = 0; b < kBands; ++b)
+    {
+        const auto i = (std::size_t) b;
+        const float share = std::max (0.0f, 1.0f - asLeft[i] / (asCame[i] + 1.0e-20f));
+        leak[i] = std::max (share, leak[i] * fade);
+        trust[i] = (float) smoothstep (leak[i], ZR_TUNED (leakLow, 0.02), ZR_TUNED (leakHigh, 0.2));
+    }
+    map.spread (trust.data(), weight.data());
+    stage.process (frame, fastDbToGain ((float) -reductionDb));
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const float* xr = stage.originalRe (c);
+        const float* xi = stage.originalIm (c);
+        float* re = frame.re[(std::size_t) c];
+        float* im = frame.im[(std::size_t) c];
+        for (int k = 0; k < bins; ++k)
+        {
+            const float t = std::clamp (weight[(std::size_t) k], 0.0f, 1.0f);
+            re[k] = xr[k] + t * (re[k] - xr[k]);
+            im[k] = xi[k] + t * (im[k] - xi[k]);
+        }
+    }
+    finish (frame, bins);
+}
+
 void DeBleed::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const int choice = p.choice (Param::BleedModel), channels = frame.channels;
     const bool network = choice >= 3 && stage.ready() && networksKnow (p);
-    if (network && (choice == 3 || ! frame.hasReference))
+    if (network && choice == 3)
         return answer (frame, bins, p.get (Param::BleedLeakage));
     // With both, the reference comes first and the network cleans what its filter left.
     const int model = choice == 4 ? 0 : choice;
@@ -436,13 +485,22 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     const float n2 = (float) norm;
     if (model == 0 && ! frame.hasReference)
     {
-        // Without a side-chain there is nothing to remove.
+        // Without a side-chain nothing is known to leak. The frame still leaves as late as the plan says.
+        if (network)
+        {
+            leak.fill (0.0f);
+            weigh (frame, asCame);
+            asLeft = asCame;
+            answerWhereItLeaks (frame, 0.0);
+        }
         meter.reductionDb.store (0.0f, std::memory_order_relaxed);
         meter.activity.store (0.0f, std::memory_order_relaxed);
         return;
     }
     if (p.choice (Param::BleedTarget) == Voice)
         harmonicWeights (voice, layout, harmonic.data(), bins);
+    if (network)
+        weigh (frame, asCame);
     double before = 1.0e-20, after = 1.0e-20;
     for (int c = 0; c < channels; ++c)
         for (int k = 0; k < bins; ++k)
@@ -522,7 +580,7 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     if (network)
     {
         frame.wantDetector = detector;
-        answer (frame, bins, p.get (Param::BleedLeakage));
+        answerWhereItLeaks (frame, p.get (Param::BleedLeakage));
         meter.reductionDb.store (std::min (60.0f, reduction + meter.reductionDb.load (std::memory_order_relaxed)), std::memory_order_relaxed);
     }
 }

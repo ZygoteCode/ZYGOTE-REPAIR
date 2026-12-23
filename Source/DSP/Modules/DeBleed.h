@@ -53,6 +53,8 @@ private:
     void profileBleed (Channel& c, const ParamSet& p) noexcept;
     void gate (Channel& c, const SpectralFrame& frame) noexcept;
     void suppress (Channel& c, const SpectralFrame& frame) noexcept;
+    void weigh (const SpectralFrame& frame, std::array<float, (std::size_t) kBands>& level) noexcept;
+    void answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noexcept;
 
     SpectralLayout layout;
     int maxBins = 0, bins = 0;
@@ -63,6 +65,8 @@ private:
     BandMap map;
     Profile learned;
     std::array<int, (std::size_t) kAtoms> members {};
+    // Reference + Neural: share of every band that came from the other source, from the frames before and after the filter.
+    std::array<float, (std::size_t) kBands> asCame {}, asLeft {}, leak {};
     std::vector<float> outputWeight;                  // smoothed power of the unexplained part, mean of the channels
     std::array<Channel, kMaxChannels> state;
     std::vector<float> power, harmonic, work, prefix, weight;

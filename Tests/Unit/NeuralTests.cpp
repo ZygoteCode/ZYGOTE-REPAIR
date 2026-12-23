@@ -369,7 +369,7 @@ TEST_CASE ("De-Reverb: network and prediction multiply, and nothing is lost on t
     }
 }
 
-TEST_CASE ("De-Bleed: the reference first, then the network; without a side-chain the network alone", "[neural][engine][bleed]")
+TEST_CASE ("De-Bleed: the reference first, then the network, and only where something leaks", "[neural][engine][bleed]")
 {
     const double fs = 48000.0;
     const int n = (int) (6.0 * fs), from = (int) (3.0 * fs);
@@ -383,17 +383,15 @@ TEST_CASE ("De-Bleed: the reference first, then the network; without a side-chai
         e.setNetwork (ModuleId::DeBleed, constantNetwork (0.5f));
         return render (with ({ { Param::BleedOn, 1 }, { Param::BleedModel, model }, { Param::BleedLeakage, 40 } }), x, x, fs, 512, &e, side ? &other : nullptr).left;
     };
-    const auto reference = run (0, true), both = run (4, true), network = run (3, false), alone = run (4, false);
+    const auto reference = run (0, true), both = run (4, true), alone = run (4, false);
     CHECK (snrDb (wanted, reference, from, n) > snrDb (wanted, x, from, n) + 3.0);
-    CHECK (alone == network);
-    double difference = 0.0, whole = 0.0;
-    for (int i = from; i < n; ++i)
-    {
-        difference += std::pow (both[(size_t) i] - 0.505f * reference[(size_t) i], 2.0); // 40 dB leave a hundredth
-        whole += reference[(size_t) i] * reference[(size_t) i];
-    }
-    INFO ("network after the reference against half of the reference: " << 10.0 * std::log10 (difference / whole) << " dB");
-    CHECK (difference < 1.0e-4 * whole);
+    // Nothing is known to leak: this network would halve everything, and has no say.
+    CHECK (snrDb (x, alone, from, n) > 100.0);
+    // Where both sources sound the network works on what the filter left; its half is found in the level.
+    const double lowered = rmsDb (both, from, n) - rmsDb (reference, from, n);
+    INFO ("the network lowers what the reference left by " << lowered << " dB");
+    CHECK (lowered < -2.0);
+    CHECK (lowered > -6.5);
 }
 
 TEST_CASE ("Two microphones in one file: channels that are not linked have a network each", "[neural][engine][channels]")

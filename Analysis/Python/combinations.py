@@ -4,7 +4,7 @@
 
 Every scene carries all defects of its combination. Columns: error against the clean voice (dB, positive is better, best
 gain taken out), wide-band PESQ and ESTOI, all against the unprocessed input. Voices and noises are not those the
-constants were tuned on."""
+constants were tuned on. All combinations at factory settings also go to docs/validation/combination_results.md."""
 import os
 import sys
 
@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
 from zr import bench as B, defects as D, material as M, metrics as ME
-from zr.render import Job, networks, render
+from zr.render import ROOT, Job, networks, render
 
 FS = 48000
 NETS = networks()
@@ -87,10 +87,24 @@ def main():
             jobs += [(Job(y, nets=NETS, sets=dict({SWITCH[k]: 1 for k in v}, **more), side=side, repeat=2), y, t) for y, t, side in sc]
     out = render([j for j, _, _ in jobs], 6)
     done = [B.pool().submit(score, y, t, o) for (_, y, t), o in zip(jobs, out)]
+    table = []
     for s, v, at in rows:
         a = np.array([f.result() for f in done[at : at + count]], float)
         m = np.nanmean(a, 0)
+        table.append((s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2]))
         print("%-42s %-16s error %+6.2f (worst %+5.1f)  PESQ %+.3f  ESTOI %+.3f" % (s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2]), flush=True)
+    if sets is SETS and not more:
+        names = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "mouth": "Mouth De-Click", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb", "breath": "De-Breath", "ess": "De-Ess"}
+        say = lambda v: "**tutti e sette**" if v == "all" else " + ".join(names[k] for k in v.split("+"))
+        d = ["# Più difetti insieme: misure", "", f"Ogni scena porta tutti i difetti della sua combinazione, {count} voci mai usate per tarare o addestrare, moduli alle impostazioni di fabbrica (`Analysis/Python/combinations.py`).",
+             "Una catena deve fare almeno quanto il migliore dei suoi moduli da solo. Errore: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore.", "",
+             "| Difetti | Moduli accesi | Errore dB | PESQ | ESTOI |", "|---|---|---|---|---|"]
+        last = None
+        for q, v, e, w, a, b in table:
+            whole = v == "all" or v == q
+            d.append("| %s | %s | %s | %+.2f | %+.3f |" % ("" if q == last else (q if len(q) < 30 else "rumore, respiri, S, esplosive, bocca, click, ronzio"), f"**{say(v).strip('*')}**" if whole else say(v), "%+.1f (%+.1f)" % (e, w), a, b))
+            last = q
+        (ROOT / "docs" / "validation" / "combination_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

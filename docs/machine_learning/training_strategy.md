@@ -92,9 +92,12 @@ Misurato nel motore C++ con i pesi interi, su voci, rumori e stanze mai visti da
 | Z-NoiseNet-L | 180 + 47 | 63 900 | 24 rumori registrati | +5,4 / +0,60 / +0,017 | +7,9 / +1,02 / +0,064 | da sola |
 | Z-ReverbNet-L | 16 + 152 | 45 000 | 14 in 7 stanze misurate | +2,8 / +0,66 / +0,072 | +2,8 / +0,86 / +0,093 | sopra la predizione: **+3,8 / +1,11 / +0,105** |
 | Z-WindNet-L | 66 | 15 300 | 12 di vento, 8 di esplosive (sintetici) | +9,6 / +0,52 / +0,002 | +15,6 / +1,30 / +0,049 | da sola |
+| Z-BleedNet-L, senza side-chain | 30 | 6 300 | 20 con un'altra sorgente | −0,1 / −0,03 / −0,030 | +7,2 / +0,92 / +0,104 | solo se scelta |
+| la stessa, con side-chain | | | 16 | +17,4 / +2,34 / +0,275 | – | dopo il riferimento: **+18,2 / +2,63 / +0,275** |
 
 Lezioni. Le scene lunghe con la memoria continua hanno contato più della durata. Dopo i primi due terzi del tempo l'errore di validazione scende di 0,1 dB o meno: altre ore sugli stessi dati
-renderebbero poco, più voci e più rumori renderebbero di più. E il riverbero è il caso in cui il DSP vale quanto la rete, perché può sottrarre con la fase.
+renderebbero poco, più voci e più rumori renderebbero di più. La rete dei rientri è la più debole: con mezz'ora ha imparato a tenere
+la sorgente vicina e chiara, e una voce in una stanza o al telefono per lei non lo è; voci così vanno aggiunte ai suoi dati. E il riverbero è il caso in cui il DSP vale quanto la rete, perché può sottrarre con la fase.
 
 ## Quando una rete entra nel plug-in
 

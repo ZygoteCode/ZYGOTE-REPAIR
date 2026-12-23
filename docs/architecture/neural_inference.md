@@ -60,6 +60,12 @@ vento anche una parte della voce, e la media glielo lascia fare. La rete sa anch
 conviene lasciare. Su voci senza vento, anche sussurrate, robotiche o al telefono, il cambiamento sta a −73 dB o meno. Il vento di addestramento e scene è sintetico; con un vento sintetico di tutt'altra fattura (turbolenza di von Kármán, raffiche a code pesanti,
 capsula sovraccarica, vibrazioni del supporto) su 12 voci: DSP +8,0 dB e +0,45, rete +11,1 e +1,12. Una registrazione di vento vero non è ancora stata provata. In *Live* il DSP torna accanto: +8,9 dB invece di +7,2.
 
+**Rientri.** Questa rete ha avuto solo mezz'ora di addestramento, e ha imparato una scorciatoia: tiene la sorgente vicina e chiara. Senza side-chain, su 20 scene, dà +7,2 dB e PESQ +0,92 dove il gate cieco non dà
+nulla; ma anche la voce di chi parla in una stanza, o al telefono, non è né vicina né chiara, e ne toglieva una parte (−8 e −16 dB di cambiamento). Perciò da sola lavora soltanto se la si sceglie (*Neural*).
+La scelta di fabbrica è *Reference + Neural* **[originale]**: il filtro sul side-chain sa quanta parte di ogni banda veniva dall'altra sorgente, $\lambda=1-P_{dopo}/P_{prima}$ (tenuta per 0,2 s), e la
+rete ha voce in capitolo solo lì, da niente sotto $\lambda=0{,}02$ a tutto sopra 0,2. Su 16 scene con side-chain: riferimento solo +17,4 dB e PESQ +2,34, insieme +18,2 e +2,63; una voce al telefono con il
+side-chain collegato ma senza rientri cambia di −60 dB, una in stanza di −71.
+
 **In Live.** La finestra asimmetrica che permette 5 ms di latenza mostra alla rete uno spettro che non ha mai visto: da sola peggiorava una scena su otto di 7 dB. In Live
 quindi il gruppo le dà ogni 256 campioni un secondo spettro dello stesso segnale, attraverso la finestra dell'addestramento, e della risposta si usano solo i guadagni (il filtro
 complesso vale solo per la sua finestra). Il centro di quella finestra è 8 ms più vecchio dei campioni in uscita: tardi per l'inizio di un suono. Per questo in Live il DSP lavora

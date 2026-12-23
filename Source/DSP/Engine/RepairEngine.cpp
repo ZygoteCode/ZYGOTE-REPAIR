@@ -942,7 +942,7 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
     for (int j = 0; j < s.count; ++j)
         needsSide = needsSide || s.modules[(std::size_t) j] == ModuleId::DeBleed;
     const int model = params.choice (Param::BleedModel);
-    if (needsSide && model == 0)
+    if (needsSide && (model == 0 || model == 4))
         tele.alone[(std::size_t) ModuleId::DeBleed] = sidechain != nullptr ? Alone::No : Alone::NoReference;
     needsSide = needsSide && sidechain != nullptr && (model == 0 || model == 4);
 
