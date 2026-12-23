@@ -48,18 +48,19 @@ namespace
 void DeClick::prepare (double sampleRate, int maxBlock)
 {
     fs = sampleRate;
-    const double r = fs / 48000.0;
-    const int maxGap = (int) (0.007 * fs) + 16;
-    fast.prepare (fs, 64, (int) (2048 * std::max (1.0, r)), maxGap, (int) (0.03 * fs) + 512, (int) (720 * r) + 1);
-    slow.prepare (fs / kFactor, 32, (int) (0.18 * fs / kFactor) + 16, (int) (0.021 * fs / kFactor) + 16, (int) (0.08 * fs / kFactor) + 128, (int) (0.016 * fs / kFactor) + 1);
+    fast.prepare (fs, maxBlock);
+    const double rate = fast.rate(), r = rate / 48000.0;
+    fast.engine.prepare (rate, 64, (int) (2048 * std::max (1.0, r)), (int) (0.007 * rate) + 16, (int) (0.03 * rate) + 512, (int) (720 * r) + 1);
+    factor = 16 * (int) std::lround (fs / rate);
+    slow.prepare (fs / factor, 32, (int) (0.18 * fs / factor) + 16, (int) (0.021 * fs / factor) + 16, (int) (0.08 * fs / factor) + 128, (int) (0.016 * fs / factor) + 1);
     for (auto& l : low)
-        l.prepare (fs, kFactor, maxBlock);
+        l.prepare (fs, factor, maxBlock);
     for (auto& d : align)
         d.prepare ((int) (0.16 * fs) + 1024);
     for (auto& d : slowAlign)
         d.prepare ((int) (0.16 * fs) + 1024);
     for (auto& d : lowDry)
-        d.prepare ((int) (0.1 * fs / kFactor) + 256);
+        d.prepare ((int) (0.1 * fs / factor) + 256);
     reset();
 }
 
@@ -81,7 +82,7 @@ void DeClick::reset() noexcept
 
 ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q) const noexcept
 {
-    const double r = fs / 48000.0;
+    const double rate = fast.rate(), r = rate / 48000.0;
     const int mode = p.choice (Param::ClickMode);
     const double sizeMs = std::min (p.get (Param::ClickSize), q == Quality::Live ? 1.5 : 6.0);
     ImpulseSettings s;
@@ -89,8 +90,8 @@ ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q) const noexc
     s.window = (int) ((q == Quality::Live ? 768 : (q == Quality::Balanced ? 1024 : 2048)) * r);
     s.history = ZR_TUNED (pitch, 1) > 0.5 ? (int) (720 * r) : 0;
     s.hop = std::max (16, (int) ((q == Quality::Live ? 32 : 128) * r));
-    s.maxGap = std::max (4, (int) std::lround (sizeMs * 0.001 * fs));
-    s.after = (int) ((q == Quality::Live ? 0.0012 : (q == Quality::Balanced ? 0.003 : 0.005)) * fs);
+    s.maxGap = std::max (4, (int) std::lround (sizeMs * 0.001 * rate));
+    s.after = (int) ((q == Quality::Live ? 0.0012 : (q == Quality::Balanced ? 0.003 : 0.005)) * rate);
     s.threshold = thresholdFor (p.unit (Param::ClickSensitivity), p.get (Param::ClickThreshold), mode == 1 ? 14.0f : (float) ZR_TUNED (threshold, 9.5));
     s.edge = (float) ZR_TUNED (edge, 2.2);
     s.density = mode == 1 ? 0.06f : 0.2f;
@@ -112,9 +113,9 @@ ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q) const noexc
 
 ImpulseSettings DeClick::slowSettings (const ParamSet& p, Quality) const noexcept
 {
-    // Runs at fs / 16, about 3 kHz. A thump is as smooth as speech, a model residual does not see it; what gives it
+    // Runs at about 3 kHz. A thump is as smooth as speech, a model residual does not see it; what gives it
     // away is energy below the fundamental of the voice, where a clean recording is nearly empty.
-    const double rate = fs / kFactor, r = rate / 3000.0;
+    const double rate = fs / factor, r = rate / 3000.0;
     ImpulseSettings s;
     s.order = std::min (32, (int) std::lround (ZR_TUNED (slowOrder, 14) * std::sqrt (r)));
     s.window = (int) (ZR_TUNED (slowWindow, 384) * r);
@@ -146,8 +147,8 @@ int DeClick::configure (const ParamSet& p, Quality q, int) noexcept
     useSlow = mode == 3 || (q != Quality::Live && (mode == 2 || p.get (Param::ClickSize) > 6.0));
     fast.configure (fastSettings (p, q));
     slow.configure (slowSettings (p, q));
-    const int fastLatency = useFast ? fast.settings().latency() : 0;
-    slowLatency = useSlow ? slow.settings().latency() * kFactor + low[0].latency() : 0;
+    const int fastLatency = useFast ? fast.latency() : 0;
+    slowLatency = useSlow ? slow.settings().latency() * factor + low[0].latency() : 0;
     latency = fastLatency + slowLatency;
     for (auto& d : slowAlign)
         d.setDelay (slowLatency);
@@ -181,15 +182,15 @@ void DeClick::process (float* const* x, int channels, int n, const ModuleContext
                 std::array<float, kMaxChannels> repairedLow = lowSample;
                 std::array<float*, kMaxChannels> ptr { &repairedLow[0], &repairedLow[1] };
                 slow.process (ptr.data(), channels, 1, [] (int) { return 0; }, [&] (const ImpulseEvent& e, int) {
-                    changed += e.length * kFactor;
+                    changed += e.length * factor;
                     excess = std::max (excess, e.excess);
                     DefectEvent d;
-                    d.start = time + i - slowLatency + low[0].latency() / 2 + (std::int64_t) e.start * kFactor;
-                    d.length = e.length * kFactor;
+                    d.start = time + i - slowLatency + low[0].latency() / 2 + (std::int64_t) e.start * factor;
+                    d.length = e.length * factor;
                     d.severity = (float) clamp01 (0.35 + 0.15 * std::log2 (std::max (1.0f, e.excess)));
                     d.confidence = (float) clamp01 (0.5 + 0.25 * std::log2 (std::max (1.0f, e.excess)));
                     d.lowHz = 20.0f;
-                    d.highHz = (float) (0.4 * fs / kFactor);
+                    d.highHz = (float) (0.4 * fs / factor);
                     d.type = DefectType::Click;
                     d.channel = (std::uint8_t) (1 << e.channel);
                     d.repaired = true;
@@ -209,27 +210,26 @@ void DeClick::process (float* const* x, int channels, int n, const ModuleContext
                 slowAlign[(std::size_t) c].process (&x[c][i], &delayed, 1);
                 x[c][i] = delayed + low[(std::size_t) c].pull (lowOffset);
             }
-            lowOffset = std::min (lowOffset + 1, kFactor - 1);
+            lowOffset = std::min (lowOffset + 1, factor - 1);
         }
     }
 
     if (useFast)
     {
-        fast.update (fastSettings (p, context.quality));
+        fast.engine.update (fastSettings (p, context.quality));
         const std::int64_t first = time - slowLatency;
-        const int fastLatency = fast.settings().latency();
         fast.process (
             x, channels, n,
-            [&] (int remaining) {
-                const auto& v = context.voice->at (first + n - remaining - fastLatency);
-                return v.voicing > 0.35f && v.f0 > 50.0f ? (int) (fs / v.f0) : 0;
+            [&] (int at) {
+                const auto& v = context.voice->at (first + at);
+                return v.voicing > 0.35f && v.f0 > 50.0f ? v.f0 : 0.0f;
             },
-            [&] (const ImpulseEvent& e, int remaining) {
-                changed += e.length;
+            [&] (int at, int length, const ImpulseEvent& e) {
+                changed += length;
                 excess = std::max (excess, e.excess);
                 DefectEvent d;
-                d.start = first + n - remaining - fastLatency + e.start;
-                d.length = e.length;
+                d.start = first + at;
+                d.length = length;
                 d.severity = (float) clamp01 (0.25 + 0.15 * std::log2 (std::max (1.0f, e.excess)));
                 d.confidence = (float) clamp01 (0.5 + 0.25 * std::log2 (std::max (1.0f, e.excess)));
                 d.lowHz = (float) p.get (Param::ClickFocusLow);
@@ -251,32 +251,33 @@ void DeClick::process (float* const* x, int channels, int n, const ModuleContext
 
 // ---------------------------------------------------------------------------------------------------------
 
-void DeCrackle::prepare (double sampleRate, int)
+void DeCrackle::prepare (double sampleRate, int maxBlock)
 {
     fs = sampleRate;
-    const double r = std::max (1.0, fs / 48000.0);
-    engine.prepare (fs, 48, (int) (2048 * r), (int) (0.0015 * fs) + 8, (int) (0.01 * fs) + 512);
+    repair.prepare (fs, maxBlock);
+    const double rate = repair.rate(), r = std::max (1.0, rate / 48000.0);
+    repair.engine.prepare (rate, 48, (int) (2048 * r), (int) (0.0015 * rate) + 8, (int) (0.01 * rate) + 512);
     reset();
 }
 
 void DeCrackle::reset() noexcept
 {
-    engine.reset();
+    repair.reset();
     activity = 0.0;
     lastEvent = -1;
 }
 
 ImpulseSettings DeCrackle::settings (const ParamSet& p, Quality q) const noexcept
 {
-    const double r = fs / 48000.0;
+    const double rate = repair.rate(), r = rate / 48000.0;
     const int mode = p.choice (Param::CrackleMode);
     const double density = p.unit (Param::CrackleDensity);
     ImpulseSettings s;
     s.order = std::min (48, (int) std::lround ((q == Quality::Studio ? 40 : 28) * std::sqrt (r)));
     s.window = (int) ((q == Quality::Live ? 768 : 1024) * r);
     s.hop = std::max (16, (int) ((q == Quality::Live ? 32 : 128) * r));
-    s.maxGap = std::max (3, (int) std::lround ((mode == 0 ? 0.0009 : 0.0007) * fs));
-    s.after = (int) (0.001 * fs);
+    s.maxGap = std::max (3, (int) std::lround ((mode == 0 ? 0.0009 : 0.0007) * rate));
+    s.after = (int) (0.001 * rate);
     s.threshold = thresholdFor (p.unit (Param::CrackleSensitivity), 0.0, mode == 0 ? 5.0f : (mode == 1 ? 5.8f : 6.0f));
     s.edge = 1.9f;
     s.density = (float) (0.02 + 0.4 * density * density);
@@ -298,25 +299,25 @@ ImpulseSettings DeCrackle::settings (const ParamSet& p, Quality q) const noexcep
 
 int DeCrackle::configure (const ParamSet& p, Quality q, int) noexcept
 {
-    engine.configure (settings (p, q));
-    return engine.settings().latency();
+    repair.configure (settings (p, q));
+    return repair.latency();
 }
 
 void DeCrackle::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
-    engine.update (settings (p, context.quality));
-    const int latency = engine.settings().latency();
+    repair.engine.update (settings (p, context.quality));
+    const int latency = repair.latency();
     double changed = 0.0;
     int count = 0;
-    engine.process (
+    repair.process (
         x, channels, n,
-        [&] (int remaining) {
-            const auto& v = context.voice->at (context.inputTime + n - remaining - latency);
-            return v.voicing > 0.35f && v.f0 > 50.0f ? (int) (fs / v.f0) : 0;
+        [&] (int at) {
+            const auto& v = context.voice->at (context.inputTime + at);
+            return v.voicing > 0.35f && v.f0 > 50.0f ? v.f0 : 0.0f;
         },
-        [&] (const ImpulseEvent& e, int) {
-            changed += e.length;
+        [&] (int, int length, const ImpulseEvent&) {
+            changed += length;
             ++count;
         },
         context.detector.data());

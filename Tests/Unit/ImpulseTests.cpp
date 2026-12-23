@@ -3,6 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 using namespace zygote::repair;
 using namespace zygote::test;
 
@@ -197,4 +199,49 @@ TEST_CASE ("Thump mode takes out long low-frequency clicks and nothing else", "[
     }
     const auto same = render (settings, clean, clean, fs);
     CHECK (snrDb (clean, same.left, 0, n) > 50.0);
+}
+
+TEST_CASE ("Clicks and crackle are repaired at 96 and 176.4 kHz as well as at 48", "[declick][decrackle][rates]")
+{
+    for (const double fs : { 48000.0, 96000.0, 176400.0 })
+    for (const bool crackle : { false, true })
+    {
+        const int n = (int) (3.0 * fs);
+        const auto settings = with ({ { crackle ? Param::CrackleOn : Param::ClickOn, 1 } });
+        INFO (fs << " Hz, " << (crackle ? "De-Crackle" : "De-Click"));
+        // Nothing to repair: the very same samples, whatever the block size.
+        const auto hiss = gaussian (n, 5u, 0.05f);
+        const auto idle = render (settings, hiss, hiss, fs, 333);
+        CHECK (idle.left == hiss);
+        // An oversampled voice, as every 48 kHz recording in a 96 kHz session, with short clicks.
+        const auto clean = voice (n, fs);
+        auto x = clean;
+        std::vector<int> at;
+        const int length = (int) (0.0002 * fs), spacing = (int) ((crackle ? 0.011 : 0.13) * fs);
+        for (int k = 0, i = (int) (0.3 * fs); i + spacing < n; i += spacing + (int) (0.3 * spacing * std::sin (1.7 * k)), ++k)
+        {
+            for (int j = 0; j < length; ++j)
+                x[(size_t) (i + j)] += (k % 2 == 0 ? 0.2f : -0.15f) * std::exp (-3.0f * (float) j / (float) length) * std::cos (5.0f * (float) j / (float) length);
+            at.push_back (i);
+        }
+        RepairEngine e;
+        e.setParameters (settings);
+        e.prepare (fs, 512);
+        const auto out = render (settings, x, x, fs, 512, &e);
+        const double before = snrDb (clean, x, (int) fs, n), after = snrDb (clean, out.left, (int) fs, n);
+        INFO ("voice over clicks " << before << " dB before, " << after << " dB after");
+        CHECK (after > before + (crackle ? 8.0 : 6.0));
+        // The events are where the clicks are.
+        if (! crackle)
+        {
+            int found = 0;
+            std::vector<DefectEvent> events;
+            for (std::uint64_t i = 0; i < e.events().total(); ++i)
+                events.push_back (e.events().at (i));
+            for (const int i : at)
+                found += std::any_of (events.begin(), events.end(), [&] (const DefectEvent& d) { return std::abs ((double) (d.start - i)) < 0.0004 * fs; }) ? 1 : 0;
+            INFO (found << " of " << at.size() << " clicks reported where they are, " << events.size() << " events");
+            CHECK (found > 0.75 * (double) at.size());
+        }
+    }
 }
