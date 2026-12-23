@@ -20,6 +20,7 @@ struct GridModel
     int pitch = 0; // 1: every part also hears the picture of the pitch (PitchPicture.h)
     int add = 0; // 1: beside filtering the frames it may add something of its own to every low bin: one more coefficient
     int rotor = 0; // 1: its filter turns with the voice (NeuralStage::apply)
+    int untouched = 0; // 1: it says of every band how much of it passes as it came (NeuralStage::spare)
     int tops = 0; // so many blocks work on all parts, those after them on the lowest ones alone; 0: every block on all of them
 
     struct Entrance // of one part: some of the inputs
@@ -54,6 +55,7 @@ struct GridModel
     std::vector<float> presence; // 2 width and an offset
     std::vector<float> shares;   // as gains
     std::vector<float> even;     // as level
+    std::vector<float> spared, sparing; // as gains and level
 
     [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + pitch * kPitches + 1; }
     /** Complex coefficients for every low bin: the frames of the filter, the second version of the recording, the added part. */
@@ -76,8 +78,8 @@ public:
     void reset() noexcept;
     /** One frame. features: 121 values; pictureOfPitch: 64, if the network hears them; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
         the first for this moment and the others for those that follow: 40 gains each, [coefficients()][re, im][128] coefficients each, with
-        an aid 40 shares of the first version each, and a presence for all of them. */
-    bool run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
+        an aid 40 shares of the first version each, 40 shares that pass untouched if it says so, and a presence for all of them. */
+    bool run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched) noexcept;
 
 private:
     std::vector<float> input, picked, h, turned, y, a, b, side, joined, e, aside; // work

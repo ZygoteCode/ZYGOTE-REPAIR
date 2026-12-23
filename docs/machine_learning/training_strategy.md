@@ -16,9 +16,9 @@ La 0.1 aveva una rete per compito, uguale per tutte le qualità. La 0.2 ne ha un
 
 | Qualità | Struttura | Anticipo oltre alla finestra | Moltiplicazioni al secondo |
 |---|---|---|---|
-| Live | larghezza 64, un passo ogni 5,3 ms, finestra propria | nessuno | 1,3-1,4 miliardi |
-| Balanced | larghezza 96, un passo ogni 10,7 ms per due frame | 10,7 ms | 1,5 miliardi |
-| Studio | la Balanced più quattro o cinque blocchi che guardano avanti | 53 ms | 2,6-2,9 miliardi |
+| Live | larghezza 64, cinque blocchi, un passo ogni 5,3 ms, finestra propria | nessuno | 1,4 miliardi, 0,75 milioni di pesi |
+| Balanced | larghezza 96, cinque blocchi (dal terzo solo sotto 6 kHz), un passo ogni 10,7 ms per due frame | 10,7 ms | 1,6 miliardi, 1,9 milioni di pesi |
+| Studio | la Balanced più cinque blocchi che guardano avanti | 64 ms | 2,9 miliardi, 2,5 milioni di pesi |
 
 ## Due strade nel piano tempo-frequenza
 
@@ -28,7 +28,7 @@ Il frame si taglia in 32 parti: quattro bin l'una fino a 3 kHz, otto fino a 6 kH
 I pesi sono pochi e si usano 32 volte per frame, quindi restano nella cache del processore: a pari carico si fanno cinque volte più moltiplicazioni. E la rete vede la stessa cosa in ogni punto dello spettro: ciò che impara su un'armonica vale per tutte.
 
 - **Un passo ogni due frame**, con una risposta diversa per ognuno dei due: il calcolo si dimezza e la rete può essere più grande. In Live no: lì ogni millisecondo conta.
-- **Studio nasce da Balanced.** I primi blocchi prendono i suoi pesi, gli altri cominciano aggiungendo zero: al primo passo la risposta è identica bit per bit, solo otto frame più tardi. Da lì impara a usare il futuro.
+- **Studio nasce da Balanced.** I primi blocchi prendono i suoi pesi, gli altri cominciano aggiungendo zero: al primo passo la risposta è identica bit per bit, solo dieci frame più tardi. Da lì impara a usare il futuro.
 - **Reti che ascoltano il DSP.** De-Clip e De-Reverb hanno un DSP che risolve una parte del problema con la matematica giusta. Le loro reti ne sentono il risultato e la registrazione com'era, e prendono da entrambi. I dati escono dal motore del plug-in (`pairs.py`), non da una sua
   imitazione.
 - **Il filtro gira con la voce**, e gli ingressi non dipendono dalla fase iniziale: [dsp_formulation](../mathematics/dsp_formulation.md), capitolo 12.
@@ -54,6 +54,7 @@ La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2
 | De-Clip: scene suonate più in fretta o più piano, e gli angoli del taglio si smussavano | | le registrazioni tagliate restano com'erano; dove mancano gli acuti, mancavano alla voce prima del taglio |
 | Hybrid di De-Noise e De-Wind usava accanto alle reti nuove le quote della 0.1 | 7,0 dB contro gli 8,5 della rete da sola (16 registrazioni, pilota) | quote proprie per le reti nuove: 8,3 |
 | un trabocco a 16 bit nelle pendenze di un ottimizzatore scriveva valori non numerici nei pesi dell'altro | in prova: tutte le matrici perse in un solo passo | `steps.py`: un passo traboccato da qualunque parte non cambia nulla; gli altri passi sono identici bit per bit a prima |
+| su registrazioni già buone ogni rete lasciava un errore udibile, per quanto addestrata | da 22 a 25 dB sotto la voce (0.1: 23,0; pilota da 150 minuti: 25,0) | la rete dice di ogni banda quanta parte passa intatta: [dsp_formulation 12.1](../mathematics/dsp_formulation.md) |
 | clip di addestramento "sorelle" di quelle di prova: stesso autore, titolo quasi uguale | 1 192 clip | tolte: avrebbero abbellito le nostre cifre |
 
 **Il modello dell'orecchio era tarato troppo piano.** La perdita comprende un modello semplice dell'udito, scritto da zero sulla descrizione di ITU-T P.862 (`ear.py`). Con il livello sbagliato il rumore residuo nelle pause finiva sotto la soglia di udibilità, e nessuno imparava a toglierlo. Ora le due voci

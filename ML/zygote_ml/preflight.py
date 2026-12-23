@@ -124,6 +124,8 @@ def pieces(t):
             out.append(o)
         g, q = torch.cat([o[0] for o in out], 1), torch.cat([o[2] for o in out], 3)
         e = max(float((g - whole[0]).abs().max()), float((q - whole[2]).abs().max()))
+        if net.untouched:
+            e = max(e, float((torch.cat([o[4] for o in out], 1) - whole[4]).abs().max()))
         check(f"pieces of {frames} frames answer like the whole", e < 2e-3, f"largest difference {e:.1e}")
     with torch.autocast("cuda", torch.float16, enabled=t.dev.type == "cuda"):
         half = net(x, low)

@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -69,21 +70,32 @@ def main():
         m = Mixer(task.split("-")[0], split, torch.device("cuda" if torch.cuda.is_available() else "cpu"), (20 if split == "train" else 21) + 2 * at)
         t0, first = time.time(), at
         m.g.manual_seed(1000 + at)
-        while at < count:
-            free = threads()
-            b = min(24, count - at)
+
+        def mixed(b):
+            """b recordings and their targets, or None if there are none left to make."""
+            if b <= 0:
+                return None
             with torch.no_grad():
-                x, s = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(min(3, b - k), n)] for k in range(0, b, 3))))  # three at a time: a training may be using the card
-                torch.cuda.empty_cache()  # while the processor renders, the card belongs to others
-            z = render([Job(v, sets=sets, tune=tune) for v in x], free)
+                # One at a time: a training may be using the card, and where its memory does not hold both, both crawl.
+                x, s = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(1, n)] for _ in range(b))))
+            torch.cuda.empty_cache()  # while the processor renders, the card belongs to others
+            m.renew()
+            return x, s
+
+        coming, renderer = mixed(min(24, count - at)), ThreadPoolExecutor(1)
+        while at < count:
+            (x, s), free = coming, threads()
+            b = len(x)
+            work = renderer.submit(render, [Job(v, sets=sets, tune=tune) for v in x], free)
+            coming = mixed(min(24, count - at - b))  # the next ones, meanwhile
+            z = work.result()
             for k in range(b):
                 y = np.zeros(n, np.float32)
                 y[: min(n, len(z[k]))] = np.asarray(z[k])[:n]
                 for row, v in enumerate((y, s[k], x[k])):
                     out[row, (at + k) * n: (at + k + 1) * n] = np.clip(np.round(v * 32767), -32767, 32767)
-            del x, s, z  # not beside the next portion: other programs need the memory
+            del x, s, z  # other programs need the memory
             at += b
-            m.renew()
             if at % 96 < 24:
                 out.flush()
                 mark.write_text(str(at))

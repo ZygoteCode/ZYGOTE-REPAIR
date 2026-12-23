@@ -95,6 +95,8 @@ struct NetworkModel
     [[nodiscard]] bool adds() const noexcept { return kind == Kind::Grid && grid.add > 0; }
     /** Every frame of its filter is turned back by what the partial in its bin turns from step to step. */
     [[nodiscard]] bool filterTurns() const noexcept { return kind == Kind::Grid && grid.rotor > 0; }
+    /** It says of every band how much of it passes as it came. */
+    [[nodiscard]] bool sparesBands() const noexcept { return kind == Kind::Grid && grid.untouched > 0; }
     /** Channels of the lowest bins at the input: real, imaginary, level, perhaps the height above the floor, and those of further signals. */
     [[nodiscard]] int lowChannels() const noexcept { return kind == Kind::Grid ? grid.channels : (kind == Kind::Voice ? 2 : 0); }
 
@@ -128,12 +130,14 @@ public:
     [[nodiscard]] float amount() const noexcept { return outAmount; }
     /** With an aid: share of the first version of the recording in each of 40 bands. */
     [[nodiscard]] const float* shares() const noexcept { return outShares.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }
+    /** Share of every band that passes as it came, if the network says so. */
+    [[nodiscard]] const float* untouched() const noexcept { return outUntouched.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }
 
 private:
     void runGroups (const std::vector<Gru>& cells, int groups, std::vector<float>& state, float* x) noexcept;
     std::shared_ptr<const NetworkModel> model;
     std::vector<float> h, coreState, fineState, scratch, shuffled, previousLow, e1, e2, e3, narrow, q0, q1, q2, outFilter;
-    std::vector<float> outGains, outShares;
+    std::vector<float> outGains, outShares, outUntouched;
     GridState grid;
     int turn = 0, filterSize = 0; // which of the frames of a step the results are for
     float outPresence = 0.0f, outAmount = 0.0f;

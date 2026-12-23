@@ -181,7 +181,7 @@ class Trainer:
         torch.manual_seed(a.seed)
         self.chain = Chain(self.dev, a.live)
         extra = 2 * Mixer.MORE.get(a.task, 0)
-        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain, heights=a.heights, tops=a.tops, phases=a.phases, rotor=a.rotor, pitch=a.pitch, add=a.add).to(self.dev)
+        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain, heights=a.heights, tops=a.tops, phases=a.phases, rotor=a.rotor, pitch=a.pitch, add=a.add, untouched=a.untouched).to(self.dev)
         self.inputs = dict(heights=a.heights, phases=a.phases, pitch=a.pitch)
         self.delay = self.net.delay
         self.before = first_tap(self.delay, self.net.ORDER) + self.net.ORDER - 1 + a.rotor
@@ -242,17 +242,17 @@ class Trainer:
             wanted = frames(scene.target)
             want, power, m = ideal(wanted[:, here], X[:, here], front)
         with torch.autocast("cuda", torch.float16, enabled=self.dev.type == "cuda"):
-            g, p, q, share, state = net(x, low, scene.state, True)
+            g, p, q, share, rest, state = net(x, low, scene.state, True)
         scene.state = [[v.detach() for v in b] for b in state]
         scene.at += 1
-        g, p, q = g.float(), p.float(), q.float()
+        g, p, q, rest = g.float(), p.float(), q.float(), None if rest is None else rest.float()
         # Bands that carry nothing in either signal teach nothing.
         weight = (m[:, first:] > 1e-11).float() * (0.3 + 0.7 * torch.clamp(torch.log10(m[:, first:].clamp(min=1e-11) / 1e-11) / 5, 0, 1))
         d = g[:, first:].clamp(min=1e-4) ** 0.5 - want[:, first:].clamp(min=1e-4) ** 0.5
         bands = ((d ** 2 + 8 * d ** 4) * weight).sum() / weight.sum().clamp(min=1)
         turn = self.chain.turns(X, scene.count, self.before, delay, net.ORDER) if self.a.rotor else 0
-        Y = self.chain.apply(X, g, q, self.before, delay, other, share.float(), turn, self.a.add)
-        parts = self.parts(Y, self.chain.apply(wanted, g, q, self.before, delay, None, None, turn), wanted[:, here], scene, first) if self.a.parts and other is None and not self.a.add else 0.0
+        Y = self.chain.apply(X, g, q, self.before, delay, other, share.float(), turn, self.a.add, rest)
+        parts = self.parts(Y, self.chain.apply(wanted, g, q, self.before, delay, None, None, turn, 0, rest), wanted[:, here], scene, first) if self.a.parts and other is None and not self.a.add else 0.0
         y = self.chain.sound(Y)[:, whole]
         if known is not None:
             y = unclipped(y, *known)
@@ -387,6 +387,7 @@ def arguments():
     p.add_argument("--tops", type=int, default=0, help="blocks that work on the parts above 6 kHz as well; 0: all")
     p.add_argument("--phases", type=int, default=0, help="1: the network hears how far every low bin turns, not its real and imaginary part")
     p.add_argument("--add", type=int, default=0, help="1: the network may add something of its own to every low bin")
+    p.add_argument("--untouched", type=int, default=0, help="1: the network says of every band how much of it passes as it came")
     p.add_argument("--pitch", type=int, default=0, help="1: every part of the network hears a picture of the pitch")
     p.add_argument("--rotor", type=int, default=0, help="1: the filter turns with the voice")
     p.add_argument("--heights", type=int, default=0, help="1: the network also hears how far every low bin stands above its own floor")

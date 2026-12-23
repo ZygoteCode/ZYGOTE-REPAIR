@@ -16,6 +16,7 @@ import collections
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 from . import guard
@@ -44,7 +45,7 @@ PLAN = {
              ("wind-grid-live", "wind", L, 35, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 30, "noise-grid-live", "bleed-voice")],
 }
-JUDGING = 2.5  # minutes for the figures of one network
+JUDGING = 0.7  # minutes of the card for the figures of one network
 WAITS = (20, 60, 180, 600)  # seconds before a broken run is started again
 COMMON = ["--every", "1000", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.05"]
 
@@ -77,6 +78,26 @@ def checked(plan, say):
             (RUNS / run).mkdir(exist_ok=True)
             (RUNS / run / "checked").write_text(time.strftime("%Y-%m-%d %H:%M"))
     return good
+
+
+def judged(run, task, before, count, results, lock):
+    """The figures of a finished network, next to one from before. The card is needed for the first seconds only: this returns when it is free
+    again, and the rest goes on beside the next training. The text is written when all of it is there."""
+    flag, runs, python = RUNS / run / "answered", [*([before] if before else []), run], [sys.executable, "-u", "-m"]
+    flag.unlink(missing_ok=True)
+    first = subprocess.Popen([*python, "zygote_ml.evaluate", task, *runs, "--count", count, "--keep", "--answered", str(flag)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    while first.poll() is None and not flag.exists():
+        time.sleep(0.5)
+    more = subprocess.run([*python, "zygote_ml.stress", *runs], capture_output=True, text=True).stdout if task == "noise" else ""
+
+    def rest():
+        text, wrong = first.communicate()
+        with lock, open(results, "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%d.%m. %H:%M')} {task}\n{text or 'no figures: ' + wrong[-600:]}{more}\n")
+
+    t = threading.Thread(target=rest)
+    t.start()
+    return t
 
 
 def rehearsed(plan):
@@ -114,14 +135,17 @@ def main():
     say(f"{len(to_do)} networks, {minutes:.0f} minutes of training and {judging:.0f} of judging: until {time.strftime('%d.%m. %H:%M', time.localtime(time.time() + 60 * (minutes + judging)))}")
     if not rehearsal and not checked(plan, say):
         sys.exit("nothing was started")
-    failed = collections.Counter()
+    failed, judges, lock = collections.Counter(), [], threading.Lock()
     while not (RUNS / "stop").exists():
         # A run that breaks (a driver that starts anew, a game that takes the memory of the card) goes on where it was after a while. One that keeps
         # breaking must not cost the others their night.
         lost = {p[0] for p in plan if failed[p[0]] > len(WAITS)}
-        lost |= {p[0] for p in plan if p[4] in lost and not done(p[0])}
+        for _ in range(3):  # and those that would have begun with its weights
+            lost |= {p[0] for p in plan if p[4] in lost and not done(p[0])}
         left = [p for p in plan if not done(p[0]) and p[0] not in lost]
         if not left:
+            for t in judges:
+                t.join()
             say("all done" + (f", but not {', '.join(sorted(lost))}" if lost else ""))
             if rehearsal:
                 print(results.read_text(encoding="utf-8"), flush=True)
@@ -146,12 +170,7 @@ def main():
             time.sleep(WAITS[min(failed[run], len(WAITS)) - 1])
             continue
         (RUNS / run / "done").write_text(time.strftime("%Y-%m-%d %H:%M"))
-        with open(results, "a", encoding="utf-8") as out:
-            out.write(f"{time.strftime('%d.%m. %H:%M')} {task}\n")
-            out.flush()
-            subprocess.run([sys.executable, "-u", "-m", "zygote_ml.evaluate", task, *([before] if before else []), run, "--count", count, "--keep"], stdout=out, stderr=subprocess.DEVNULL)
-            if task == "noise":
-                subprocess.run([sys.executable, "-u", "-m", "zygote_ml.stress", *([before] if before else []), run], stdout=out, stderr=subprocess.DEVNULL)
+        judges.append(judged(run, task, before, count, results, lock))
         say(f"{run}: done")
 
 

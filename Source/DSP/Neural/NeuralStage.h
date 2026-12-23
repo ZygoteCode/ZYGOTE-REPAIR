@@ -88,6 +88,10 @@ private:
         recording, or null. */
     void apply (const NetworkState& answer, const float* bandGain, const float* share, bool filtered, float limit, int channel, int back, float* yr, float* yi) const noexcept;
 
+    /** What the network calls good already passes as it came. rest: how much of every bin; w: with two versions of the recording, the share of the
+        first one in what passes, or null. */
+    void spare (const float* rest, const float* w, float limit, int channel, float* yr, float* yi) const noexcept;
+
     [[nodiscard]] const float* frameRe (int channel, int back) const noexcept { return pastRe[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
     [[nodiscard]] const float* frameIm (int channel, int back) const noexcept { return pastIm[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
 
@@ -99,7 +103,7 @@ private:
     bool apart = false, listening = false;
     bool twins = true; // both channels have been the same so far (one voice on a stereo track): one network answers for both
     std::array<bool, kMaxChannels> answered { false, false };
-    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, gain, secondRe, secondIm, share;
+    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, gain, secondRe, secondIm, share, rest;
     std::array<std::vector<float>, kMaxChannels> partnerRe, partnerIm, partnerGain; // its answers wait until the other network has come to the same frame
     std::vector<float> midRe, midIm;
 };

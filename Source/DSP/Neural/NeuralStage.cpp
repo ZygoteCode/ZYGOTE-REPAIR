@@ -21,7 +21,7 @@ void NeuralStage::prepare (int maxBinsIn, bool second)
     for (auto* group : { &pastRe, &pastIm, &partnerRe, &partnerIm })
         for (auto& v : *group)
             v.assign ((std::size_t) maxBins * kHistory, 0.0f);
-    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1], &partnerGain[0], &partnerGain[1] })
+    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1], &rest[0], &rest[1], &partnerGain[0], &partnerGain[1] })
         v->assign ((std::size_t) maxBins, 0.0f);
     reset();
 }
@@ -74,7 +74,7 @@ void NeuralStage::reset() noexcept
     for (auto& pair : nets)
         for (auto& n : pair)
             n.reset();
-    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &partnerRe, &partnerIm })
+    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &partnerRe, &partnerIm, &rest })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);
     for (auto* group : { &gain, &share, &partnerGain })
@@ -95,6 +95,7 @@ void NeuralStage::part() noexcept
             (*pair)[1] = (*pair)[0];
     gain[1] = gain[0];
     share[1] = share[0];
+    rest[1] = rest[0];
     partnerGain[1] = partnerGain[0];
     answered[1] = answered[0];
 }
@@ -167,6 +168,8 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                 features[d].bands().spread (net[d].bandGains(), gain[d].data());
                 if (two)
                     features[d].bands().spread (net[d].shares(), share[d].data());
+                if (net[d].get()->sparesBands())
+                    features[d].bands().spread (net[d].untouched(), rest[d].data());
                 if (partner != nullptr)
                 {
                     (*partner)[d].run (features[d].get(), features[d].low());
@@ -184,6 +187,8 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
         apply (net[d], gain[d].data(), two ? share[d].data() : nullptr, filtered, limit, c, delay, yr, yi);
+        if (net[d].get()->sparesBands())
+            spare (rest[d].data(), two ? share[d].data() : nullptr, limit, c, yr, yi);
         if (partner == nullptr)
             continue;
         const auto place = [this] (int back) { return (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; };
@@ -197,6 +202,31 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
             yr[k] += w * (pr[(std::size_t) (then + k)] - yr[k]);
             yi[k] += w * (pi[(std::size_t) (then + k)] - yi[k]);
         }
+    }
+}
+
+void NeuralStage::spare (const float* r, const float* w, float limit, int c, float* yr, float* yi) const noexcept
+{
+    const float* xr = frameRe (c, delay);
+    const float* xi = frameIm (c, delay);
+    if (w == nullptr)
+    {
+        for (int k = 0; k < layout.bins; ++k)
+        {
+            yr[k] += r[k] * (xr[k] - yr[k]);
+            yi[k] += r[k] * (xi[k] - yi[k]);
+        }
+        return;
+    }
+    const auto place = (std::ptrdiff_t) ((at + kHistory - delay) % kHistory) * maxBins;
+    const float* sr = secondRe[(std::size_t) c].data() + place;
+    const float* si = secondIm[(std::size_t) c].data() + place;
+    for (int k = 0; k < layout.bins; ++k)
+    {
+        // `limit` of the first version always remains, as in the answer itself.
+        const float a = limit + (1.0f - limit) * w[k], b = 1.0f - a;
+        yr[k] += r[k] * (a * xr[k] + b * sr[k] - yr[k]);
+        yi[k] += r[k] * (a * xi[k] + b * si[k] - yi[k]);
     }
 }
 

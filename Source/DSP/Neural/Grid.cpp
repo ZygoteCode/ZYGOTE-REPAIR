@@ -34,7 +34,7 @@ void GridState::reset() noexcept
     at = heldAt = waiting = 0;
 }
 
-bool GridState::run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
+bool GridState::run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched) noexcept
 {
     const auto& f = kernels();
     const int d = m.width, s = m.across, l = m.channels * GridModel::kLow, most = d * m.parts;
@@ -203,6 +203,8 @@ bool GridState::run (const GridModel& m, const float* features, const float* pic
     perBand (m.gains, m.level, outGains);
     if (m.aid > 0)
         perBand (m.shares, m.even, outShares);
+    if (m.untouched > 0)
+        perBand (m.spared, m.sparing, outUntouched);
     float sum = 0.0f;
     for (int p = 0; p < k; ++p)
         sum += f.dot (m.presence.data(), e.data() + (std::ptrdiff_t) p * 2 * d, 2 * d);

@@ -45,7 +45,7 @@ def body(net) -> bytes:
     """Structure and weights in the order in which Source/DSP/Neural/Network.cpp reads them."""
     s = net.state_dict()
     d, a, k = net.enter.shape[1], net.over[0].hidden_size, net.count
-    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor, net.pitch, net.add))
+    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor, net.pitch, net.add, net.untouched))
     for i in range(k):
         n = net.heard[i]
         out += whole(len(n)) + np.array(n, "<u2").tobytes() + half(net.enter[i][:, : len(n)].T)
@@ -70,6 +70,8 @@ def body(net) -> bytes:
     out += net.near.cpu().numpy().astype("<u2").tobytes() + half(net.gains) + half(net.level) + half(net.presence.weight[0]) + half(net.presence.bias)
     if net.aid:
         out += half(net.shares) + half(net.even)
+    if net.untouched:
+        out += half(net.spared) + half(net.sparing)
     return bytes(out)
 
 
@@ -94,7 +96,8 @@ def pack(name, count=48, to=None):
     chain = Chain("cpu", live)
     f, low = hear(chain.front, signals[0], *signals[2:], heights=net.heights, phases=net.phases, pitch=net.pitch)
     f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if live else 1.0)], 2)
-    g, p, q, share = net(f, low)
+    g, p, q, share, rest = net(f, low)
+    rest = torch.zeros_like(g) if rest is None else rest
     measured = RUNS / last / "benchmark.txt"  # what the finished network was measured to do in the plug-in; without it the plug-in says so
     benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-2{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": 2, "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
@@ -103,10 +106,10 @@ def pack(name, count=48, to=None):
     out = bytearray(b"ZRN2" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net))
     weights = len(out)
     # Result t of the network is for the moment in which frame t + pace - 1 has come. The first frames of a stream have no answer yet.
-    g, p, q, share = (torch.nn.functional.pad(v, (0, 0, net.pace - 1, 0)) for v in (g, p, q, share))
+    g, p, q, share, rest = (torch.nn.functional.pad(v, (0, 0, net.pace - 1, 0)) for v in (g, p, q, share, rest))
     out += whole(count)
     for t in range(count):
-        for v in (f[0, t], low[0, :, t], g[0, t], p[0, t], q[0, :, :, t], *([share[0, t]] if net.aid else [])):
+        for v in (f[0, t], low[0, :, t], g[0, t], p[0, t], q[0, :, :, t], *([share[0, t]] if net.aid else []), *([rest[0, t]] if net.untouched else [])):
             out += v.numpy().astype("<f4").tobytes()
     out += struct.pack("<Q", fnv(bytes(out)))
     MODELS.mkdir(exist_ok=True)

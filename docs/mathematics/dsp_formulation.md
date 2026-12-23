@@ -523,6 +523,18 @@ con $P$ la potenza corrente del bin. La fase di $\tau$ è lo scarto di frequenza
 | giri, filtro che gira | **+6,78 dB** | **+0,500** | **+0,0369** |
 | differenza, con il suo errore | +0,20 ± 0,12 | +0,035 ± 0,019 | +0,0057 ± 0,0019 |
 
+### 12.1 Quota intatta [originale nella forma]
+
+**Il problema.** Un filtro i cui coefficienti escono da una rete non è mai esattamente "prendi il frame com'è". Su registrazioni già buone (rumore oltre 30 dB sotto la voce) ogni rete provata lasciava un errore da 22 a 25 dB sotto la voce: quella della 0.1 dopo
+230 minuti di addestramento, il primo pilota della 0.2 dopo 150, le prove dopo 14. Più tempo non lo toglie: è la forma dell'uscita.
+
+**Il rimedio.** La rete dice in più, per ognuna delle 40 bande, quanta parte passa com'è arrivata:
+
+$$ Z=r\,B+(1-r)\,Y,\qquad B=w\,X+(1-w)\,S . $$
+
+$Y$ è la risposta di prima (filtro e guadagni), $X$ la registrazione, $S$ la seconda versione per le reti che ne sentono due, $w$ la quota fra le due che la rete dà già. L'errore del filtro si moltiplica per $1-r$: con $r=0{,}9$ scende di 20 dB, e dove $r\to1$ la registrazione passa intatta.
+La riduzione massima scelta dall'utente continua a valere. Costa 40 numeri per frame.
+
 ## 13. Limiti dichiarati
 
 - Un campione tagliato, una banda coperta dal vento, una parola sotto il rumore sono **informazione persa**: ciò che si

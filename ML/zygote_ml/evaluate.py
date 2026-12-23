@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
@@ -68,7 +69,7 @@ def respond(net, chain, mix, more=()):
         m = [torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in more]
         f, low = hear(chain.front, x, *m, **inputs)
         f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if chain.live else 1.0)], 2)
-        g, _, q, a = net(f, low if grid else low[:, :2])[:4]
+        g, _, q, a, *rest = net(f, low if grid else low[:, :2])
         steps = f.shape[1]
         X = chain.frames(x, pace - 1, steps, before)
         other = chain.frames(m[0], pace - 1, steps, before) if m else None
@@ -76,7 +77,7 @@ def respond(net, chain, mix, more=()):
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None, rotor, net.add if grid else 0))
+        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None, rotor, net.add if grid else 0, rest[0] if grid else None))
         o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
     return torch.cat(out)
@@ -105,16 +106,20 @@ def main():
     p.add_argument("runs", nargs="+")
     p.add_argument("--count", type=int, default=40)
     p.add_argument("--keep", action="store_true")
+    p.add_argument("--answered", default="", help="an empty file that is made when the graphics card is no longer needed")
     a = p.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     with torch.no_grad():
         mix, target, more = scenes(a.task, a.count, dev, live="-live" in a.runs[-1])
-    x, s = mix.cpu().numpy(), target.cpu().numpy()
+        answers = [answer(run, mix, more, dev).cpu().numpy() for run in a.runs]
+    x, s, first = mix.cpu().numpy(), target.cpu().numpy(), (more[-1] if more else mix).cpu().numpy()
+    del mix, target, more
+    torch.cuda.empty_cache()
+    if a.answered:  # the rest is work for the processor: the card is free for the next training
+        Path(a.answered).touch()
     with ProcessPoolExecutor(5) as ex:
-        for run in a.runs:
-            y = answer(run, mix, more, dev).cpu().numpy()
+        for run, y in zip(a.runs, answers):
             r = np.array(list(ex.map(judge, [(x[k], s[k], y[k]) for k in range(len(x))])))
-            first = (more[-1] if more else mix).cpu().numpy()
             good = 10 * np.log10(np.sum(s ** 2, 1) / (np.sum((first - s) ** 2, 1) + 1e-9)) > 30
             print("%-28s error %+6.2f dB (worst %+5.1f)  PESQ %+.3f  ESTOI %+.4f | %d good recordings keep an error of %.1f dB" % (run, r[:, 0].mean(), r[:, 0].min(), np.nanmean(r[:, 1]), r[:, 2].mean(), good.sum(), r[good, 3].mean() if good.any() else float("nan")), flush=True)
             if a.keep:

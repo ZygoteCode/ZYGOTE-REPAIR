@@ -62,7 +62,7 @@ class Chain:
         x = torch.nn.functional.pad(x, (max(0, -a), max(0, need - max(0, a) - x.shape[1])))
         return torch.fft.rfft(x.unfold(1, SIZE, self.hop) * self.front.window)
 
-    def apply(self, X, gains, q, before, delay, other=None, share=None, rotor=0, add=0):
+    def apply(self, X, gains, q, before, delay, other=None, share=None, rotor=0, add=0, rest=None):
         """X: frames(...) with `before` steps of context; gains: batch x steps x 40; q: batch x order x 2 x steps x LOW: a filter over
         `order` frames with the answered one in the middle, or beginning with the newest frame if that is nearer. other: the same
         frames of a second version of the recording; the last coefficient is for its answered frame, and share (batch x steps x
@@ -73,7 +73,9 @@ class Chain:
         its exact frequency; the frames of the filter only add up when each of them is turned back by it. The angle comes from the
         frames themselves (turns): the phase of the sum of all products of a frame with the one before it, which is the best estimate for
         one partial in noise (one bin holds no more than one). It may be given, when the same filter is to work on another signal. What the network has to say is then how much of every frame it wants, and
-        no longer where the voice will be. Needs one more step of context."""
+        no longer where the voice will be. Needs one more step of context.
+
+        rest: batch x steps x 40, how much of every band passes as it came: of the recording, or of the mixture of both versions that share says."""
         e, t = self.every, gains.shape[1]
         hold = (lambda v, d: v.repeat_interleave(e, d)) if e > 1 else (lambda v, d: v)
         at = lambda i, V=X: V[:, (before - i) * e: (before - i + t) * e]
@@ -103,7 +105,14 @@ class Chain:
             if turning:
                 size = size * together / together.abs().clamp(min=1e-9)
             low = low + torch.complex(hold(q[:, -1, 0], 1), hold(q[:, -1, 1], 1)) * size
-        return torch.cat([low, high], 2)
+        Y = torch.cat([low, high], 2)
+        if rest is not None:
+            good = at(delay)
+            if other is not None:
+                w = hold(share @ self.front.spread.T, 1)
+                good = w * good + (1 - w) * at(delay, other)
+            Y = Y + hold(rest @ self.front.spread.T, 1) * (good - Y)
+        return Y
 
     def turns(self, X, t, before, delay, order):
         """How far the partial in every low bin turns from step to step, as a number of size one: batch x steps * every x LOW."""

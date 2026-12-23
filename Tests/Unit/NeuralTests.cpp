@@ -600,6 +600,75 @@ TEST_CASE ("A filter that turns with the voice adds up the frames of a partial, 
         }
 }
 
+TEST_CASE ("What a network calls good already passes as it came", "[neural][engine][grid]")
+{
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    // Its filter and its gains take everything away; `sure` says what it thinks of the recording, `second` which version it would keep.
+    const auto muting = [] (int quality, bool aid, bool second, float sure) {
+        const auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, quality == 2 ? 1 : 0, quality == 0 ? 1 : 2, aid, second));
+        auto& g = m->grid;
+        for (auto& part : g.low)
+            std::fill (part.b.begin(), part.b.end(), 0.0f);
+        std::fill (g.level.begin(), g.level.end(), -30.0f);
+        g.untouched = 1;
+        g.spared.assign (g.gains.size(), 0.0f);
+        g.sparing.assign (g.level.size(), sure);
+        return std::shared_ptr<const NetworkModel> (m);
+    };
+    const auto run = [&] (ModuleId id, int quality, std::shared_ptr<const NetworkModel> network, int& latency) {
+        RepairEngine engine;
+        if (id == ModuleId::DeNoise)
+            engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 }, { Param::Quality, quality } }));
+        else // the first version is what the prediction leaves, the second one the recording
+            engine.setParameters (with ({ { Param::ReverbOn, 1 }, { Param::ReverbEngine, 2 }, { Param::ReverbTail, 40 }, { Param::ReverbAmount, 100 }, { Param::Quality, quality } }));
+        engine.prepare (48000.0, 256);
+        engine.setNetwork (id, std::move (network));
+        engine.applyNow();
+        engine.reset();
+        latency = engine.latency();
+        auto left = clean, right = clean;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 256 <= n; at += 256)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 256);
+        }
+        CHECK (counter.allocations() == 0);
+        return left;
+    };
+    const auto level = [&] (const std::vector<float>& y, const std::vector<float>& x, int latency) { // of the difference, against the voice
+        double error = 0.0, power = 1.0e-20;
+        for (int i = 12000; i < 47000; ++i)
+        {
+            error += std::pow ((double) y[(size_t) i] - x[(size_t) (i - latency)], 2.0);
+            power += std::pow ((double) clean[(size_t) (i - latency)], 2.0);
+        }
+        return 10.0 * std::log10 (error / power + 1.0e-20);
+    };
+    const std::vector<float> nothing ((size_t) n, 0.0f);
+    for (const int quality : { 0, 1, 2 })
+    {
+        INFO ("quality " << quality);
+        int latency = 0;
+        const auto kept = run (ModuleId::DeNoise, quality, muting (quality, false, false, 30.0f), latency);
+        CHECK (level (kept, clean, latency) < -80.0);
+        const auto lost = run (ModuleId::DeNoise, quality, muting (quality, false, false, -30.0f), latency);
+        CHECK (level (lost, nothing, latency) < -47.0); // the largest reduction the module allows
+        const auto half = run (ModuleId::DeNoise, quality, muting (quality, false, false, 0.0f), latency);
+        CHECK (std::abs (level (half, nothing, latency) - 20.0 * std::log10 (0.5 + 0.5 * std::pow (10.0, -48.0 / 20.0))) < 0.1);
+
+        const auto original = run (ModuleId::DeReverb, quality, muting (quality, true, true, 30.0f), latency);
+        CHECK (level (original, clean, latency) < -80.0);
+        const auto predicted = run (ModuleId::DeReverb, quality, muting (quality, true, false, 30.0f), latency), same = run (ModuleId::DeReverb, quality, passingNetwork (quality == 0, quality == 2 ? 1 : 0, quality == 0 ? 1 : 2, true, false), latency);
+        CHECK (level (predicted, clean, latency) > -60.0); // the prediction takes something of every voice
+        double worst = 0.0;
+        for (int i = 12000; i < 47000; ++i)
+            worst = std::max (worst, (double) std::abs (predicted[(size_t) i] - same[(size_t) i]));
+        CHECK (worst < 1.0e-5);
+    }
+}
+
 TEST_CASE ("In Studio a second network answers along, for the same moment", "[neural][engine][grid]")
 {
     const int n = 48000;

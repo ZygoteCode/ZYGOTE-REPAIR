@@ -133,10 +133,14 @@ class Grid(nn.Module):
     its first blocks from another one (adopt) and new ones that look ahead begins with exactly what that one knew.
 
     tops: only so many blocks work on the parts above the filter (6 kHz) as well; 0: all of them. Up there two are enough, and what the
-    highs hold cannot disturb the later decisions about the voice. Where the later blocks look ahead, the highs wait for them."""
+    highs hold cannot disturb the later decisions about the voice. Where the later blocks look ahead, the highs wait for them.
+
+    untouched: one more value per band, the share of the recording that passes as it came. A filter whose coefficients come out of a network is never
+    exactly `take the frame as it is`: on recordings that were good already every network left an error 23 to 25 dB below the voice, however long
+    it had been trained. Now that error is multiplied by what is not passed."""
     LOW, ORDER = 128, 5
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
@@ -205,8 +209,12 @@ class Grid(nn.Module):
         if self.aid:
             self.shares = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
             self.even = nn.Parameter(torch.full((BANDS * pace,), 2.5))  # at first nearly everything from the first version, which the signal processing has been through
+        self.untouched = untouched
+        if untouched:
+            self.spared = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
+            self.sparing = nn.Parameter(torch.full((BANDS * pace,), -2.0))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
@@ -263,7 +271,8 @@ class Grid(nn.Module):
         g = torch.sigmoid(value(self.gains, self.level))
         p = torch.sigmoid(self.presence(h.mean(0))).reshape(t, b, 1).transpose(0, 1).repeat_interleave(r, 1)
         one = torch.sigmoid(value(self.shares, self.even)) if self.aid else torch.ones_like(p)
-        return (g, p, q, one, out) if keep else (g, p, q, one)
+        rest = torch.sigmoid(value(self.spared, self.sparing)) if self.untouched else None
+        return (g, p, q, one, rest, out) if keep else (g, p, q, one, rest)
 
 
 def build(config):
@@ -318,7 +327,7 @@ def operations(net):
     """Multiplications per step of a Grid in the plug-in."""
     d, k, a = net.enter.shape[1], net.count, net.over[0].hidden_size
     block = 3 * d * 2 * d + d * d + 2 * 3 * a * (a + d) + 2 * a * d
-    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid + net.add) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid)))
+    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid + net.add) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid + net.untouched)))
 
 
 def count(net):
