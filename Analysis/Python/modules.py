@@ -11,7 +11,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
-from zr import bench as B, trials as T
+from zr import bench as B, situations as S, trials as T
 from zr.render import ROOT, Job, networks, render
 
 RUNS = [
@@ -21,6 +21,29 @@ RUNS = [
     ("reverb", "De-Reverb", [("DSP", {}), ("Neural", {"reverbEngine": 1}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("", {})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
 ]
 NETS = networks()
+KINDS = [("hiss", "fruscio", "14..22"), ("tape", "nastro", "14..22"), ("fan", "ventola", "12..20"), ("aircon", "aria condizionata", "12..20"), ("computer", "computer", "12..20"), ("electrical", "elettrico", "12..20"),
+         ("radio", "interferenza radio", "12..20"), ("static", "scariche", "12..20"), ("street", "strada", "8..16"), ("outdoor", "esterno", "8..16"), ("traffic", "traffico", "6..14"), ("crowd", "folla", "6..14"),
+         ("wind", "vento", "4..12"), ("pink", "rosa, molto forte", "6..12")]
+
+
+def _kind(a):
+    return S.make(f"any {a[0]}={a[2]}", a[3], 6.0)
+
+
+def noise_kinds():
+    """De-Noise, one kind of noise after the other: four voices each, synthetic noises that the training did not contain."""
+    scenes = list(B.pool().map(_kind, [(*k, 900 + 13 * i) for k in KINDS for i in range(4)]))
+    modes = [("DSP", 1), ("Neural", 4), ("Hybrid", 5)]
+    out = render([Job(s[0], sets={"noiseOn": 1, "noiseReduction": 24, "noiseMode": m}, nets=NETS, repeat=2) for _, m in modes for s in scenes], 4)
+    f = [B.pool().submit(T.score, scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y) for i, y in enumerate(out)]
+    r = np.array([q.result()[:3] for q in f], float).reshape(3, len(KINDS), 4, 3).mean(2)
+    d = ["", "## De-Noise per tipo di rumore", "", "Quattro voci per tipo, riduzione 24 dB, voce sopra il rumore di quanto indicato. I rumori vengono da un generatore diverso da quello dell'addestramento, che ne conosceva pochi:",
+         "ventole, tastiere, porte, sedie, fotocopiatrici e rumori sintetici stazionari. In ogni casella: errore dB, PESQ, ESTOI.", "", "| Rumore | Rapporto dB | DSP | Neural | Hybrid |", "|---|---|---|---|---|"]
+    cell = lambda q: "%+.1f, %+.2f, %+.3f" % tuple(q)
+    d += ["| %s | %s | %s | %s | %s |" % (k[1], k[2].replace("..", "–"), *(cell(r[j, i]) for j in range(3))) for i, k in enumerate(KINDS)]
+    d += ["| **media** | | %s | %s | %s |" % tuple(cell(r[j].mean(0)) for j in range(3))]
+    print("\n".join(d))
+    return d
 
 
 def main():
@@ -42,6 +65,8 @@ def main():
             rows.append((name, label, m[0], a[:, 0].min(), m[1], m[2], m[3], m[5], min(140.0, c), 1000 * r[0]["latency"] / 48000, 100 * np.mean([q["load"] for q in r])))
             print("%-15s %-22s error %+6.1f dB (worst %+5.1f)  PESQ %+.2f  ESTOI %+.3f  inside %5.1f  pauses %5.1f  clean %4.0f  latency %5.1f ms  load %.1f %%" % rows[-1], flush=True)
     if names:
+        if "noise" in names:
+            noise_kinds()
         return
     d = ["# Ogni modulo da solo: misure", "", "Otto registrazioni per modulo con il suo difetto, impostazioni di fabbrica (De-Noise: riduzione 24 dB); voci PTDB-TUG, rumori e stanze mai usati né per la taratura né per",
          "l'addestramento (`Analysis/Python/modules.py`). *Errore*: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore delle otto. *Dentro* e *pause*: quanto resta del difetto dove c'è, e nelle",
@@ -49,6 +74,7 @@ def main():
          "| Modulo | Motore | Errore dB | PESQ | ESTOI | Dentro dB | Pause dB | Pulita dB | Latenza ms | Carico % |", "|---|---|---|---|---|---|---|---|---|---|"]
     n = lambda v, f: "–" if not np.isfinite(v) else f % v
     d += ["| %s | %s | %+.1f (%+.1f) | %+.2f | %+.3f | %s | %s | %.0f | %.1f | %.1f |" % (q[0], q[1], q[2], q[3], q[4], q[5], n(q[6], "%.1f"), n(q[7], "%.1f"), q[8], q[9], q[10]) for q in rows]
+    d += noise_kinds()
     (ROOT / "docs" / "validation" / "module_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
 
 
