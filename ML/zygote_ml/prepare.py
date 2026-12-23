@@ -7,8 +7,10 @@ Speakers, singers, noises and rooms of the validation split never appear in trai
 (zr.material.held_out), PTDB-TUG, vocadito and the ACE rooms are kept out of this file altogether, for the final figures."""
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -90,6 +92,17 @@ def quality(x):
     return loud - np.percentile(e, 5), edge, float(np.median(e[i] - e[i + 4]) / 0.08) if len(i) > 5 else 0.0
 
 
+def pops(x):
+    """Loudest hundredth of the frames of 0.2 s between 12 and 60 Hz, dB against the voice: air bursts of p and b that hit the microphone, or
+    rumble. Such a voice is no example of what a network against wind and plosives should leave."""
+    n = len(x) // 2400 * 2400
+    y = x[:n].reshape(-1, 40).mean(1)  # 1200 values per second
+    w = np.hanning(256)
+    P = np.abs(np.fft.rfft(np.lib.stride_tricks.sliding_window_view(y, 256)[::64] * w)) ** 2
+    f = np.fft.rfftfreq(256, 1 / 1200)
+    return 10 * np.log10(np.percentile(P[:, (f >= 12) & (f < 60)].sum(1) * 2 / (256 * np.sum(w ** 2)), 99) / np.mean(x[:n].astype(np.float64) ** 2) + 1e-9)
+
+
 def book(path):
     """A piece of a read book: only recordings with a quiet background. Pauses longer than 1.2 s are shortened."""
     x = decoded(path)
@@ -108,7 +121,18 @@ def book(path):
         run[k] = run[k - 1] + 1 if quiet[k] else 0
     keep = np.repeat(run < 120, 480)
     y = np.clip(x[: n * 480][keep] * (0.05 / loud) * 32768, -32767, 32767).astype(np.int16)
-    return y, dict(range=round(float(span), 1), edge=round(float(edge)), decay=round(decay))
+    return y, dict(range=round(float(span), 1), edge=round(float(edge)), decay=round(decay), pops=round(float(pops(x)), 1))
+
+
+def reader(folder):
+    """All sentences of one reader, one after the other. Only readers in a quiet room."""
+    parts = [v for v in map(voice, sorted(folder.glob("*.flac"))) if v is not None]
+    if not parts:
+        return None
+    x = np.concatenate(parts)
+    y = x.astype(np.float32) / 32768
+    span, edge, decay = quality(y)
+    return (x, dict(range=round(float(span), 1), edge=round(float(edge)), decay=round(decay), pops=round(float(pops(y)), 1))) if span >= 42 else None
 
 
 def clip(path):
@@ -161,17 +185,43 @@ def tone(path):
     return notes(path) if "tinysol" in Path(path).parts else clip(path)
 
 
+def brothers(clips, part):
+    """Clips for the training that are of the same author and carry nearly the same name as one that is kept back: mostly pieces of one recording
+    session. A network that had heard them would know the noises of the test."""
+    plain = lambda t: re.sub(r"[\d_\-.\s]+", " ", re.sub(r"\.(wav|mp3|aiff?|flac|ogg)$", "", str(t).lower())).strip()
+    authors, found = {}, set()
+    for k, v in clips.items():
+        authors.setdefault(v["uploader"], []).append((k, plain(v["title"])))
+    for mine in authors.values():
+        kept = [t for k, t in mine if part(k) != "train" and t]
+        for k, t in mine:
+            if part(k) == "train" and t and any(t == q or t.split()[0] == q.split()[0] and len(t.split()[0]) > 4 or difflib.SequenceMatcher(None, q, t).ratio() > 0.7 for q in kept):
+                found.add(k)
+    return found
+
+
 def more_pools():
     """The collections of release 0.2. A twentieth of the readers and clips is kept for validation, another for the final figures."""
     part = lambda n: {3: "valid", 7: "final"}.get(share(n, 20), "train")
     books = sorted((DATA / "librivox").glob("*/*.mp3"))
     clips = {k: v for k, v in json.loads((DATA / "fsd50k_cc0" / "clips.json").read_text()).items()} if (DATA / "fsd50k_cc0" / "clips.json").exists() else {}
     crowd = {"Crowd", "Chatter", "Applause", "Cheering"}
-    file = lambda k: DATA / "fsd50k_cc0" / clips[k]["kind"] / f"{k}.flac"
+    # Clips whose author wants to be named (docs/datasets/fsd50k_authors.txt) are for the training only, and none of them comes from an
+    # author of clips in the other two parts.
+    named = json.loads((DATA / "fsd50k_by" / "clips.json").read_text()) if (DATA / "fsd50k_by" / "clips.json").exists() else {}
+    theirs = {v["uploader"] for k, v in clips.items() if part(k) != "train"}
+    named = {k: v for k, v in named.items() if v["uploader"] not in theirs and k not in clips}
+    gone = brothers(clips, part)
+    clips = {**{k: v for k, v in clips.items() if k not in gone}, **{k: {**v, "named": True} for k, v in named.items()}}
+    file = lambda k: DATA / ("fsd50k_by" if clips[k].get("named") else "fsd50k_cc0") / clips[k]["kind"] / f"{k}.flac"
+    # Recordings of a session are cut into pieces of 3 s: the session decides the part.
+    phone = sorted((DATA / "tum_wind").rglob("mobilephone_wind_noise/*/*.wav"))
+    made = sorted((DATA / "tum_wind").rglob("artifitial_wind_noise/train/*.wav"))
+    session = lambda p: p.parent.name + p.name.split("_")[0]
     for split in ("train", "valid", "final"):
         yield f"books.{split}", book, [p for p in books if part(p.stem.split("_")[0]) == split], "LibriVox (public domain)"
-        mine = [k for k in sorted(clips) if part(k) == split and file(k).exists()]
-        source = "FSD50K, clips under CC0 1.0"
+        mine = [k for k in sorted(clips) if (split == "train" if clips[k].get("named") else part(k) == split) and file(k).exists()]
+        source = "FSD50K, clips under CC0 1.0" + (" and CC BY 3.0" if named and split == "train" else "")
         yield f"events.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and not crowd & set(clips[k]["labels"])], source
         yield f"crowds.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "noise" and crowd & set(clips[k]["labels"])], source
         yield f"speakers.{split}", clip, [file(k) for k in mine if clips[k]["kind"] == "speaker"], source
@@ -179,7 +229,10 @@ def more_pools():
         # Of the six guitar players one is kept for validation and the final figures; of the single notes, a tenth.
         guitar = [p for p in sorted((DATA / "guitarset").rglob("*.wav")) if (split == "train") == (not p.name.startswith("05")) and (split == "train" or (share(p.name, 2) == 0) == (split == "valid"))]
         yield f"tones.{split}", tone, sorted(guitar + [p for p in (DATA / "tinysol").rglob("*.wav") if part(p.name) == split], key=lambda p: share(p.name, 1 << 30)), "GuitarSet, TinySOL (CC BY 4.0)"
-        yield f"gusts.{split}", clip, [file(k) for k in mine if "Wind" in clips[k]["labels"]], source  # recorded wind, also part of the events
+        wind = [p for p in phone if part(session(p)) == split] + (made if split == "train" else [])
+        yield f"gusts.{split}", clip, [file(k) for k in mine if "Wind" in clips[k]["labels"]] + wind, source + ", TUM wind noise (CC BY 4.0)"  # those of FSD50K are also part of the events
+        if split != "final":
+            yield f"readers.{split}", reader, [p for p in sorted((DATA / "aishell3").glob("SSB*")) if (share(p.name, 14) == 3) == (split == "valid")], "AISHELL-3 (Apache 2.0)"
 
 
 def held_out(path):
@@ -236,9 +289,26 @@ def breaths():
     print(f"breaths.train: {len(rows)}", flush=True)
 
 
+def more_notes():
+    """The measure of pops for books that were prepared before there was one."""
+    for path in sorted(CACHE.glob("books.*.json")):
+        d = json.loads(path.read_text())
+        for n, a, b in zip(d["notes"], d["starts"], d["starts"][1:]):
+            if "pops" not in n:
+                x = np.load(path.with_suffix(".npy"), mmap_mode="r")  # opened for every file: what was read does not stay in the memory
+                n["pops"] = round(float(pops(x[a:b].astype(np.float32) / 32768)), 1)
+        path.write_text(json.dumps(d))
+        v = [n["pops"] for n in d["notes"]]
+        print(f"{path.stem}: {len(v)} files, {sum(q < -28 for q in v)} of them without pops", flush=True)
+
+
 def main():
-    """Names of pools as arguments: only those."""
-    only = sys.argv[1:]
+    """Names of pools as arguments: only those. With --aside they are written next to the present ones (name.new.npy): a training that runs
+    keeps its files open. Rename them when it has stopped."""
+    aside = ".new" if "--aside" in sys.argv else ""
+    only = [a for a in sys.argv[1:] if a != "--aside"]
+    if only == ["--notes"]:
+        return more_notes()
     CACHE.mkdir(parents=True, exist_ok=True)
     if not only or "breaths" in only:
         breaths()
@@ -255,11 +325,11 @@ def main():
                 print(f"{name}: nothing", flush=True)
                 continue
             starts = np.cumsum([0] + [len(a) for a in parts])
-            x = np.lib.format.open_memmap(CACHE / f"{name}.npy", "w+", np.int16, (int(starts[-1]),))
+            x = np.lib.format.open_memmap(CACHE / f"{name}{aside}.npy", "w+", np.int16, (int(starts[-1]),))
             for a, s in zip(parts, starts):
                 x[s: s + len(a)] = a
             x.flush()
-            (CACHE / f"{name}.json").write_text(json.dumps({"source": source, "files": len(parts), "hours": starts[-1] / FS / 3600, "starts": starts.tolist(), **({"notes": notes} if notes else {})}))
+            (CACHE / f"{name}{aside}.json").write_text(json.dumps({"source": source, "files": len(parts), "hours": starts[-1] / FS / 3600, "starts": starts.tolist(), **({"notes": notes} if notes else {})}))
             print(f"{name}: {len(parts)} files, {starts[-1] / FS / 3600:.2f} h, {source}", flush=True)
     if only:
         return

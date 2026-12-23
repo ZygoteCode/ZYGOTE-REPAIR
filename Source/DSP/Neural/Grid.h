@@ -16,6 +16,9 @@ struct GridModel
     int width = 0, blocks = 0, across = 0, look = 0, plain = 0, still = 0, parts = 0, lowParts = 0, channels = 3, order = 5;
     int pace = 1; // frames per step: with 2 the network thinks once for two frames and answers for both
     int aid = 0; // 1: takes from a second version of the recording as well: one more coefficient per bin, a share for every band
+    int heights = 0, phases = 0; // what else it hears of the lowest bins, or instead (Features.h)
+    int rotor = 0; // 1: its filter turns with the voice (NeuralStage::apply)
+    int tops = 0; // so many blocks work on all parts, those after them on the lowest ones alone; 0: every block on all of them
 
     struct Entrance // of one part: some of the inputs
     {
@@ -53,6 +56,10 @@ struct GridModel
     [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + 1; }
     /** Frames between the newest one and the one the answer belongs to. */
     [[nodiscard]] int delay() const noexcept { return still + (blocks - plain) * look * pace; }
+    /** Parts a block works on. */
+    [[nodiscard]] int partsOf (int index) const noexcept { return tops == 0 || index < tops ? parts : lowParts; }
+    /** Steps the highest parts have to wait for the lowest ones, whose later blocks look ahead. */
+    [[nodiscard]] int waitOfTops() const noexcept { return tops == 0 ? 0 : (blocks - (tops > plain ? tops : plain)) * look; }
     /** Steps a block looks ahead: the first `plain` ones do not. */
     [[nodiscard]] int lookOf (int index) const noexcept { return index < plain ? 0 : look; }
 };
@@ -69,10 +76,11 @@ public:
     bool run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
 
 private:
-    std::vector<float> input, picked, h, turned, y, a, b, side, joined, e; // work
+    std::vector<float> input, picked, h, turned, y, a, b, side, joined, e, aside; // work
     std::vector<float> time;   // [block][width][parts]
     std::vector<float> past;   // [block][look][width][parts]
+    std::vector<float> held;   // [waitOfTops][width][highest parts]
     std::vector<float> before, measured; // low channels and measures of the frames before, the newest first
-    int at = 0, waiting = 0;
+    int at = 0, heldAt = 0, waiting = 0;
 };
 } // namespace zygote::repair

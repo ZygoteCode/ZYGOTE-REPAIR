@@ -57,7 +57,11 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
     spacing = std::clamp ((int) std::lround (0.0053333 / l.hopSeconds()), 1, (kHistory - 1) / (NetworkModel::kOrder - 1));
     delay = delayFrames (l.wanted, l.music);
     for (auto& f : features)
+    {
         f.setAhead (delay > 0);
+        f.setHeights (used != nullptr && (*used)[0].get()->hearsHeights());
+        f.setTurns (used != nullptr && (*used)[0].get()->hearsTurns());
+    }
     if (changed || before != used || with != partner)
         reset();
 }
@@ -229,6 +233,30 @@ void NeuralStage::apply (const NetworkState& answer, const float* g40, const flo
         yr[k] = g * xr[k];
         yi[k] = g * xi[k];
     }
+    // A partial of a voice goes on turning from step to step, by an angle that depends on its exact frequency. The phase of the sum of all
+    // products of a frame with the one before it is the best estimate of that angle for one partial in noise.
+    const bool turning = answer.get()->filterTurns();
+    alignas (32) float ur[kLow], ui[kLow], tr[kLow], ti[kLow];
+    if (turning)
+    {
+        std::fill (ur, ur + low, 0.0f);
+        std::fill (ui, ui + low, 0.0f);
+        for (int i = 0; i < taps; ++i)
+        {
+            const float *pr = frameRe (c, (tap + i) * spacing), *pi = frameIm (c, (tap + i) * spacing), *qr = frameRe (c, (tap + i + 1) * spacing), *qi = frameIm (c, (tap + i + 1) * spacing);
+            for (int k = 0; k < low; ++k)
+            {
+                ur[k] += pr[k] * qr[k] + pi[k] * qi[k];
+                ui[k] += pi[k] * qr[k] - pr[k] * qi[k];
+            }
+        }
+        for (int k = 0; k < low; ++k)
+        {
+            const float g = 1.0f / std::max (std::sqrt (ur[k] * ur[k] + ui[k] * ui[k]), 1.0e-9f);
+            ur[k] *= g;
+            ui[k] *= g;
+        }
+    }
     for (int i = 0; i < taps + (two ? 1 : 0); ++i)
     {
         const float* qr = answer.filter() + (std::ptrdiff_t) (2 * i) * kLow;
@@ -236,6 +264,22 @@ void NeuralStage::apply (const NetworkState& answer, const float* g40, const flo
         const float* pr = i < taps ? frameRe (c, (tap + i) * spacing) : sr;
         const float* pi = i < taps ? frameIm (c, (tap + i) * spacing) : si;
         const float s = wet * a;
+        const int older = tap + i - answer.get()->delay (false); // steps before the answered frame
+        if (turning && i < taps && older != 0)
+        {
+            std::copy (pr, pr + low, tr);
+            std::copy (pi, pi + low, ti);
+            const float way = older > 0 ? 1.0f : -1.0f;
+            for (int j = 0; j < std::abs (older); ++j)
+                for (int k = 0; k < low; ++k)
+                {
+                    const float x = tr[k], y = ti[k], v = way * ui[k];
+                    tr[k] = x * ur[k] - y * v;
+                    ti[k] = x * v + y * ur[k];
+                }
+            pr = tr;
+            pi = ti;
+        }
         for (int k = 0; k < low; ++k)
         {
             yr[k] += s * (qr[k] * pr[k] - qi[k] * pi[k]);

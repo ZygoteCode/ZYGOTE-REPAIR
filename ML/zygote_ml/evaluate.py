@@ -42,24 +42,30 @@ def judge(job):
     return err(x) - err(y), p(low[2]) - p(low[0]), i[1] - i[0]
 
 
-@torch.no_grad()
 def answer(run, mix, more, dev):
     """The recordings after a network alone."""
-    from .train import hear
     s = torch.load(RUNS / run / "best.pt", map_location=dev, weights_only=True)
     net = nets.build(s["config"]).to(dev).eval()
-    net.load_state_dict(s["mean"])
-    grid = s["config"]["kind"] == "grid"
-    chain = Chain(dev, s.get("live", False))
+    net.load_state_dict(nets.finished(s["mean"]))
+    y = respond(net, Chain(dev, s.get("live", False)), mix, more)
+    return unclipped(y, mix, more[0]) if run.startswith("clip") else y
+
+
+@torch.no_grad()
+def respond(net, chain, mix, more=()):
+    """What a network makes of recordings, sample for sample in their place."""
+    from .train import hear
+    grid = isinstance(net, nets.Grid)
     delay, pace = (net.delay, net.pace) if grid else (nets.AHEAD, 1)
     order = net.ORDER
-    before = first_tap(delay, order) + order - 1
+    rotor, inputs = (net.rotor, dict(heights=net.heights, phases=net.phases, pitch=net.pitch)) if grid else (0, {})
+    before = first_tap(delay, order) + order - 1 + rotor
     out = []
     longer = (delay + 5) * HOP + -(mix.shape[1] // HOP + delay + 5) % pace * HOP + -mix.shape[1] % HOP  # whole steps
     for k in range(0, len(mix), 4):
         x = torch.nn.functional.pad(mix[k: k + 4], (0, longer))
         m = [torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in more]
-        f, low = hear(chain.front, x, *m)
+        f, low = hear(chain.front, x, *m, **inputs)
         f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if chain.live else 1.0)], 2)
         g, _, q, a = net(f, low if grid else low[:, :2])[:4]
         steps = f.shape[1]
@@ -69,18 +75,25 @@ def answer(run, mix, more, dev):
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None))
+        y = chain.sound(chain.apply(X, g, q, before, delay, other, a if m else None, rotor))
         o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
-    y = torch.cat(out)
-    return unclipped(y, mix, more[0]) if run.startswith("clip") else y
+    return torch.cat(out)
 
 
+@torch.no_grad()
 def scenes(task, count, dev, seed=77):
-    from .mixer import Mixer
-    m = Mixer(task, "valid", dev, seed)
-    parts = [m.make(4, SECONDS * 48000) for _ in range(count // 4)]
-    signals = [torch.cat(v) for v in zip(*parts)]
+    """The same scenes for every network: made once and kept, so that the figures of different days, and of networks that learned from
+    different mixtures, can be compared. To get others remove ML/cache/judged.*"""
+    from .mixer import CACHE, Mixer
+    path = CACHE / f"judged.{task}.{seed}.npy"
+    x = np.load(path) if path.exists() else None
+    if x is None or x.shape[1] < count:
+        m = Mixer(task, "valid", dev, seed)
+        parts = [m.make(4, SECONDS * 48000) for _ in range(max(80, count) // 4)]
+        x = np.stack([(torch.cat(v) * 32767).round().clamp(-32767, 32767).short().cpu().numpy() for v in zip(*parts)])
+        np.save(path, x)
+    signals = [torch.from_numpy(v[:count]).to(dev).float() / 32767 for v in x]
     return signals[0], signals[1], signals[2:]
 
 

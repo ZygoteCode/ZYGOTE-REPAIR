@@ -12,7 +12,7 @@ void GridState::prepare (const GridModel& m)
     const auto d = (std::size_t) m.width, k = (std::size_t) m.parts, n = (std::size_t) m.blocks, s = (std::size_t) m.across;
     input.assign ((std::size_t) m.inputs(), 0.0f);
     picked.assign ((std::size_t) m.inputs(), 0.0f);
-    for (auto* v : { &h, &turned, &y })
+    for (auto* v : { &h, &aside, &turned, &y })
         v->assign (std::max (d, 2 * s) * k, 0.0f);
     a.assign (std::max (3 * d, 6 * s) * k, 0.0f);
     b.assign (std::max (3 * d, 6 * s) * k, 0.0f);
@@ -21,6 +21,7 @@ void GridState::prepare (const GridModel& m)
     e.assign (2 * d * k, 0.0f);
     time.assign (n * d * k, 0.0f);
     past.assign (n * (std::size_t) m.look * d * k, 0.0f);
+    held.assign ((std::size_t) (m.waitOfTops() * m.width * (m.parts - m.lowParts)), 0.0f);
     before.assign ((std::size_t) (m.pace * m.channels * GridModel::kLow), 0.0f);
     measured.assign ((std::size_t) ((m.pace - 1) * 3 * GridModel::kBands), 0.0f);
     reset();
@@ -28,15 +29,16 @@ void GridState::prepare (const GridModel& m)
 
 void GridState::reset() noexcept
 {
-    for (auto* v : { &time, &past, &before, &measured })
+    for (auto* v : { &time, &past, &held, &before, &measured })
         std::fill (v->begin(), v->end(), 0.0f);
-    at = waiting = 0;
+    at = heldAt = waiting = 0;
 }
 
 bool GridState::run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
 {
     const auto& f = kernels();
-    const int d = m.width, k = m.parts, s = m.across, l = m.channels * GridModel::kLow, whole = d * k;
+    const int d = m.width, s = m.across, l = m.channels * GridModel::kLow, most = d * m.parts;
+    int k = m.parts, whole = d * k; // fewer after the first `tops` blocks
 
     // What the parts hear: this frame, and those that are kept from before it
     constexpr int kMeasures = 3 * GridModel::kBands;
@@ -72,11 +74,28 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
     for (int i = 0; i < m.blocks; ++i)
     {
         const auto& q = m.block[(std::size_t) i];
+        if (m.partsOf (i) < k)
+        {
+            // The highest parts have got what they need: they wait, the lowest ones move together and go on.
+            std::copy (h.begin(), h.begin() + whole, aside.begin());
+            for (int c = 0; c < d; ++c)
+                std::copy (aside.begin() + (std::ptrdiff_t) c * k, aside.begin() + (std::ptrdiff_t) c * k + m.lowParts, h.begin() + (std::ptrdiff_t) c * m.lowParts);
+            if (const int wait = m.waitOfTops(); wait > 0)
+            {
+                const int highs = m.parts - m.lowParts;
+                float* slot = held.data() + (std::ptrdiff_t) heldAt * d * highs;
+                for (int c = 0; c < d; ++c)
+                    std::swap_ranges (slot + (std::ptrdiff_t) c * highs, slot + (std::ptrdiff_t) (c + 1) * highs, aside.begin() + (std::ptrdiff_t) c * m.parts + m.lowParts);
+                heldAt = (heldAt + 1) % wait;
+            }
+            k = m.lowParts;
+            whole = d * k;
+        }
         const float* z = h.data();
         if (m.lookOf (i) > 0)
         {
             // This block answers `look` frames later than the one before it, and hears a weighted sum of what came meanwhile.
-            float* ring = past.data() + (std::ptrdiff_t) i * m.look * whole;
+            float* ring = past.data() + (std::ptrdiff_t) i * m.look * most;
             for (int c = 0; c < d; ++c)
                 for (int p = 0; p < k; ++p)
                     y[(std::size_t) (c * k + p)] = h[(std::size_t) (c * k + p)] * q.ahead[(std::size_t) (m.look * d + c)];
@@ -96,7 +115,7 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
         }
         // Along time
         f.normalise (z, q.scale1.data(), q.shift1.data(), d, k, y.data());
-        float* state = time.data() + (std::ptrdiff_t) i * whole;
+        float* state = time.data() + (std::ptrdiff_t) i * most;
         f.spread (q.timeIn.data(), q.timeInB.data(), 3 * d, d, k, y.data(), a.data());
         f.spread (q.timeOn.data(), q.timeOnB.data(), 3 * d, d, k, state, b.data());
         for (int n = 0; n < 2 * whole; ++n)
@@ -144,6 +163,14 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
     }
     if (m.look > 0)
         at = (at + 1) % m.look;
+    if (k < m.parts)
+    {
+        for (int c = 0; c < d; ++c)
+            std::copy (h.begin() + (std::ptrdiff_t) c * k, h.begin() + (std::ptrdiff_t) (c + 1) * k, aside.begin() + (std::ptrdiff_t) c * m.parts);
+        std::swap (h, aside);
+        k = m.parts;
+        whole = most;
+    }
 
     f.normalise (h.data(), m.lastScale.data(), m.lastShift.data(), d, k, y.data());
     f.spread (m.wide.data(), m.wideB.data(), 2 * d, d, k, y.data(), a.data());

@@ -4,7 +4,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from .features import BANDS
+from .features import BANDS, PITCHES
 from .features import FEATURES as MEASURES
 
 FEATURES = MEASURES + 1  # the last one says how far the output lies behind the newest frame: 0 (now) or 1 (two frames)
@@ -130,10 +130,13 @@ class Grid(nn.Module):
 
     look: steps every block looks ahead (a weighted sum over the coming ones at its entrance), but the first `plain` blocks. What the
     network says then belongs to the frame (blocks - plain) x look x pace before the newest one, and `still` more. A network that got
-    its first blocks from another one (adopt) and new ones that look ahead begins with exactly what that one knew."""
+    its first blocks from another one (adopt) and new ones that look ahead begins with exactly what that one knew.
+
+    tops: only so many blocks work on the parts above the filter (6 kHz) as well; 0: all of them. Up there two are enough, and what the
+    highs hold cannot disturb the later decisions about the voice. Where the later blocks look ahead, the highs wait for them."""
     LOW, ORDER = 128, 5
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
@@ -142,12 +145,19 @@ class Grid(nn.Module):
         self.parts, self.groups = tokens(self.LOW, high=high)
         k = len(self.parts) + len(self.groups)
         self.count, self.look, self.plain, self.delay = k, look, plain, still + (blocks - plain) * look * pace
+        self.tops = tops or blocks
+        self.wait = (blocks - max(plain, self.tops)) * look  # steps between what the last block says and what the highs say
         # What a part hears: real part, imaginary part and level of its bins and one neighbour on each side, in the frames of this step
         # (the newest first) and in the one before them, and the three measures of the bands nearby in the frames of the step.
-        self.channels = 3 + extra
+        # phases: instead of real and imaginary part how far a bin has turned since the frame before, and against the bin below it
+        # (train.py, turned). rotor: the filter turns with the voice (chain.py).
+        self.heights, self.phases, self.rotor = heights, phases, rotor
+        self.names = (["turn, real", "turn, imaginary", "level", "below, real", "below, imaginary"] if phases else ["real", "imaginary", "level"]) + ["height"] * heights + list(range(extra))
+        self.channels = len(self.names)
         times = pace + 1
         base = self.LOW * self.channels * times
-        n = base + pace * 3 * BANDS + 1
+        self.pitch = pitch  # every part also hears the picture of the pitch (features.py)
+        n = base + pace * 3 * BANDS + pitch * PITCHES + 1
         mask = torch.zeros(k, n)
         from .features import centres
         c = centres()
@@ -162,7 +172,7 @@ class Grid(nn.Module):
         for i, g in enumerate(self.groups):
             for b in range(max(0, g[0] - 1), min(BANDS, g[-1] + 2)):
                 mask[len(self.parts) + i, [base + m * BANDS + b for m in range(3 * pace)]] = 1
-        mask[:, -1] = 1
+        mask[:, base + pace * 3 * BANDS:] = 1
         # Only the inputs a part hears have weights; shorter lists are filled up with places that stay at zero.
         self.heard = [torch.nonzero(m)[:, 0].tolist() for m in mask]
         most = max(map(len, self.heard))
@@ -195,7 +205,7 @@ class Grid(nn.Module):
             self.shares = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
             self.even = nn.Parameter(torch.full((BANDS * pace,), 1.5))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
@@ -208,13 +218,21 @@ class Grid(nn.Module):
         flat = low.permute(2, 0, 1, 3).flatten(2)
         y, m = x.transpose(0, 1), 3 * BANDS
         # The newest frame of a step first.
-        v = torch.cat([*(flat[r - i:: r][:t] for i in range(r + 1)), *(y[r - 1 - i:: r, :, :m] for i in range(r)), y[::r, :, m:]], 2)
+        v = torch.cat([*(flat[r - i:: r][:t] for i in range(r + 1)), *(y[r - 1 - i:: r, :, :m] for i in range(r)), y[r - 1:: r, :, m:]], 2)
         k, d, n = self.enter.shape
         v = v.reshape(t * b, -1)[:, self.source.reshape(-1)].reshape(t * b, k, n).transpose(0, 1)
         h = (torch.bmm(v, (self.enter * self.mask[:, None]).transpose(1, 2)) + self.offset[:, None]).transpose(0, 1).reshape(t, b * k, d)
-        out = []
+        out, above = [], None
         for i, (along, after, over, join) in enumerate(zip(self.along, self.after, self.over, self.join)):
             f, kept = self.look if i >= self.plain else 0, None
+            if i == self.tops:  # from here on the lows alone
+                all_ = h.reshape(t, b, k, d)
+                above, k = all_[:, :, len(self.parts):], len(self.parts)
+                if self.wait:
+                    past = above.new_zeros(self.wait, *above.shape[1:]) if state is None else state[-1][0]
+                    above = torch.cat([past.to(above.dtype), above])
+                    waiting, above = above[-self.wait:], above[:t]
+                h = all_[:, :, :k].reshape(t, b * k, d)
             z = h
             if f:  # the coming frames are here already: this block answers f frames later than the one before it
                 past = h.new_zeros(f, b * k, d) if state is None else state[i][1]
@@ -227,6 +245,11 @@ class Grid(nn.Module):
             h = h + after(y)
             y, _ = over(normal(self.norms[2 * i + 1], h).reshape(t * b, k, d).transpose(0, 1).contiguous())
             h = h + join(y).transpose(0, 1).reshape(t, b * k, d)
+        if above is not None:
+            if self.wait:
+                out.append([waiting])
+            k = self.count
+            h = torch.cat([h.reshape(t, b, len(self.parts), d), above], 2).reshape(t, b * k, d)
         h = torch.tanh(self.wide(normal(self.last, h))).reshape(t * b, k, 2 * d).transpose(0, 1)  # parts x (frames, recordings) x 2 d
         low_parts, order = len(self.parts), self.ORDER + self.aid
         q = torch.baddbmm(self.shift[:, None], h[:low_parts], self.coefficients.transpose(1, 2))
@@ -247,7 +270,12 @@ def build(config):
     return {"band": BandNet, "voice": VoiceNet, "grid": Grid}[c.pop("kind")](**c)
 
 
-def adopt(net, weights):
+def finished(weights):
+    """The weights of a network as it is used: without exits that only its training needed."""
+    return {k: v for k, v in weights.items() if not k.startswith(("inner.", "factors."))}
+
+
+def adopt(net, weights, config):
     """Takes the weights of another network of the same width; what it had not (more input channels, more blocks) begins at zero."""
     own = net.state_dict()
     for k, v in own.items():
@@ -259,22 +287,22 @@ def adopt(net, weights):
             v.copy_(w)
         elif k == "enter" and w.shape[:2] == v.shape[:2]:
             # The network before had other channels: the weights go to the inputs they were for.
-            for other in (0, 1, 2):
-                before = Grid(net.config["width"], 1, 8, high=net.config["high"], extra=2 * other, pace=net.pace)
-                if before.enter.shape[2] == w.shape[2]:
-                    break
-            else:
+            before = Grid(**{q: r for q, r in config.items() if q != "kind"})
+            if before.enter.shape != w.shape:
                 raise ValueError("enter: unknown inputs")
 
-            def name(channels, i):  # (frame, channel, bin) or (measure,)
-                first = (net.pace + 1) * channels * net.LOW
-                return (i - first,) if i >= first else (i // net.LOW // channels, i // net.LOW % channels, i % net.LOW)
+            def name(of, i):  # (measure,) or (frame, what it is, bin)
+                first, last = (of.pace + 1) * of.channels * of.LOW, of.pace * 3 * BANDS
+                if i < first:
+                    return i // of.LOW // of.channels, of.names[i // of.LOW % of.channels], i % of.LOW
+                i -= first
+                return (i,) if i < last else (("flag",) if i == last + of.pitch * PITCHES else ("pitch", i - last))
 
             v.zero_()
             for part, (new, old) in enumerate(zip(net.heard, before.heard)):
-                place = {name(before.channels, i): j for j, i in enumerate(old)}
+                place = {name(before, i): j for j, i in enumerate(old)}
                 for j, i in enumerate(new):
-                    if (at := place.get(name(net.channels, i))) is not None:
+                    if (at := place.get(name(net, i))) is not None:
                         v[part, :, j] = w[part, :, at]
         elif k in ("coefficients", "shift") and w.shape[1] < v.shape[1]:
             v.zero_()
@@ -288,8 +316,8 @@ def adopt(net, weights):
 def operations(net):
     """Multiplications per step of a Grid in the plug-in."""
     d, k, a = net.enter.shape[1], net.count, net.over[0].hidden_size
-    block = k * (3 * d * 2 * d + d * d + 2 * 3 * a * (a + d) + 2 * a * d)
-    return int(len(net.along) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid)))
+    block = 3 * d * 2 * d + d * d + 2 * 3 * a * (a + d) + 2 * a * d
+    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid)))
 
 
 def count(net):

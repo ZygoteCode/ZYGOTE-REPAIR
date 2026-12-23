@@ -6,13 +6,14 @@ touched()  True when somebody is back (cheap: asked before every step)
 Files in ML/runs: `stop` ends everything at the next step; `always` lets the training run beside the user."""
 from __future__ import annotations
 
+import os
 import ctypes
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-RUNS = Path(__file__).resolve().parents[2] / "ML" / "runs"
+RUNS = Path(os.environ.get("ZYREPAIR_LAB", Path(__file__).resolve().parents[1])) / "runs"
 WAIT = 180.0  # seconds without input after which training may begin
 PAUSED = 75   # exit code of a run that made room for the user
 

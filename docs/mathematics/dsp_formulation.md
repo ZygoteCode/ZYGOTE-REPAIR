@@ -495,7 +495,35 @@ trascorso. *Natural* porta i respiri forti a un livello sotto la voce, *Controll
 *Remove* li sostituisce con il tono della stanza registrato nella stessa ripresa (ultimi 0,35 s di quiete, in un ciclo con
 dissolvenza).
 
-## 12. Limiti dichiarati
+## 12. Reti: il filtro che gira con la voce [originale nella forma]
+
+**Il problema.** Sotto 6 kHz una rete della 0.2 non dà un guadagno ma un filtro complesso su cinque frame, $Y_a=\sum_j q_j X_j$ (deep filtering: Mack e Habets 2020). Una parziale di frequenza $f$ dentro il bin $k$ gira da un
+frame all'altro di $\theta=2\pi f H/f_s$. I cinque frame si sommano solo se ognuno è riportato indietro del suo giro: il filtro migliore ha la forma $q_j=w_j\,e^{i\theta(a-j)}$. La rete dovrebbe quindi conoscere $\theta$ per ogni bin e moltiplicare per
+un esponenziale: proprio ciò che somme e tangenti iperboliche fanno peggio. Con cinque pesi uguali e senza conoscere $\theta$, una parziale a 215 Hz perde 9,5 dB e una a 1010 Hz sparisce.
+
+**Il rotore.** L'angolo si legge dai frame stessi. Un bin contiene al massimo una parziale; per una parziale nel rumore la stima di massima verosimiglianza del giro è la fase della somma dei prodotti fra un frame e quello prima:
+
+$$ u=\frac{\sum_{j}X_j\,\overline{X_{j-1}}}{\left|\sum_{j}X_j\,\overline{X_{j-1}}\right|},\qquad Y_a=\sum_{j} q_j\,u^{\,a-j}X_j . $$
+
+Alla rete resta da dire *quanto* di ogni frame serve, non più *dove* sarà la voce. Con pesi uguali ogni parziale passa intera (entro 0,15 dB nel motore, in Live, Balanced e Studio); nel rumore puro il filtro toglie comunque 1,9 dB. Dove il rumore copre tutto
+l'angolo è casuale, e la rete usa il frame centrale da solo, come prima.
+
+**Ingressi che non dipendono dall'inizio.** Se si girano tutti i frame di un bin dello stesso angolo $\alpha$, l'uscita gira di $\alpha$ e il filtro migliore resta uguale. Parte reale e immaginaria di un bin contengono quindi un angolo che non serve, e la rete spendeva pesi ed
+esempi per imparare a ignorarlo. Ora riceve solo ciò che resta uguale:
+
+$$ \tau_t[k]=(-i)^k\,X_t[k]\,\overline{X_{t-1}[k]},\qquad \beta_t[k]=-X_t[k]\,\overline{X_t[k-1]},\qquad z\mapsto z/\sqrt{|z|\,P_t[k]} , $$
+
+con $P$ la potenza corrente del bin. La fase di $\tau$ è lo scarto di frequenza dal centro del bin (zero al centro), quella di $\beta$ il momento del frame in cui sta l'energia (zero a metà): le due derivate della fase. Di una seconda versione della registrazione conta la fase rispetto alla prima.
+
+**Quanto rende.** Prova del 23 dicembre 2026: due reti uguali salvo questo, 3000 passi ognuna dagli stessi dati, 64 scene mai sentite. Il calcolo in più è lo 0,6 %.
+
+| | errore | PESQ | ESTOI |
+|---|---|---|---|
+| parte reale e immaginaria, filtro fermo | +6,58 dB | +0,466 | +0,0312 |
+| giri, filtro che gira | **+6,78 dB** | **+0,500** | **+0,0369** |
+| differenza, con il suo errore | +0,20 ± 0,12 | +0,035 ± 0,019 | +0,0057 ± 0,0019 |
+
+## 13. Limiti dichiarati
 
 - Un campione tagliato, una banda coperta dal vento, una parola sotto il rumore sono **informazione persa**: ciò che si
   ricostruisce è plausibile, non originale.

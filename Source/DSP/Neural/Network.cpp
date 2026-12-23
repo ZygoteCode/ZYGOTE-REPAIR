@@ -196,7 +196,12 @@ struct Reader
         m.order = whole (1, GridModel::kMaxOrder);
         m.aid = whole (0, 1);
         m.pace = whole (1, GridModel::kMaxPace);
+        m.tops = whole (0, m.blocks);
+        m.heights = whole (0, 1);
+        m.phases = whole (0, 1);
+        m.rotor = whole (0, 1);
         good = good && m.width % 8 == 0 && m.across % 8 == 0 && m.parts % 8 == 0 && m.lowParts <= m.parts && m.delay() <= NetworkModel::kMaxDelay;
+        good = good && (m.tops == 0 || m.lowParts % 8 == 0);
         if (! good)
             return;
         const auto d = (std::size_t) m.width, s = (std::size_t) m.across;
@@ -253,7 +258,7 @@ struct Reader
         read (m.presence, 2 * d + 1);
         read (m.shares, m.aid > 0 ? bands * 4 * d : 0);
         read (m.even, m.aid > 0 ? bands : 0);
-        good = good && (m.aid == 0) == (m.channels == 3);
+        good = good && m.channels == 3 + 2 * m.phases + m.heights + 2 * m.aid;
     }
     void read (Dense& d, int in, int out)
     {

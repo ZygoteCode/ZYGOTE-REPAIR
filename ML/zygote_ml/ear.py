@@ -12,6 +12,7 @@ from .features import FS
 
 SIZE, HOP = 1536, 768  # 32 ms, 50 % overlap
 BANDS, TOP = 49, 7800.0
+LEVEL = 3e8  # of the voice between 325 and 3250 Hz
 
 
 class Ear:
@@ -31,10 +32,21 @@ class Ear:
         self.width = float(edge[1] - edge[0])
         self.window = torch.hann_window(SIZE, device=device)
         self.unit = 1e4 / (29.54 * SIZE / 4) ** 2  # a tone of 1 kHz with this amplitude is 40 dB loud
+        # What comes before the ear in the wide-band form of the measure (P.862.2): a high-pass at 100 Hz. Levels are compared in the range
+        # of a telephone.
+        z = torch.exp(-2j * math.pi * f / 16000)
+        h = (2.740826 - 5.4816519 * z + 2.740826 * z ** 2) / (1 - 1.9444777 * z + 0.94597794 * z ** 2)
+        self.before = (h.abs() ** 2).float().to(device)[: self.bins] * (f[: self.bins] <= 7950).float().to(device)
+        self.voice = ((f > 325) & (f < 3250)).float().to(device)[: self.bins]
 
     def power(self, x):
         X = torch.fft.rfft(x.unfold(1, SIZE, HOP) * self.window)[:, :, : self.bins]
-        return ((X.real ** 2 + X.imag ** 2) @ self.gather.T) * self.unit
+        P = X.real ** 2 + X.imag ** 2
+        # Both recordings are brought to the same level in the middle range. How loud that is was found by comparison with the official
+        # measure on 120 recordings: correlation 0.993, and 0.985 for the gain of a network. Thirty times quieter (0.95 and 0.88) the noise
+        # that is left in the pauses lies under the threshold of hearing, and nobody learns to take it away.
+        P = P * (LEVEL / self.unit / ((P * self.voice).sum(2).mean(1)[:, None, None] * 1.3 + 1e-3))
+        return ((P * self.before) @ self.gather.T) * self.unit
 
     def loudness(self, p):
         e = self.exponent
@@ -50,6 +62,10 @@ class Ear:
             mean = lambda p: (p * active).sum(1, keepdim=True) / active.sum(1, keepdim=True).clamp(min=1)
             colour = ((mean(b) + 1e3) / (mean(a) + 1e3)).clamp(0.01, 100)
         a = a * colour
+        # A change of the level from moment to moment is forgiven for the most part.
+        ratio = (a.sum(2, keepdim=True) + 5e3) / (b.sum(2, keepdim=True) + 5e3)
+        ratio = torch.cat([ratio[:, :1], 0.8 * ratio[:, 1:] + 0.2 * ratio[:, :-1]], 1).clamp(3e-4, 5.0)
+        b = b * ratio
         la, lb = self.loudness(a), self.loudness(b)
         masked = 0.25 * torch.minimum(la, lb)
         d = lb - la

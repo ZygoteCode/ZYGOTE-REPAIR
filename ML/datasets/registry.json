@@ -156,10 +156,10 @@
       "bytes": 1300000000
     },
     "fsd50k_other": {
-      "title": "FSD50K, clips under CC BY, CC BY-NC and Sampling+",
+      "title": "FSD50K, clips under CC BY-NC and Sampling+",
       "use": "excluded",
       "licence": "mixed per clip",
-      "reason": "only the CC0 clips are used (fsd50k_cc0)"
+      "reason": "non-commercial, or unclear"
     },
     "reverbfx": {
       "title": "ReverbFX",
@@ -186,6 +186,36 @@
       "kind": "tar",
       "url": "https://zenodo.org/api/records/3685367/files/TinySOL.tar.gz/content",
       "md5": "36030a7fe389da86c3419e5ee48e3b7f"
+    },
+    "fsd50k_by": {
+      "title": "FSD50K, clips under CC BY",
+      "use": "train",
+      "licence": "CC BY 3.0 (each clip; the choice follows the licence field of its metadata)",
+      "attribution": "Fonseca, Favory, Pons, Font, Serra, zenodo 4060432; the authors of the clips are listed in docs/datasets/fsd50k_authors.txt",
+      "content": "more kinds of noises, wind, sounds of speakers, instruments, 44.1 kHz",
+      "kind": "more",
+      "url": "https://zenodo.org/records/4060432",
+      "bytes": 4000000000
+    },
+    "tum_wind": {
+      "title": "Wind Noise Dataset",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Yang, zenodo 6687982",
+      "content": "wind recorded with a mobile phone, and computed",
+      "kind": "zip",
+      "url": "https://zenodo.org/api/records/6687982/files/wind_noise_dataset.zip/content",
+      "md5": "8b9034f8a83165d44b317635ef97a639"
+    },
+    "aishell3": {
+      "title": "AISHELL-3",
+      "use": "train",
+      "licence": "Apache License 2.0",
+      "attribution": "Shi, Bu, Xu, Zhang, Li, Beijing Shell Shell Technology, openslr 93, arXiv 2010.11567",
+      "content": "read Mandarin speech, 218 speakers, 44.1 kHz, 50 sentences of each",
+      "kind": "more",
+      "url": "https://huggingface.co/datasets/AISHELL/AISHELL-3",
+      "bytes": 3300000000
     }
   }
 }

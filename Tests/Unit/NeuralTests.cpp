@@ -252,11 +252,16 @@ TEST_CASE ("Network features: level does not matter, layouts agree, no allocatio
             (void) f.push (re.data(), im.data());
         }
         CHECK (counter.allocations() == 0);
-        return std::vector<float> (f.get(), f.get() + NetworkFeatures::kCount);
+        std::vector<float> all (f.get(), f.get() + NetworkFeatures::kCount);
+        all.insert (all.end(), f.low() + 3 * NetworkFeatures::kLow, f.low() + 4 * NetworkFeatures::kLow); // heights of the lowest bins
+        return all;
     };
     NetworkFeatures a, b, c;
     for (auto* f : { &a, &b, &c })
+    {
         f->prepare (1025);
+        f->setHeights (true);
+    }
     const auto one = layoutOf (1024, 256), two = layoutOf (2048, 256);
     a.configure (one);
     b.configure (one);
@@ -268,6 +273,15 @@ TEST_CASE ("Network features: level does not matter, layouts agree, no allocatio
         same = std::max (same, (double) std::abs (loud[(size_t) i] - quiet[(size_t) i]));
         layouts += std::abs (loud[(size_t) i] - fine[(size_t) i]) / NetworkFeatures::kBands;
     }
+    double heights = 0.0, sameHeight = 0.0;
+    for (size_t i = (size_t) NetworkFeatures::kCount; i < loud.size(); ++i)
+    {
+        sameHeight = std::max (sameHeight, (double) std::abs (loud[i] - quiet[i]));
+        heights = std::max (heights, (double) loud[i]);
+    }
+    CHECK (sameHeight < 0.12); // a single bin of the hiss comes closer to the floor of the logarithm than a band does
+    CHECK (heights > 0.5); // a voice stands above the hiss
+    CHECK (heights <= 4.0);
     INFO ("largest change with the level " << same << ", mean difference between the layouts " << layouts);
     CHECK (same < 0.05); // the floor of the logarithm shows in empty bands
     CHECK (layouts < 0.35);
@@ -300,8 +314,14 @@ std::shared_ptr<const NetworkModel> constantNetwork (float gain, float presence 
     return m;
 }
 /** A network of the kind Grid whose weights are zero: whatever it hears, it answers `take the frame as it is`, of the first version of the
-    recording or of the second. */
-std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pace, bool aid, bool second = false)
+    recording or of the second. Or `the mean of all frames of the filter`, which may turn with the voice. */
+enum class Filter
+{
+    One,
+    Mean,
+    TurningMean
+};
+std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pace, bool aid, bool second = false, Filter filter = Filter::One)
 {
     auto m = std::make_shared<NetworkModel>();
     m->kind = NetworkModel::Kind::Grid;
@@ -316,6 +336,7 @@ std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pac
     g.pace = pace;
     g.aid = aid ? 1 : 0;
     g.channels = aid ? 5 : 3;
+    g.rotor = filter == Filter::TurningMean ? 1 : 0;
     g.parts = 24;
     g.lowParts = 16;
     const auto d = (size_t) g.width, k = (size_t) g.parts;
@@ -356,7 +377,11 @@ std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pac
         zeros (part.b, (size_t) (pace * 2 * taps * 8));
         for (int f = 0; f < pace; ++f)
             for (int i = 0; i < 8; ++i)
-                part.b[(size_t) ((f * taps + answered) * 2 * 8 + i)] = 1.0f;
+                for (int o = 0; o < g.order; ++o)
+                    if (filter != Filter::One)
+                        part.b[(size_t) ((f * taps + o) * 2 * 8 + i)] = 1.0f / (float) g.order;
+                    else if (o == 0)
+                        part.b[(size_t) ((f * taps + answered) * 2 * 8 + i)] = 1.0f;
         g.low.push_back (std::move (part));
     }
     const auto bands = (size_t) (pace * GridModel::kBands);
@@ -390,11 +415,12 @@ TEST_CASE ("Network features: what was known before a cut is known after it", "[
         }
         NetworkFeatures f;
         f.prepare (513);
+        f.setHeights (true);
         f.configure (l);
         RealFft fft;
         fft.prepare (l.size);
         std::vector<float> w ((size_t) l.size), re ((size_t) l.bins), im ((size_t) l.bins);
-        std::vector<std::vector<float>> all;
+        std::vector<std::vector<float>> all, low;
         int steps = 0;
         for (int at = 0; at + l.size <= (int) x.size(); at += l.hop)
         {
@@ -403,21 +429,27 @@ TEST_CASE ("Network features: what was known before a cut is known after it", "[
             fft.forward (w.data(), re.data(), im.data());
             steps += f.push (re.data(), im.data()) ? 1 : 0;
             all.emplace_back (f.get(), f.get() + NetworkFeatures::kCount);
+            low.emplace_back (f.low() + 3 * NetworkFeatures::kLow, f.low() + 4 * NetworkFeatures::kLow);
         }
         CHECK (steps > n / 256 - 8);
         CHECK (steps < n / 256 + 4); // none during the silence
-        return all;
+        return std::pair (all, low);
     };
-    const auto plain = run (0);
+    const auto [plain, plainLow] = run (0);
     for (const int kind : { 1, 2 })
     {
-        const auto cut = run (kind);
-        float worst = 0.0f;
+        const auto [cut, cutLow] = run (kind);
+        float worst = 0.0f, worstLow = 0.0f;
         for (size_t t = from / 256 + 60; t < plain.size(); ++t)
             for (size_t i = 0; i < (size_t) (2 * NetworkFeatures::kBands); ++i)
                 worst = std::max (worst, std::abs (plain[t][i] - cut[t + (size_t) (gap / 256)][i]));
         INFO ((kind == 1 ? "zeros" : "dither") << ": largest difference of a level or a height above the floor, 0.3 s after the cut: " << 15.0f * worst << " dB");
         CHECK (worst < 0.2f);
+        for (size_t t = from / 256 + 60; t < plainLow.size(); ++t)
+            for (size_t i = 0; i < plainLow[t].size(); ++i)
+                worstLow = std::max (worstLow, std::abs (plainLow[t][i] - cutLow[t + (size_t) (gap / 256)][i]));
+        INFO ("largest difference of the height of a single bin " << 15.0f * worstLow << " dB");
+        CHECK (worstLow < 0.35f);
     }
 }
 
@@ -525,6 +557,46 @@ TEST_CASE ("Every kind of network answers for the frame the latency says", "[neu
                 power += std::pow ((double) clean[(size_t) (i - k.latency)], 2.0);
             }
             CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
+        }
+}
+
+TEST_CASE ("A filter that turns with the voice adds up the frames of a partial, whatever its pitch", "[neural][engine][grid]")
+{
+    const int n = 48000;
+    for (const int quality : { 0, 1, 2 })
+        for (const double hz : { 200.0, 215.0, 234.375, 250.0, 1010.0, 4333.0 })
+        {
+            std::vector<float> tone ((size_t) n);
+            for (int i = 0; i < n; ++i)
+                tone[(size_t) i] = 0.1f * (float) std::sin (2.0 * 3.14159265358979 * hz * i / 48000.0);
+            double level[2] {};
+            for (const bool turning : { false, true })
+            {
+                RepairEngine engine;
+                engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 }, { Param::Quality, quality } }));
+                engine.prepare (48000.0, 256);
+                engine.setNetwork (ModuleId::DeNoise, passingNetwork (quality == 0, quality == 2 ? 1 : 0, quality == 0 ? 1 : 2, false, false, turning ? Filter::TurningMean : Filter::Mean));
+                engine.applyNow();
+                engine.reset();
+                auto left = tone, right = tone;
+                const ScopedAllocationCounter counter;
+                for (int at = 0; at + 256 <= n; at += 256)
+                {
+                    float* io[2] { left.data() + at, right.data() + at };
+                    engine.process (io, 2, nullptr, 256);
+                }
+                CHECK (counter.allocations() == 0);
+                double out = 1.0e-20, in = 1.0e-20;
+                for (int i = 20000; i < 44000; ++i)
+                {
+                    out += std::pow ((double) left[(size_t) i], 2.0);
+                    in += std::pow ((double) tone[(size_t) i], 2.0);
+                }
+                level[turning ? 1 : 0] = 10.0 * std::log10 (out / in);
+            }
+            INFO ("quality " << quality << ", " << hz << " Hz: with equal weights " << level[0] << " dB, turning " << level[1] << " dB");
+            CHECK (std::abs (level[1]) < 0.15);
+            CHECK (level[0] < -1.0); // still frames of a partial cancel each other
         }
 }
 

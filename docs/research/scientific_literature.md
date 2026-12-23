@@ -395,6 +395,17 @@ Confronto su VoiceBank+DEMAND, come riportato dagli autori. Le righe non sono de
 
 **RNNoise** 0.2 usa 32 bande, frame di 10 ms, due convoluzioni e tre GRU; la cifra di costo in tabella riguarda la versione 2018.
 
+### Aggiornamento: dicembre 2026
+
+Letto prima di progettare gli addestramenti lunghi della 0.2. Tutte le cifre sono degli autori, su VoiceBank+DEMAND a 16 kHz, e **non si confrontano** con le nostre a 48 kHz.
+
+| Lavoro | Che cosa dice | Che cosa ne segue qui |
+|---|---|---|
+| FastEnhancer, Ahn et al. 2025, [arXiv 2509.21867](https://arxiv.org/abs/2509.21867) | reti causali da 0,055 a 11 miliardi di moltiplicazioni al secondo: PESQ 2,99 · 3,13 · 3,19 · 3,24 · 3,26. Oltre 3 miliardi non si guadagna quasi più. Perdita con un piccolo termine derivabile di tipo PESQ | la rete Balanced (1,5 miliardi) è già nella zona piatta: rendono di più dati e passi, non altri pesi |
+| BASENet, Martins Gomes et al. 2026, [arXiv 2606.12662](https://arxiv.org/abs/2606.12662) | causale con 7,1 miliardi: 3,44; non causale: 3,55. Senza lo scambio fra bande −0,13. Una GRU lungo il tempo vale quanto un modello Mamba (3,55 e 3,53) | lo scambio fra le parti dello spettro è la metà importante della rete, e la GRU lungo il tempo resta |
+| CoFi-Lite, Yang et al. 2026, [arXiv 2607.10142](https://arxiv.org/abs/2607.10142) | 200 ore di dati, 250 000 passi da 80 s | la nostra rete del rumore ne aveva visti quindici volte meno: il collo di bottiglia è la velocità di addestramento |
+| CleanUMamba, 2024, [arXiv 2410.11062](https://arxiv.org/abs/2410.11062) | a parità di pesi Mamba 2,42, LSTM 2,32 | una ricorrenza lineare è stata provata per il tempo di calcolo: sulla RTX 2060 è da tre a cinque volte più lenta della GRU di cuDNN (41-59 ms contro 12 per blocco e passo) |
+
 ### Separazione e generazione
 
 Le reti di separazione (MDX23C, HT Demucs, BS e Mel-Band RoFormer, SCNet) lavorano offline su blocchi di secondi. I modelli generativi (SGMSE+, VoiceFixer, Resemble Enhance, Miipher) ricostruiscono il segnale: a SNR basso possono inventare suoni simili al parlato, e le metriche senza riferimento possono non accorgersene. Un confronto del 2026 colloca il contenuto spurio sotto circa -7 dB di SNR.
@@ -451,6 +462,8 @@ Questa lista **non è una ricerca di libertà di operare** (freedom to operate) 
 | US 7979487 B2 | Sennheiser | rumori da pop con microfono di controllo e passa-alto variabile | decaduto |
 | US 5781643 | Shure | soluzione acustica antiplosive | decaduto |
 | US 7978862 B2 | CEDAR | rimozione per selezione manuale sullo spettrogramma e interpolazione | scaduto il 2023-12-05 |
+| [US 8126578 B2](https://patents.google.com/patent/US8126578B2/en) | University of Washington | riparazione del clipping: stima iterata dell'autocovarianza, soluzione ai minimi quadrati, raddrizzamento dei picchi oltre la soglia (il più vicino al nostro stadio autoregressivo di De-Clip) | decaduto il 2016-02-28 per tasse non pagate; nessun membro della famiglia fuori dagli Stati Uniti nella pagina (letta il 23 dicembre 2026) |
+| WO 2024006514 A1 | Google | separazione delle sorgenti in base alla distanza dal microfono con una rete neurale | domanda; stato nazionale non verificato |
 
 Altri numeri citati, non in forma di analisi delle rivendicazioni: US 9426592 (rilevamento del clipping da istogramma, solo come letteratura) e CA 1157953 (de-esser storico, indicato come scaduto da fonte secondaria).
 
@@ -459,3 +472,4 @@ Punti di attenzione per il progetto:
 - Non usare la curtosi nei rivelatori di click di bocca e plosive.
 - Un rivelatore di sibilanti basato su rapporto fra bande, o su scarto dal livello a lungo termine, è vicino a rivendicazioni attive: va fatto controllare.
 - Il de-reverb o de-noise a due microfoni basato sulla coerenza va confrontato con US 9414158.
+- De-Bleed senza side-chain non usa né stima una distanza: impara da scene in cui la voce voluta è la più forte. Così deve restare, vista la domanda WO 2024006514.

@@ -29,13 +29,26 @@ Le dimensioni sono in unità decimali e, salvo indicazione, sono quelle dell'arc
 
 | `librivox`: pezzi di 3 minuti di audiolibri LibriVox (dalla 0.2) | parlato letto in 17 lingue, italiano compreso; 994 pezzi di 750 lettori; MP3 a 128 kbit/s, banda reale fino a 20 kHz | pubblico dominio | i volontari di LibriVox, librivox.org | un pezzo per lettore (di più dove i lettori sono pochi) con richieste HTTP parziali da archive.org; catalogo dall'interfaccia pubblica di LibriVox | 2,9 GB |
 | `fsd50k_cc0`: FSD50K, solo le clip CC0 (dalla 0.2) | 6 054 rumori con 152 etichette diverse, 505 suoni di chi parla (risate, tosse, sospiri), 1 475 strumenti; 44,1 kHz | CC0 1.0, clip per clip, secondo il campo licenza dei metadati | Fonseca, Favory, Pons, Font, Serra, zenodo 4060432; contributori di Freesound | file singoli da uno specchio pubblico; `clips.json` conserva numero, titolo e autore di ognuno | 2,6 GB in FLAC |
+| `fsd50k_by`: FSD50K, le clip CC BY che servono (dalla 0.2) | 6 092 rumori (il triplo del vento di prima), 469 suoni di chi parla, 1 397 strumenti; 44,1 kHz | CC BY 3.0, clip per clip | gli autori, uno per uno, in [fsd50k_authors.txt](fsd50k_authors.txt); Fonseca et al., zenodo 4060432 | file singoli dallo stesso specchio pubblico | 6,4 GB scaricati, metà in FLAC |
+| `tum_wind`: vento della TU München (dalla 0.2) | 378 pezzi di vento vero su un telefono (19 minuti) e vento calcolato dagli stessi autori (30 minuti usati); 16 kHz | CC BY 4.0 | pagina Zenodo indicata nel registro | archivio unico | 137 MB |
+| `aishell3`: AISHELL-3 (dalla 0.2) | cinese mandarino letto, 107 lettori (quelli presenti nella pagina dei proprietari), circa 60 frasi l'uno; 44,1 kHz | Apache 2.0 | Shi, Bu, Xu, Zhang, Li; Beijing Shell Shell Technology; openslr 93 | file singoli dalla pagina dei proprietari su Hugging Face | 1,8 GB |
+| `guitarset`, `tinysol` (dalla 0.2, solo per De-Reverb sugli strumenti) | tre ore di chitarra acustica di 6 musicisti; 2 913 note singole di 14 strumenti d'orchestra; asciutti | CC BY 4.0 | Xi, Bittner, Pauwels, Ye, Bello; Cella, Ghisi, Lostanlen et al. | archivi interi | registro |
 | `rooms`: stanze misurate di sei raccolte (dalla 0.2) | risposte impulsive di 36 ambienti: aule, uffici, corridoi, scale, bagno, cucina, chiesa, sala a pannelli mobili | CC BY 4.0; AIR: MIT | TH Köln (zenodo 5031335); Politecnico di Milano, HOMULA-RIR (zenodo 10479726); Multi Room Transition Dataset (zenodo 13341566); sala conferenze (zenodo 2593714); Aalto, Arni (zenodo 6985104); RWTH Aachen, AIR 1.4 | file singoli e, per Arni, letture parziali degli archivi | 0,9 GB |
 
 Le risposte impulsive misurate si alternano a 2 270 stanze calcolate dal progetto (`ML/zygote_ml/rooms.py`: sorgenti immagine in sette bande per i primi 80 ms, poi rumore con il decadimento di ogni banda) e a code sintetiche generate durante l'addestramento. Quelle di `ace_single` servono solo per i confronti, mai per tarare o addestrare.
 
-**Voci e rumori tenuti da parte.** Di `librivox` e `fsd50k_cc0` un ventesimo dei lettori e delle clip serve per la validazione e un altro ventesimo solo per le cifre finali; la scelta dipende da un hash del numero di lettore o di clip.
+**Voci e rumori tenuti da parte.** Di `librivox` e `fsd50k_cc0` un ventesimo dei lettori e delle clip serve per la validazione e un altro ventesimo solo per le cifre finali; la scelta dipende da un hash del numero di lettore o di clip. Le clip CC BY servono solo ad addestrare, e fra loro non ce n'è nessuna di un autore che ha clip nella validazione o nelle cifre finali. Del vento di `tum_wind` decide la sessione di registrazione, non il singolo pezzo.
 
 **Qualità delle voci.** Dei 994 pezzi di LibriVox ne restano 719: servono almeno 44 dB fra le parti forti e il fondo e una banda oltre 9 kHz. Per la rete del riverbero contano solo i lettori le cui parole si spengono in fretta (almeno 320 dB al secondo): un bersaglio che contiene già una stanza insegnerebbe a lasciarla.
+
+**Difetti trovati nelle voci "pulite" (23 dicembre 2026), prima dell'addestramento della 0.2.**
+
+| Difetto | Misura | Rimedio |
+|---|---|---|
+| rimbombo di studio e di strada sotto 47 Hz | in VCTK 21 dB sotto la voce nella mediana, 16 dB nel decimo peggiore; una rete addestrata lascia in tutto un errore 17 dB sotto la voce | le voci perdono tutto sotto 30 Hz, niente da 60 Hz in su, senza sfasamento (`mixer.without_rumble`); nei bersagli restano 44 dB sotto la voce |
+| colpi d'aria di p e b dentro i libri letti | in un file su quattro oltre -20 dB sotto 60 Hz per l'1 % del tempo | la rete contro vento e plosive usa solo i 305 file su 653 (e 41 lettori di AISHELL-3 su 75) che ne sono privi (`prepare.pops`) |
+| stanze udibili in AISHELL-3 | nessun lettore si spegne a 320 dB al secondo | non serve alla rete del riverbero |
+| quattro lettori di AISHELL-3 su 79 con il fondo a meno di 42 dB | | esclusi |
 
 ### Solo valutazione
 
@@ -53,7 +66,7 @@ La licenza di `musdb18_7s` limita l'uso a scopi didattici: l'uso per valutare un
 | Nome | Licenza | Motivo |
 |---|---|---|
 | `demand` (DEMAND) | contraddittoria: CC BY-SA 3.0 nel testo, CC BY 4.0 nei metadati | non abbastanza chiara per i pesi distribuiti |
-| `fsd50k_other` (FSD50K, clip CC BY, CC BY-NC, Sampling+) | mista, per singola clip | si usano solo le clip CC0 (`fsd50k_cc0`) |
+| `fsd50k_other` (FSD50K, clip CC BY-NC e Sampling+) | mista, per singola clip | si usano solo le clip CC0 (`fsd50k_cc0`) e CC BY (`fsd50k_by`) |
 | `reverbfx` (ReverbFX) | CC BY-NC 4.0 nel file di licenza, CC BY 4.0 nei metadati | non commerciale |
 | `ears` (EARS) | CC BY-NC 4.0 | non commerciale |
 | `daps` (DAPS) | CC BY-NC 4.0 | non commerciale |

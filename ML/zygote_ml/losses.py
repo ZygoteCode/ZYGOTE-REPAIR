@@ -16,8 +16,9 @@ def compressed(X, c=0.3):
 class Resolutions:
     SIZES = (512, 1024, 2048)
 
-    def __init__(self, device):
-        self.turn = 0
+    def __init__(self, device, keep=0.6):
+        """keep: how much losing voice counts beside the difference as such."""
+        self.turn, self.keep = 0, keep
         self.windows = [torch.hann_window(n, device=device) for n in self.SIZES]
         # Fifteen third-octave bands from 150 Hz, as in the measure of intelligibility (Jensen & Taal 2016), on frames of 1024 / 256.
         f = torch.arange(513, device=device) * FS / 1024
@@ -42,7 +43,7 @@ class Resolutions:
             sm, sc = compressed(S)
             over = torch.relu(sm - ym)  # losing voice is worse than leaving noise
             part = 2 / 3 if grad and n != 1024 else 1 / 3
-            whole = whole + part * (((ym - sm) ** 2).mean() + 0.35 * (yc - sc).abs().pow(2).mean() + 0.6 * (over ** 2).mean())
+            whole = whole + part * (((ym - sm) ** 2).mean() + 0.35 * (yc - sc).abs().pow(2).mean() + self.keep * (over ** 2).mean())
             if n == 1024:
                 clear = self.clarity(Y, S)
         e = (y - s).pow(2).sum(1)

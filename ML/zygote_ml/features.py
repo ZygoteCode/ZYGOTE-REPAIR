@@ -79,12 +79,17 @@ class Front:
 
     def features(self, X, low=0):
         """batch x frames x bins (complex) -> batch x frames x 120, and the band powers. low: also the levels of so many of the
-        lowest bins against the running loudness, on the scale of the bands."""
+        lowest bins against the running loudness, on the scale of the bands, and in self.heights how far each of these bins stands above
+        its own running floor: between two harmonics a band of the ear hears the voice, a single bin the noise."""
         P = (X.real ** 2 + X.imag ** 2) / (SIZE * SIZE)
         E = P @ self.gather.T
         L = torch.log10(E + 1e-12)
         f = torch.cat([*self._levels(L), self._memory(X, P)], 2)
         if low:
+            t = torch.arange(P.shape[1], device=P.device)
+            # Averages over 50 ms, from the first frame on; then the tracker of the bands.
+            smooth = torch.log10(exponential(P[:, :, :low], self.memory) / (1 - self.memory ** (t + 1.0))[None, :, None] + 1e-12)
+            self.heights = torch.clamp((smooth - self.under(smooth)) / 1.5, 0, 4)
             return f, E, (torch.log10(P[:, :, :low] + 1e-12) - self.loudness) / 1.5
         return f, E
 
@@ -95,10 +100,15 @@ class Front:
         loud = torch.log10(exponential(torch.pow(10.0, L).mean(2, keepdim=True), self.short) + 1e-12)
         fall = (0.25 * STEP * t)[None, :, None]
         m = self.loudness = torch.cummax(loud + fall, 1).values - fall
+        return (L - m) / 1.5, torch.clamp((L - self.under(L)) / 1.5, 0, 4)
+
+    @staticmethod
+    def under(L):
+        """The running floor of levels, batch x frames x any."""
+        t = torch.arange(L.shape[1], device=L.device)
         rise = STEP * (0.15 + 1.5 * torch.exp(-t * STEP / 0.7))
         rise = (torch.cumsum(rise, 0) - rise[0])[None, :, None]
-        f = torch.cummin(L - rise, 1).values + rise
-        return (L - m) / 1.5, torch.clamp((L - f) / 1.5, 0, 4)
+        return torch.cummin(L - rise, 1).values + rise
 
     def _memory(self, X, P):
         """Coherence of every bin with itself four frames earlier, averaged over the band by power."""
@@ -111,6 +121,41 @@ class Front:
         r = (cr ** 2 + ci ** 2) / (p0 * p1 + 1e-24)
         num, den = (r * P) @ self.gather.T, P @ self.gather.T
         return 2 * torch.clamp(num / (den + 1e-16), 0, 1) - 1
+
+
+PITCHES, SPAN = 64, 8  # values of the picture of the pitch, frames it is taken from
+
+
+class Pitch:
+    """A picture of the pitch: how alike the recording is to itself 2 to 15 ms ago, in 64 equal steps
+    of the pitch between 500 and 65 Hz. One partial is hard to find in noise, the period that all of them share is not; and it tells every part of the
+    spectrum where the partials of this voice lie. Autocorrelation of the compressed spectrum (after Tolonen & Karjalainen 2000), which
+    neither formants nor coloured noise dominate, of the last eight frames added up again (59 ms), below 3 kHz."""
+
+    def __init__(self, device):
+        w = torch.sin(math.pi * (torch.arange(SIZE, dtype=torch.float64) + 0.5) / SIZE) ** 2
+        self.length = SIZE + (SPAN - 1) * HOP
+        self.window = sum(torch.nn.functional.pad(w, (j * HOP, (SPAN - 1 - j) * HOP)) for j in range(SPAN)).float().to(device) * 0.5
+        self.bins = 256  # of 4096: up to 3 kHz
+        f = torch.arange(self.bins, dtype=torch.float64) * FS / 4096
+        self.weight = (torch.clamp((f - 40) / 40, 0, 1) * torch.clamp((3000 - f) / 600, 0, 1)).float().to(device)
+        self.edges = [round(FS / 500 * (500 / 65) ** (i / PITCHES)) for i in range(PITCHES + 1)]
+        # Every value is the highest one of its cell.
+        lag = torch.arange(self.edges[0], self.edges[-1])
+        self.cell = (torch.searchsorted(torch.tensor(self.edges), lag, right=True) - 1).to(device)
+
+    def __call__(self, x):
+        """batch x samples -> batch x frames x 64; frame t ends at sample (t + 1) * 256."""
+        out = []
+        for v in x.split(2):
+            v = torch.nn.functional.pad(v, (self.length - HOP, 0)).unfold(1, self.length, HOP)
+            X = torch.fft.rfft(v * self.window, 4096)[:, :, : self.bins]
+            P = (X.real ** 2 + X.imag ** 2 + 1e-12) ** (1 / 3) * self.weight
+            r = torch.fft.irfft(P, 4096)[:, :, : self.edges[-1]]
+            r = r[:, :, self.edges[0]:] / r[:, :, :1].clamp(min=1e-9)
+            # In noise as loud as the voice the period still stands at a tenth: brought to the scale of the other inputs.
+            out.append(5 * torch.full((*r.shape[:2], PITCHES), -1.0, device=r.device).scatter_reduce_(2, self.cell.expand(*r.shape[:2], -1), r, "amax"))
+        return torch.cat(out)
 
 
 def exponential(x, a, dim=1):

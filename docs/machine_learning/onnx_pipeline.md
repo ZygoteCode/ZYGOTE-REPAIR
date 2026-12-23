@@ -45,7 +45,7 @@ di −48 dB del modo in cui si misura il livello, non i conti. I pesi a 8 bit de
 ## GPU
 
 Nel plug-in le reti girano sul processore. Una RTX non è mai necessaria e il callback non aspetta mai una GPU. Non è una rinuncia: misurato sulla RTX 2060 di questo progetto
-(`python -m zygote_ml.speed`, rete del rumore, un frame dura 5,33 ms):
+(rete del rumore della 0.1, un frame dura 5,33 ms; le reti della 0.2 non sono state misurate così):
 
 | Dove | Come | ms per frame | peggiore su cento | del tempo reale |
 |---|---|---|---|---|

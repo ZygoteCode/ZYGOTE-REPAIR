@@ -1,12 +1,13 @@
 """Trains the networks one after the other. The later ones begin with the weights of an earlier one.
 
-    python -m zygote_ml.night balanced             the six networks of Balanced
-    python -m zygote_ml.night balanced live studio
-    ML/runs/stop (an empty file)                   ends everything at the next step, with everything saved
+    python -m zygote_ml.night balanced                  one network for every module, Balanced
+    python -m zygote_ml.night balanced studio live      then those that look further ahead, and those without latency
+    python -m zygote_ml.night balanced --hours 6        the same in another time: every run gets its share
+    ML/runs/stop (an empty file)                        ends everything at the next step, with everything saved
 
-The same command goes on where it was, also after a power cut. A run that is not possible yet (its recordings are still being
-made, or the network it begins with is not finished) is put off until it is. What each network can do is written to
-ML/runs/results.txt, next to the network of version 0.1 on the same scenes."""
+It starts only by hand. Before the first run every network of the plan goes through preflight.py; if a check fails, nothing begins. The same
+command goes on where it was, also after a power cut. A run whose recordings are still being made is put off until they are there. What each
+network can do is written to ML/runs/results.txt, next to the network of version 0.1 on the same scenes, with the situations of stress.py."""
 from __future__ import annotations
 
 import subprocess
@@ -17,26 +18,28 @@ from . import guard
 from .mixer import CACHE
 
 RUNS = guard.RUNS
-B = ["--width", "96", "--blocks", "4", "--across", "48", "--pace", "2", "--batch", "16", "--tag=-b"]
-L = ["--live", "--batch", "12"]
-S = ["--width", "96", "--blocks", "8", "--across", "48", "--pace", "2", "--look", "1", "--plain", "4", "--batch", "8", "--tag=-s"]  # begins as Balanced, and learns to look ahead
+# What the trials of 23 December 2026 chose (docs/machine_learning/training_strategy.md)
+SHAPE = ["--pace", "2", "--width", "96", "--across", "48"]
+B = [*SHAPE, "--blocks", "4", "--batch", "8", "--frames", "1024", "--tag=-b"]
+S = [*SHAPE, "--blocks", "8", "--look", "1", "--plain", "4", "--batch", "4", "--frames", "1024", "--tag=-s"]  # begins as Balanced and learns to look ahead
+L = ["--live", "--batch", "8", "--frames", "1024"]
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with
-# Eight hours in all. In Studio the other modules use the networks of Balanced.
 PLAN = {
-    "balanced": [("noise-grid-b", "noise", B, 150, "", "noise-voice-whisper"),
-                 ("reverb-grid-b", "reverb", B, 60, "noise-grid-b", "reverb-voice"),
-                 ("clip-grid-b", "clip", B, 40, "noise-grid-b", ""),
-                 ("bleed-grid-b", "bleed", B, 40, "noise-grid-b", "bleed-voice"),
-                 ("wind-grid-b", "wind", B, 30, "noise-grid-b", "wind-voice"),
-                 ("mouth-grid-b", "mouth", B, 25, "noise-grid-b", ""),
-                 ("music-grid-b", "music", B, 25, "reverb-grid-b", "")],  # De-Reverb for instruments
-    "live": [("noise-grid-live", "noise", L, 40, "noise-grid", "noise-voice-whisper"),
-             ("reverb-grid-live", "reverb", L, 25, "noise-grid-live", "reverb-voice"),
-             ("wind-grid-live", "wind", L, 15, "noise-grid-live", "wind-voice"),
-             ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
-    "studio": [("noise-grid-s", "noise", S, 30, "noise-grid-b", "noise-voice-whisper"),
-               ("reverb-grid-s", "reverb", S, 25, "reverb-grid-b", "reverb-voice")],
+    "balanced": [("noise-grid-b", "noise", B, 240, "", "noise-voice-whisper"),
+                 ("reverb-grid-b", "reverb", B, 80, "noise-grid-b", "reverb-voice"),
+                 ("clip-grid-b", "clip", B, 60, "noise-grid-b", ""),
+                 ("bleed-grid-b", "bleed", B, 60, "noise-grid-b", "bleed-voice"),
+                 ("wind-grid-b", "wind", B, 60, "noise-grid-b", "wind-voice"),
+                 ("mouth-grid-b", "mouth", B, 25, "noise-grid-b", "")],
+    "studio": [("noise-grid-s", "noise", S, 110, "noise-grid-b", "noise-grid-b"),
+               ("reverb-grid-s", "reverb", S, 70, "reverb-grid-b", "reverb-grid-b"),
+               ("music-grid-b", "music", B, 60, "reverb-grid-b", "")],  # De-Reverb for instruments
+    "live": [("noise-grid-live", "noise", L, 100, "", "noise-voice-whisper"),
+             ("reverb-grid-live", "reverb", L, 45, "noise-grid-live", "reverb-voice"),
+             ("wind-grid-live", "wind", L, 35, "noise-grid-live", "wind-voice"),
+             ("bleed-grid-live", "bleed", L, 30, "noise-grid-live", "bleed-voice")],
 }
+COMMON = ["--every", "500", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.05"]
 
 
 def done(run):
@@ -45,12 +48,41 @@ def done(run):
 
 def possible(task, init):
     pairs = task not in ("clip", "reverb", "music") or all((CACHE / f"pairs.{task}.{split}.json").exists() for split in ("train", "valid"))
-    return pairs and (not init or done(init) or init == "noise-grid")
+    return pairs and (not init or done(init))
+
+
+def checked(plan, say):
+    """Every kind of network of the plan once through the checks (it has to be possible to train what comes last, too)."""
+    good = True
+    for run, task, arguments, _, _, _ in plan:
+        if done(run) or (RUNS / run / "last.pt").exists() or (RUNS / run / "checked").exists():
+            continue
+        if not possible(task, ""):
+            say(f"{run}: its recordings are still being made, not checked")
+            continue
+        r = subprocess.run([sys.executable, "-m", "zygote_ml.preflight", task, *COMMON, *arguments], capture_output=True, text=True)
+        say(f"{run}: {r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()[-300:]}")
+        if r.returncode:
+            print(r.stdout, flush=True)
+            good = False
+        else:
+            (RUNS / run).mkdir(exist_ok=True)
+            (RUNS / run / "checked").write_text(time.strftime("%Y-%m-%d %H:%M"))
+    return good
 
 
 def main():
-    plan = [p for name in sys.argv[1:] or ["balanced"] for p in PLAN[name]]
+    words = sys.argv[1:]
+    hours = float(words[words.index("--hours") + 1]) if "--hours" in words else 0.0
+    names = [w for w in words if w in PLAN]
+    if not names:
+        sys.exit("which part of the plan? " + ", ".join(PLAN))
+    plan = [p for name in names for p in PLAN[name]]
+    scale = hours * 60 / sum(p[3] for p in plan) if hours else 1.0
     say = lambda *a: print(time.strftime("%d.%m. %H:%M"), *a, flush=True)
+    say(f"{len(plan)} networks, {scale * sum(p[3] for p in plan) / 60:.1f} hours of training")
+    if not checked(plan, say):
+        sys.exit("nothing was started")
     while not (RUNS / "stop").exists():
         left = [p for p in plan if not done(p[0])]
         if not left:
@@ -62,9 +94,9 @@ def main():
             continue
         run, task, arguments, minutes, init, before = ready[0]
         fresh = ["--init", init] if init and not (RUNS / run / "last.pt").exists() else []
-        say(f"{run}, {minutes} min")
+        say(f"{run}, {scale * minutes:.0f} min")
         with open(RUNS / f"{run}.txt", "a", encoding="utf-8") as log:
-            r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(minutes), "--every", "500", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.06", "--lr", "1.5e-3" if not init else "1.2e-3", *arguments, *fresh], stdout=log, stderr=log)
+            r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(round(scale * minutes, 1)), *COMMON, "--lr", "1.5e-3" if not init else "1.0e-3", *arguments, *fresh], stdout=log, stderr=log)
         if r.returncode == guard.PAUSED:
             say(f"{run}: paused")
             return
@@ -76,6 +108,8 @@ def main():
             out.write(f"{time.strftime('%d.%m. %H:%M')} {task}\n")
             out.flush()
             subprocess.run([sys.executable, "-u", "-m", "zygote_ml.evaluate", task, *([before] if before else []), run, "--count", "80", "--keep"], stdout=out, stderr=subprocess.DEVNULL)
+            if task == "noise":
+                subprocess.run([sys.executable, "-u", "-m", "zygote_ml.stress", *([before] if before else []), run], stdout=out, stderr=subprocess.DEVNULL)
         say(f"{run}: done")
 
 

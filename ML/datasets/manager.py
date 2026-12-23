@@ -216,6 +216,54 @@ def fetch_vctk(entry, sentences, workers=4):
     print("vctk: complete", flush=True)
 
 
+def fetch_more_vctk(entry, sentences, workers=4, block=12_000_000):
+    """Many sentences of every speaker. The files of a speaker lie next to each other in the archive: they are read in large pieces, ten times
+    faster than one by one, and only the first microphone is kept."""
+    import zlib
+    out, ranges = DATA / "vctk", Ranges(entry["url"])
+    speakers = {}
+    for i in zipfile.ZipFile(RangeFile(entry["url"], entry["bytes"])).infolist():
+        if m := re.search(r"wav48_silence_trimmed/([ps]\d+)/\1_\d+_mic1\.flac$", i.filename):
+            speakers.setdefault(m[1], []).append(i)
+    pieces = []
+    for s, files in sorted(speakers.items()):
+        files.sort(key=lambda i: i.header_offset)
+        want = files[:sentences]
+        while want:
+            end = lambda i: i.header_offset + 30 + len(i.filename.encode()) + 2048 + i.compress_size
+            part = [i for i in want if end(i) - want[0].header_offset <= block]
+            pieces.append((s, part))
+            want = want[len(part):]
+    print(f"vctk: {len(speakers)} speakers, {sum(len(p) for _, p in pieces)} sentences in {len(pieces)} pieces", flush=True)
+    count = [0]
+
+    def one(job):
+        s, files = job
+        files = [i for i in files if not ((p := out / s / Path(i.filename).name).exists() and p.stat().st_size == i.file_size)]
+        if files:
+            a = files[0].header_offset
+            data = ranges.read(a, min(files[-1].header_offset + 30 + len(files[-1].filename.encode()) + 2048 + files[-1].compress_size, entry["bytes"]) - a)
+            for i in files:
+                b = data[i.header_offset - a:]
+                k = 30 + int.from_bytes(b[26:28], "little") + int.from_bytes(b[28:30], "little")
+                d = b[k: k + i.compress_size]
+                d = zlib.decompress(d, -15) if i.compress_type == zipfile.ZIP_DEFLATED else d
+                if zlib.crc32(d) != i.CRC:
+                    raise RuntimeError("crc " + i.filename)
+                p = out / s / Path(i.filename).name
+                p.parent.mkdir(exist_ok=True)
+                p.with_suffix(".part").write_bytes(d)
+                p.with_suffix(".part").replace(p)
+        count[0] += 1
+        if count[0] % 50 == 0:
+            print(f"vctk: {count[0]}/{len(pieces)} pieces", flush=True)
+
+    with cf.ThreadPoolExecutor(workers) as ex:
+        for f in cf.as_completed([ex.submit(one, j) for j in pieces]):
+            f.result()
+    print("vctk: complete", flush=True)
+
+
 def fetch(name, sentences):
     e = REGISTRY[name]
     if e["use"] == "excluded":
@@ -224,14 +272,14 @@ def fetch(name, sentences):
         print(f"{name}: local copy in {e['local']}")
         return
     if e["kind"] == "zip-subset":
-        fetch_vctk(e, sentences)
+        (fetch_vctk if sentences <= 60 else fetch_more_vctk)(e, sentences)
         return
     if e["kind"] == "more":
         import more
         if name == "rooms":
             more.fetch_rooms(request, RangeFile)
         else:
-            {"librivox": more.fetch_librivox, "fsd50k_cc0": more.fetch_fsd50k}[name](request)
+            {"librivox": more.fetch_librivox, "fsd50k_cc0": more.fetch_fsd50k, "fsd50k_by": lambda r: more.fetch_fsd50k(r, "fsd50k_by"), "aishell3": more.fetch_aishell3}[name](request)
         return
     ext = {"zip": ".zip", "tar.bz2": ".tar.bz2", "tar": ".tar.gz"}[e["kind"]]
     archive = download(name, e["url"], DATA / "archives" / (name + ext), e.get("bytes"), e.get("md5"))

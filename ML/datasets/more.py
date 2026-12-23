@@ -128,8 +128,11 @@ INSTRUMENTS = {"Acoustic_guitar": 110, "Electric_guitar": 110, "Bass_guitar": 80
 CROWDS = {"Crowd", "Chatter", "Applause", "Cheering"}
 
 
-def fetch_fsd50k(request):
-    out = DATA / "fsd50k_cc0"
+def fetch_fsd50k(request, name="fsd50k_cc0"):
+    """name: fsd50k_cc0 takes the clips in the public domain, fsd50k_by those whose authors want to be named (attribution() lists them)."""
+    out = DATA / name
+    mine = {"fsd50k_cc0": "http://creativecommons.org/publicdomain/zero/1.0/", "fsd50k_by": "http://creativecommons.org/licenses/by/3.0/"}[name]
+    called = {"fsd50k_cc0": "CC0 1.0", "fsd50k_by": "CC BY 3.0"}[name]
     out.mkdir(parents=True, exist_ok=True)
     root = "https://zenodo.org/api/records/4060432/files/"
     for n in ("FSD50K.metadata.zip", "FSD50K.ground_truth.zip"):
@@ -140,11 +143,11 @@ def fetch_fsd50k(request):
     z, g = zipfile.ZipFile(out / "FSD50K.metadata.zip"), zipfile.ZipFile(out / "FSD50K.ground_truth.zip")
     info, labels = {}, {}
     for part in ("dev", "eval"):
-        name = next(q for q in z.namelist() if f"{part}_clips_info" in q)
-        info.update({k: dict(v, part=part) for k, v in json.loads(z.read(name)).items()})
-        name = next(q for q in g.namelist() if q.endswith(f"{part}.csv"))
-        labels.update({r["fname"]: r["labels"].split(",") for r in csv.DictReader(io.StringIO(g.read(name).decode()))})
-    free = sorted((k for k, v in info.items() if v["license"] == "http://creativecommons.org/publicdomain/zero/1.0/"), key=lambda k: hashlib.md5(k.encode()).hexdigest())
+        file = next(q for q in z.namelist() if f"{part}_clips_info" in q)
+        info.update({k: dict(v, part=part) for k, v in json.loads(z.read(file)).items()})
+        file = next(q for q in g.namelist() if q.endswith(f"{part}.csv"))
+        labels.update({r["fname"]: r["labels"].split(",") for r in csv.DictReader(io.StringIO(g.read(file).decode()))})
+    free = sorted((k for k, v in info.items() if v["license"] == mine), key=lambda k: hashlib.md5(k.encode()).hexdigest())
     chosen, count = {}, {}
 
     def take(k, kind, wanted):
@@ -163,7 +166,7 @@ def fetch_fsd50k(request):
         elif l & set(INSTRUMENTS):
             take(k, "instrument", INSTRUMENTS)
     kinds = {t: sum(v == t for v in chosen.values()) for t in ("noise", "speaker", "instrument")}
-    print(f"fsd50k_cc0: {len(free)} CC0 clips, chosen {kinds}", flush=True)
+    print(f"{name}: {len(free)} clips under {called}, chosen {kinds}", flush=True)
     # The clips lie one by one in a mirror; the archive on Zenodo is one spanned file of 24 GB.
     mirror = "https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/main/clips/"
     done, lost = [0, 0], []
@@ -178,7 +181,7 @@ def fetch_fsd50k(request):
         except Exception as e:
             lost.append(k)
             if len(lost) < 5:
-                print(f"fsd50k_cc0: {k}: {e}", flush=True)
+                print(f"{name}: {k}: {e}", flush=True)
             return
         import soundfile as sf
         x, fs = sf.read(io.BytesIO(d), dtype="int16", always_2d=True)
@@ -191,12 +194,66 @@ def fetch_fsd50k(request):
         done[0] += 1
         done[1] += len(d)
         if done[0] % 250 == 0:
-            print(f"fsd50k_cc0: {done[0]} of {len(chosen)} clips, {done[1] / 1e6:.0f} MB", flush=True)
+            print(f"{name}: {done[0]} of {len(chosen)} clips, {done[1] / 1e6:.0f} MB", flush=True)
 
     with cf.ThreadPoolExecutor(6) as ex:
         list(ex.map(one, list(chosen)))
-    (out / "clips.json").write_text(json.dumps({k: {"kind": v, "labels": labels[k], "title": info[k].get("title"), "uploader": info[k].get("uploader"), "licence": "CC0 1.0"} for k, v in chosen.items()}, indent=0))
-    print(f"fsd50k_cc0: complete, {done[0]} clips now, {len(lost)} lost", flush=True)
+    (out / "clips.json").write_text(json.dumps({k: {"kind": v, "labels": labels[k], "title": info[k].get("title"), "uploader": info[k].get("uploader"), "licence": called} for k, v in chosen.items()}, indent=0))
+    print(f"{name}: complete, {done[0]} clips now, {len(lost)} lost", flush=True)
+
+
+def fetch_aishell3(request, sentences=50):
+    """Some sentences of every speaker, one file at a time from the page of the owners."""
+    out, root = DATA / "aishell3", "https://huggingface.co/datasets/AISHELL/AISHELL-3/resolve/main/"
+    out.mkdir(parents=True, exist_ok=True)
+    with request("https://huggingface.co/api/datasets/AISHELL/AISHELL-3") as r:  # what is there, not what the lists of the collection name
+        there = [x["rfilename"].split("/") for x in json.loads(r.read())["siblings"] if x["rfilename"].endswith(".wav")]
+    people, jobs = {}, []
+    for part, _, who, name in there:
+        people.setdefault((part, who), []).append(name)
+    for (part, who), files in sorted(people.items()):
+        files.sort()
+        step = max(1, len(files) // sentences)
+        jobs += [(part, who, f) for f in files[::step][:sentences]]
+    print(f"aishell3: {len({w for _, w, _ in jobs})} speakers, {len(jobs)} sentences", flush=True)
+    done, lost = [0, 0], []
+
+    def one(job):
+        part, who, name = job
+        p = out / who / (Path(name).stem + ".flac")
+        if p.exists():
+            return
+        try:
+            with request(root + f"{part}/wav/{who}/{name}", tries=4) as r:
+                d = r.read()
+            import soundfile as sf
+            x, fs = sf.read(io.BytesIO(d), dtype="int16", always_2d=True)
+        except Exception as e:
+            lost.append(name)
+            if len(lost) < 5:
+                print(f"aishell3: {name}: {e}", flush=True)
+            return
+        p.parent.mkdir(exist_ok=True)
+        t = p.with_suffix(".part")
+        sf.write(str(t), x[:, 0], fs, format="FLAC", subtype="PCM_16")
+        t.replace(p)
+        done[0] += 1
+        done[1] += len(d)
+        if done[0] % 500 == 0:
+            print(f"aishell3: {done[0]} of {len(jobs)} sentences, {done[1] / 1e6:.0f} MB", flush=True)
+
+    with cf.ThreadPoolExecutor(8) as ex:
+        list(ex.map(one, jobs))
+    print(f"aishell3: complete, {done[0]} sentences now, {len(lost)} lost", flush=True)
+
+
+def attribution(target):
+    """The authors of the CC BY clips, as their licence asks: number on Freesound, title, author."""
+    clips = json.loads((DATA / "fsd50k_by" / "clips.json").read_text())
+    clean = lambda v: " ".join(str(v or "").replace("|", "/").split())
+    lines = [f"{k} | {clean(v['title'])} | {clean(v['uploader'])}" for k, v in sorted(clips.items(), key=lambda q: int(q[0]))]
+    Path(target).write_text("Sounds from https://freesound.org under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), through FSD50K (Fonseca et al., zenodo 4060432).\n"
+                            "They were mixed with voices to train the networks. The address of a sound is https://freesound.org/s/<number>/.\n\nnumber | title | author\n" + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 def fetch_rooms(request, RangeFile):

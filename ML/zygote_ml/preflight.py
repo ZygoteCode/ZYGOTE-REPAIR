@@ -1,0 +1,144 @@
+"""What has to be true before a network is trained for hours.
+
+    python -m zygote_ml.preflight noise --width 96 --across 48 --pace 2          the arguments are those of train.py
+
+Every line is a check that has failed once, or that others have paid for: the scenes (finite, no overload, target and recording in
+step, no rumble in the target, some of them without a defect), the same answer for a scene in one piece and in several, 16 bits against
+32, one set of scenes learned by heart, and the same network after a stop. It takes about two minutes on the graphics card and leaves
+nothing behind. The exit code is the number of checks that failed."""
+from __future__ import annotations
+
+import math
+import shutil
+import sys
+
+import torch
+
+from .features import HOP, SIZE
+from .mixer import FS, Mixer
+from .train import Scene, Trainer, arguments
+
+failed = 0
+
+
+def check(name, good, text=""):
+    global failed
+    failed += not good
+    print(f"{'ok    ' if good else 'FAILED'} {name}: {text}", flush=True)
+
+
+def db(p):
+    return 10 * math.log10(float(p) + 1e-12)
+
+
+@torch.no_grad()
+def scenes(task, device):
+    m = Mixer(task, "train", device, 11)
+    n = 16 * FS
+    signals = [torch.cat(v) for v in zip(*(m.make(8, n) for _ in range(4)))]
+    x, s = signals[0], signals[1]
+    names = ("recording", "target", "second version")
+    for name, v in zip(names, signals):
+        check(f"{name} is sound", bool(torch.isfinite(v).all()) and float(v.abs().max()) <= 1.0 and bool((v.pow(2).mean(1) > 1e-9).all()),
+              f"peak {float(v.abs().max()):.2f}, level {db(v.pow(2).mean(1).min()):.0f} to {db(v.pow(2).mean(1).max()):.0f} dB")
+    # In step: the cross-correlation of recording and target has its top at 0.
+    N = 1 << math.ceil(math.log2(2 * n))
+    at = []
+    for a, b in zip(x.split(2), s.split(2)):
+        c = torch.fft.rfft(a, N) * torch.fft.rfft(b, N).conj()
+        at.append(torch.fft.irfft(c / c.abs().clamp(min=1e-9), N).argmax(1))
+    at = torch.cat(at)
+    at = torch.where(at > N // 2, at - N, at)
+    ratio = 10 * torch.log10(s.pow(2).sum(1) / (x - s).pow(2).sum(1).clamp(min=1e-9))
+    seen = ratio > -3
+    check("target and recording in step", bool((at[seen] == 0).float().mean() > 0.95), f"{int((at[seen] == 0).sum())} of {int(seen.sum())} scenes at 0 samples, the others {sorted(set(at[seen][at[seen] != 0].tolist()))[:6]}")
+    few = float((ratio > 30).float().mean())
+    check("some scenes hold next to no defect", few > 0.02, f"{100 * few:.0f} %; ratio of target to defect {', '.join('%.0f' % v for v in torch.quantile(ratio, torch.tensor([0.1, 0.5, 0.9], device=device)).tolist())} dB (10, 50, 90 %)")
+    if task in ("noise", "wind", "reverb"):
+        P = torch.cat([torch.stft(v, 4096, 2048, window=torch.hann_window(4096, device=device), return_complex=True).abs().pow(2).sum(2) for v in s.split(4)])
+        low = 10 * torch.log10(P[:, : round(47 * 4096 / FS)].sum(1) / P.sum(1))
+        check("no rumble in the target", float(low.median()) < -35, f"below 47 Hz {float(low.median()):.0f} dB in the median, {float(low.max()):.0f} at most")
+    del m
+    torch.cuda.empty_cache()
+
+
+def learned(t, steps=60):
+    """One set of scenes again and again: whoever cannot learn that by heart has a fault in the loss or in the slopes."""
+    scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
+    values = []
+    for k in range(steps):
+        scene.at, scene.state = 0, None
+        for o in t.opts:
+            for g in o.param_groups:
+                g["lr"] = 1.5e-3 * min(1.0, (k + 1) / 10)
+            o.zero_grad(set_to_none=True)
+        l = t.loss(t.net, scene)
+        t.scaler.scale(l).backward()
+        for o in t.opts:
+            t.scaler.unscale_(o)
+        size = float(torch.nn.utils.clip_grad_norm_(t.net.parameters(), 1.0))
+        for o in t.opts:
+            t.scaler.step(o)
+        t.scaler.update()
+        values.append(float(l))
+    still = [n for n, p in t.net.named_parameters() if p.grad is None]
+    check("learns one set of scenes by heart", values[-1] < 0.75 * values[0] and math.isfinite(size), f"loss {values[0]:.3f} -> {values[steps // 2]:.3f} -> {values[-1]:.3f}")
+    check("every weight gets a slope", not still, ", ".join(still[:4]) or "all of them")
+
+
+@torch.no_grad()
+def pieces(t):
+    """A network that answers a scene in pieces has to say what it says to the whole of it."""
+    net = t.net.eval()
+    scene = Scene(t.train_mix, t.chain, 2, t.delay, t.a.pace, 1024, 0, **t.inputs)
+    x = torch.cat([scene.features, torch.full_like(scene.features[:, :, :1], 0.0 if t.a.live else 1.0)], 2)
+    low = torch.nn.functional.pad(scene.low, (0, 0, 1, 0)).float()
+    whole = net(x, low)
+    for frames in (512, 1536):
+        state, out = None, []
+        for a in range(0, x.shape[1], frames):
+            *o, state = net(x[:, a: a + frames], low[:, :, a: a + frames + 1], state, True)
+            out.append(o)
+        g, q = torch.cat([o[0] for o in out], 1), torch.cat([o[2] for o in out], 3)
+        e = max(float((g - whole[0]).abs().max()), float((q - whole[2]).abs().max()))
+        check(f"pieces of {frames} frames answer like the whole", e < 2e-3, f"largest difference {e:.1e}")
+    with torch.autocast("cuda", torch.float16, enabled=t.dev.type == "cuda"):
+        half = net(x, low)
+    e, p = (half[2].float() - whole[2]).pow(2).mean(), whole[2].pow(2).mean()
+    check("16 bits are enough", db(e / p) < -35, f"coefficients {db(e / p):.0f} dB below their size, gains differ by {float((half[0].float() - whole[0]).abs().max()):.4f} at most")
+    t.net.train()
+
+
+def stopped(t):
+    """After a stop the run has to go on with the same weights, the same memory of the slopes and the same clock."""
+    t.step, t.spent = 60, 12.0
+    t.save()
+    a = arguments().parse_args(sys.argv[1:])
+    a.tag, a.fresh = t.a.tag, False
+    u = Trainer(a)
+    same = all(torch.equal(p, q) for p, q in zip(t.net.state_dict().values(), u.net.state_dict().values()))
+    first = lambda v: next(iter(v.opts[0].state.values()))["exp_avg"]
+    check("goes on after a stop", same and torch.equal(first(t), first(u)) and (u.step, u.spent) == (60, 12.0), f"step {u.step}, {u.spent:.0f} s")
+
+
+def main():
+    a = arguments().parse_args()
+    a.tag, a.fresh = "-preflight", True
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"{a.task}{' live' if a.live else ''}: width {a.width}, blocks {a.blocks}, across {a.across}, pace {a.pace}, look {a.look}", flush=True)
+    scenes(a.task, device)
+    t = Trainer(a)
+    late = t.delay * HOP + (HOP if a.live else SIZE)
+    check("latency", late <= 5120, f"answers for the frame {t.delay} before the newest one, {late} samples at 48 kHz, {late / 48:.1f} ms")
+    pieces(t)
+    learned(t)
+    stopped(t)
+    folder = t.dir
+    del t
+    shutil.rmtree(folder, ignore_errors=True)
+    print(f"{failed} checks failed" if failed else "ready", flush=True)
+    sys.exit(failed)
+
+
+if __name__ == "__main__":
+    main()

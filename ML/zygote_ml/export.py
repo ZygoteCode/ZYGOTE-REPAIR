@@ -1,6 +1,7 @@
 """Packs trained weights for the plug-in.
 
-    python -m zygote_ml.export noise-grid            ML/runs/noise-grid/best.pt -> ML/exports/noise-grid.zrn
+    python -m zygote_ml.export noise-grid-b          ML/runs/noise-grid-b/best.pt -> ML/exports/noise-grid-b.zrn
+    python -m zygote_ml.export noise-grid-b+noise-grid-b2     the mean of the weights of two runs, of which the second went on with the first
 
 Weights are stored as 16-bit floats. The file carries test frames with the results PyTorch computed for them, so the plug-in
 checks itself before it uses a model, and tables that say which inputs every part of the network hears."""
@@ -44,7 +45,7 @@ def body(net) -> bytes:
     """Structure and weights in the order in which Source/DSP/Neural/Network.cpp reads them."""
     s = net.state_dict()
     d, a, k = net.enter.shape[1], net.over[0].hidden_size, net.count
-    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace))
+    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor))
     for i in range(k):
         n = net.heard[i]
         out += whole(len(n)) + np.array(n, "<u2").tobytes() + half(net.enter[i][:, : len(n)].T)
@@ -73,26 +74,31 @@ def body(net) -> bytes:
 
 
 def load(name, rounded=True, file="best.pt"):
-    s = torch.load(RUNS / name / file, map_location="cpu", weights_only=True)
+    runs = [torch.load(RUNS / n / file, map_location="cpu", weights_only=True) for n in name.split("+")]
+    s = runs[-1]
+    if len(runs) > 1:  # Wortsman et al. 2022: runs that began at the same place lie in one valley, and its middle is a good place
+        s["mean"] = {k: sum(r["mean"][k].float() for r in runs) / len(runs) for k in s["mean"]}
+        s["steps"], s["spent"] = sum(r["step"] for r in runs), sum(r["spent"] for r in runs)
     net = nets.build(s["config"])
-    net.load_state_dict({k: v.half().float() if rounded else v for k, v in s["mean"].items()})
+    net.load_state_dict({k: v.half().float() if rounded else v for k, v in nets.finished(s["mean"]).items()})
     return net.eval(), s
 
 
 @torch.no_grad()
 def pack(name, count=48, to=None):
     net, s = load(name)
-    run = json.loads((RUNS / name / "config.json").read_text())
+    last = name.split("+")[-1]
+    run = json.loads((RUNS / last / "config.json").read_text())
     task, live = run["task"], bool(s.get("live"))
     signals = Mixer(task, "valid", torch.device("cpu"), 77).make(1, 192 * HOP)
     chain = Chain("cpu", live)
-    f, low = hear(chain.front, signals[0], *signals[2:])
+    f, low = hear(chain.front, signals[0], *signals[2:], heights=net.heights, phases=net.phases, pitch=net.pitch)
     f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if live else 1.0)], 2)
     g, p, q, share = net(f, low)
-    measured = RUNS / name / "benchmark.txt"  # what the finished network was measured to do in the plug-in; without it the plug-in says so
+    measured = RUNS / last / "benchmark.txt"  # what the finished network was measured to do in the plug-in; without it the plug-in says so
     benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-2{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": 2, "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
-                    "precision": "float16", "data": run["data"], "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
+                    "precision": "float16", "data": run["data"], "steps": s.get("steps", s["step"]), "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
                     "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
     out = bytearray(b"ZRN2" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net))
     weights = len(out)

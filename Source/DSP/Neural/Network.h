@@ -85,13 +85,19 @@ struct NetworkModel
     [[nodiscard]] int firstTap() const noexcept { return kind == Kind::Grid ? (grid.delay() > grid.order / 2 ? grid.delay() - grid.order / 2 : 0) : 0; }
     /** It takes from a second version of the recording as well; the last coefficients of the filter are for that. */
     [[nodiscard]] bool hasAid() const noexcept { return kind == Kind::Grid && grid.aid > 0; }
-    /** Channels of the lowest bins at the input: real, imaginary, level, and those of further signals. */
+    /** It hears how far every one of the lowest bins stands above its floor. */
+    [[nodiscard]] bool hearsHeights() const noexcept { return kind == Kind::Grid && grid.heights > 0; }
+    /** It hears how far the lowest bins turn, not where they stand. */
+    [[nodiscard]] bool hearsTurns() const noexcept { return kind == Kind::Grid && grid.phases > 0; }
+    /** Every frame of its filter is turned back by what the partial in its bin turns from step to step. */
+    [[nodiscard]] bool filterTurns() const noexcept { return kind == Kind::Grid && grid.rotor > 0; }
+    /** Channels of the lowest bins at the input: real, imaginary, level, perhaps the height above the floor, and those of further signals. */
     [[nodiscard]] int lowChannels() const noexcept { return kind == Kind::Grid ? grid.channels : (kind == Kind::Voice ? 2 : 0); }
 
     /** The quality it was made for: 0 Live, 1 Balanced, 2 Studio. */
     [[nodiscard]] int quality() const noexcept { return live ? 0 : (kind == Kind::Grid && grid.delay() > kAhead ? 2 : 1); }
 
-    static constexpr int kMaxDelay = 16, kMaxTaps = GridModel::kMaxOrder, kMaxLowChannels = 7;
+    static constexpr int kMaxDelay = 16, kMaxTaps = GridModel::kMaxOrder, kMaxLowChannels = 9;
     static constexpr int kFeatures = 121, kBands = 40, kUnits = 128, kLow = 128, kOrder = 5;
     static constexpr int kAhead = 2; // frames by which the output may lie behind the newest frame
     [[nodiscard]] int width() const noexcept { return groups * kUnits; }

@@ -50,6 +50,11 @@ public:
         lowest.fill (0.0f);
         lowPower.fill (0.0f);
         root.fill (0.0f);
+        calm.fill (0.0f);
+        lowFloor.fill (0.0f);
+        for (auto* v : { &lastRe, &lastIm, &unitRe, &unitIm })
+            v->fill (0.0f);
+        unsettled = 1.0f;
         steps = phase = at = kept = gone = 0;
         since = kEdge;
         loudness = average = 0.0f;
@@ -80,6 +85,12 @@ public:
             pi[k] = y;
         }
         at = (at + 1) % lag;
+        const auto beforeRe = lastRe, beforeIm = lastIm;
+        if (turns)
+        {
+            std::copy (re, re + kLow, lastRe.begin());
+            std::copy (im, im + kLow, lastIm.begin());
+        }
 
         std::array<float, (std::size_t) kBands> e {}, c {};
         map.gather (power.data(), e.data());
@@ -97,7 +108,12 @@ public:
         {
             // The window had been sliding into it for some steps: the floor from before them is the true one.
             if (gone++ == 0 && kept > 0)
-                floor = snapshots[(std::size_t) ((kept - 1 - std::min (kept - 1, kEdge)) % (kEdge + 1))];
+            {
+                const auto then = (std::size_t) ((kept - 1 - std::min (kept - 1, kEdge)) % (kEdge + 1));
+                floor = snapshots[then];
+                calm = lowSnapshots[then][0];
+                lowFloor = lowSnapshots[then][1];
+            }
             kept = 0;
             since = 0;
             return false;
@@ -133,6 +149,47 @@ public:
             lowest[i + kLow] = im[k] * g;
             lowest[i + 2 * kLow] = (std::log10 (power[i] * reference + 1.0e-12f) - loudness) / 1.5f;
         }
+        // Or what does not depend on when the recording began: how far a bin has turned since the step before beyond the quarter turns of its
+        // centre (the exact frequency of a partial), and against the bin below it beyond half a turn (where in the frame the energy lies).
+        if (turns)
+            for (int k = 0; k < kLow; ++k)
+            {
+                const auto i = (std::size_t) k;
+                const float p = lowPower[i] + 1.0e-6f, x = re[k], y = im[k];
+                float a1 = x * beforeRe[i] + y * beforeIm[i], b1 = y * beforeRe[i] - x * beforeIm[i];
+                for (int q = 0; q < k % 4; ++q) // times -i
+                {
+                    const float t = a1;
+                    a1 = b1;
+                    b1 = -t;
+                }
+                const float u = k > 0 ? re[k - 1] : 0.0f, v = k > 0 ? im[k - 1] : 0.0f, a2 = -(x * u + y * v), b2 = -(y * u - x * v);
+                const float g1 = 1.0f / std::sqrt (std::sqrt (a1 * a1 + b1 * b1) * p + 1.0e-12f), g2 = 1.0f / std::sqrt (std::sqrt (a2 * a2 + b2 * b2) * p + 1.0e-12f);
+                lowest[i] = a1 * g1;
+                lowest[i + kLow] = b1 * g1;
+                lowest[i + 3 * (std::size_t) kLow] = std::clamp (a2 * g2, -8.0f, 8.0f);
+                lowest[i + 4 * (std::size_t) kLow] = std::clamp (b2 * g2, -8.0f, 8.0f);
+                const float size = 1.0f / std::max (std::sqrt (x * x + y * y), 1.0e-9f);
+                unitRe[i] = x * size;
+                unitIm[i] = y * size;
+            }
+        // How far every one of them stands above its own floor: between two harmonics a band of the ear hears the voice, a single bin the
+        // noise. Averages over 50 ms, counted from the first step on, then the tracker of the bands.
+        if (heights)
+        {
+            if (! edge)
+                unsettled *= a;
+            const float whole = reference / (1.0f - unsettled);
+            for (std::size_t i = 0; i < (std::size_t) kLow; ++i)
+            {
+                if (! edge)
+                    calm[i] = a * calm[i] + b * power[i];
+                const float l = std::log10 (calm[i] * whole + 1.0e-12f);
+                lowFloor[i] = steps == 0 ? l : (edge ? lowFloor[i] : std::min (l, lowFloor[i] + drift));
+                lowest[i + (std::size_t) (own() - 1) * (std::size_t) kLow] = std::clamp ((l - lowFloor[i]) / 1.5f, 0.0f, 4.0f);
+            }
+            lowSnapshots[(std::size_t) (kept % (kEdge + 1))] = { calm, lowFloor };
+        }
         snapshots[(std::size_t) (kept % (kEdge + 1))] = floor;
         kept = kept < 1 << 20 ? kept + 1 : kEdge + 1 + (kept + 1) % (kEdge + 1);
         steps = std::min (steps + 1, 1 << 20);
@@ -142,14 +199,28 @@ public:
     /** The last value tells the network whether its output belongs to the newest frame (0) or to the one two steps before (1). */
     void setAhead (bool yes) noexcept { values[(std::size_t) kCount - 1] = yes ? 1.0f : 0.0f; }
     [[nodiscard]] const float* get() const noexcept { return values.data(); }
-    /** 128 values each: real part, imaginary part, level, and the two parts of every further signal. */
+    /** The network hears the height of the lowest bins above their floors as well. Before reset(). */
+    void setHeights (bool yes) noexcept { heights = yes; }
+    /** It hears how far the lowest bins turn instead of their real and imaginary parts. Before reset(). */
+    void setTurns (bool yes) noexcept { turns = yes; }
+    /** Channels of the recording itself in low(). */
+    [[nodiscard]] int own() const noexcept { return 3 + (turns ? 2 : 0) + (heights ? 1 : 0); }
+    /** 128 values each: real part, imaginary part, level (with turns: the turn since the step before, the level, the turn against the bin
+        below), with heights the height, and the two parts of every further signal. */
     [[nodiscard]] const float* low() const noexcept { return lowest.data(); }
     /** The same frame of another signal that belongs to the recording, against the levels of the recording. After push(). */
     void addFurther (int index, const float* re, const float* im) noexcept
     {
-        float* o = lowest.data() + (3 + 2 * index) * kLow;
+        float* o = lowest.data() + (own() + 2 * index) * kLow;
         for (int k = 0; k < kLow; ++k)
         {
+            if (turns) // its phase, too, only means something against that of the recording
+            {
+                const auto i = (std::size_t) k;
+                o[k] = std::clamp ((re[k] * unitRe[i] + im[k] * unitIm[i]) * root[i], -8.0f, 8.0f);
+                o[k + kLow] = std::clamp ((im[k] * unitRe[i] - re[k] * unitIm[i]) * root[i], -8.0f, 8.0f);
+                continue;
+            }
             o[k] = std::clamp (re[k] * root[(std::size_t) k], -8.0f, 8.0f);
             o[k + kLow] = std::clamp (im[k] * root[(std::size_t) k], -8.0f, 8.0f);
         }
@@ -183,7 +254,11 @@ private:
     std::array<float, (std::size_t) kBands> floor {};
     std::array<std::array<float, (std::size_t) kBands>, (std::size_t) (kEdge + 1)> snapshots {};
     std::array<float, (std::size_t) kCount> values {};
-    std::array<float, (std::size_t) (7 * kLow)> lowest {};
-    std::array<float, (std::size_t) kLow> lowPower {}, root {};
+    std::array<float, (std::size_t) (9 * kLow)> lowest {};
+    using Low = std::array<float, (std::size_t) kLow>;
+    Low lowPower {}, root {}, calm {}, lowFloor {}, lastRe {}, lastIm {}, unitRe {}, unitIm {};
+    std::array<std::array<Low, 2>, (std::size_t) (kEdge + 1)> lowSnapshots {};
+    float unsettled = 1.0f;
+    bool heights = false, turns = false;
 };
 } // namespace zygote::repair
