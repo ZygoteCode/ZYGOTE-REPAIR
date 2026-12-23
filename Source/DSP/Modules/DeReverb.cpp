@@ -439,6 +439,8 @@ void DeReverb::repair (SpectralFrame& frame) noexcept
                         yr[k] = zr;
                         yi[k] = zi;
                     }
+                    else
+                        estimateRe[(std::size_t) c][(std::size_t) k] = estimateIm[(std::size_t) c][(std::size_t) k] = 0.0f; // nor is it heard in the detector
                 }
             }
     }

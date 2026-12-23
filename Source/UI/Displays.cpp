@@ -395,7 +395,7 @@ void PerformanceView::paint (juce::Graphics& g)
     g.setColour (colours::textPrimary);
     g.setFont (font (12.5f, true));
     g.drawText ("TOTAL   " + juce::String (t.latency) + " samples, " + juce::String (1000.0 * t.latency / rate, 1) + " ms   |   " + juce::String (100.0f * load, 1) + " % of one core   |   "
-                    + juce::String (rate / 1000.0, 1) + " kHz",
+                    + juce::String (rate / 1000.0, 1) + " kHz" + (t.restarts > 0 ? "   |   chain restarted " + juce::String (t.restarts) + " times" : juce::String()),
                 foot, juce::Justification::centredLeft);
 }
 

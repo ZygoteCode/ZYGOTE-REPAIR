@@ -92,6 +92,7 @@ public:
         std::array<float, kCurvePoints> noiseCurve {}, gainCurve {};
         bool curvesValid = false;
         std::int64_t time = 0; // input-clock time of the last input sample
+        int restarts = 0;      // times the chain had to start again because a filter ran away
     };
 
     RepairEngine();
@@ -223,6 +224,7 @@ private:
 
     double matchDry = 0.0, matchWet = 0.0, matchGain = 1.0, matchPeak = 0.0;
     double levelIn = 0.0, levelOut = 0.0, peakIn = 0.0, peakOut = 0.0;
+    float heldPeak = 0.0f; // loudest input of the last seconds
     std::int64_t curveTime = 0;
     std::array<double, kNumModules> loadSeconds {};
     std::array<ConstantOffset, kMaxChannels> offset;

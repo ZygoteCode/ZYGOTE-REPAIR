@@ -407,3 +407,43 @@ TEST_CASE ("Quiet recordings and recordings on one side of a stereo track are re
         CHECK (other < 1.0e-9);
     }
 }
+
+TEST_CASE ("A signal that runs away is cut off at once", "[engine][safety]")
+{
+    const double fs = 48000.0;
+    const int n = 96000;
+    const auto speech = voice (n, fs);
+    // 72 dB of gain in three modules stand for a filter that has gone wrong.
+    const auto settings = with ({ { Param::ClickOn, 1 }, { Param::ClickOut, 24 }, { Param::HumOn, 1 }, { Param::HumOut, 24 }, { Param::CrackleOn, 1 }, { Param::CrackleOut, 24 } });
+    RepairEngine e;
+    e.setParameters (settings);
+    e.prepare (fs, 256);
+    const auto out = render (settings, speech, speech, fs, 256, &e);
+    const float loudest = *std::max_element (speech.begin(), speech.end());
+    float peak = 0.0f;
+    for (const float v : out.left)
+        peak = std::max (peak, std::abs (v));
+    INFO ("output peak " << peak << " from " << loudest << ", " << e.telemetry().restarts << " restarts");
+    CHECK (e.telemetry().restarts > 0);
+    CHECK (peak <= 16.0f);
+}
+
+TEST_CASE ("The detector of De-Reverb is never louder than the recording", "[engine][safety][dereverb]")
+{
+    // A filter learned from something faint meets something loud: its prediction is refused, and must not be heard either.
+    const double fs = 48000.0;
+    const int n = 288000;
+    auto x = voice (n, fs);
+    const auto hiss = gaussian (n, 7, 0.02f);
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] = (i < n / 2 ? 1.0e-4f : 1.0f) * (x[(size_t) i] + hiss[(size_t) i]);
+    const auto out = render (with ({ { Param::ReverbOn, 1 }, { Param::ReverbListen, 2 }, { Param::ReverbEngine, 0 } }), x, x, fs);
+    float in = 0.0f, peak = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        in = std::max (in, std::abs (x[(size_t) i]));
+        peak = std::max (peak, std::abs (out.left[(size_t) i]));
+    }
+    INFO ("detector " << peak << ", recording " << in);
+    CHECK (peak < 2.0f * in);
+}

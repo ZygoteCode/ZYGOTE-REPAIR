@@ -305,6 +305,7 @@ void RepairEngine::reset() noexcept
     }
     std::fill (curveIn.begin(), curveIn.end(), 0.0f);
     std::fill (curveOut.begin(), curveOut.end(), 0.0f);
+    heldPeak = 0.0f;
     ceiling.reset();
     transition = Transition::None;
     wetAmount = 1.0;
@@ -677,6 +678,27 @@ void RepairEngine::processChunk (float* const* io, int channels, const float* co
                 x[(std::size_t) c][i] += o[i] * offsetBack;
             }
             gone[(std::size_t) c] = o[n - 1] * (1.0 - offsetBack);
+        }
+    }
+    // A filter that runs away must never reach a loudspeaker: the original is heard at once, and the chain starts again. No sensible
+    // setting amplifies as much as this.
+    heldPeak = std::max (peak, heldPeak * (float) std::exp (-n / (2.0 * fs)));
+    if (transition == Transition::None || transition == Transition::ToWet)
+    {
+        float worst = 0.0f;
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < n; ++i)
+                worst = std::max (worst, std::isfinite (x[(std::size_t) c][i]) ? std::abs (x[(std::size_t) c][i]) : 1.0e30f);
+        if (worst > 16.0f && worst > 32.0f * heldPeak)
+        {
+            for (int c = 0; c < channels; ++c)
+                std::copy (dryBuffer[(std::size_t) c].begin(), dryBuffer[(std::size_t) c].begin() + n, x[(std::size_t) c]);
+            listening = false;
+            wetAmount = 0.0;
+            configureModules();
+            transition = Transition::Warm;
+            transitionCount = plan.latency + (int) (0.03 * fs);
+            ++tele.restarts;
         }
     }
     if (plan.ceiling)

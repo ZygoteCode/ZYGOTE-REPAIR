@@ -12,6 +12,7 @@ add_executable(zyrepair_tests
     Unit/NeuralTests.cpp
     Unit/NoiseTests.cpp
     Unit/ReverbTests.cpp
+    Unit/SoakTests.cpp
     Unit/SpectralRepairTests.cpp
     Unit/VoiceEventTests.cpp
 )
