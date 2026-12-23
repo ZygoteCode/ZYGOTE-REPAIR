@@ -23,6 +23,7 @@ import torch
 
 from . import guard, nets
 from .chain import LOW, Chain, first_tap, unclipped
+from .ear import Ear, score
 from .features import HOP, SIZE, exponential
 from .losses import Resolutions
 from .mixer import Mixer
@@ -149,6 +150,8 @@ class Trainer:
             for k in ("net", "mean", "opt", "scaler"):
                 getattr(self, k).load_state_dict(s[k])
             self.step, self.spent, self.best = (s[k] for k in ("step", "spent", "best"))
+            if s.get("weights", [0.0, 0.25]) != [a.ear, a.clear]:
+                self.best = 1e9  # another sum: the old figure says nothing about it
             print(f"continuing at step {self.step}, {self.spent / 60:.1f} min spent", flush=True)
         self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step)
         valid_mix = Mixer(a.task, "valid", self.dev, 1234)
@@ -156,7 +159,7 @@ class Trainer:
             self.valid = [Scene(valid_mix, self.chain, 8, self.delay, a.pace).to("cpu") for _ in range(4)]
         del valid_mix
         torch.cuda.empty_cache()
-        self.measure = Resolutions(self.dev)
+        self.measure, self.ear = Resolutions(self.dev), Ear(self.dev)
         self.groups, self.turn = [None] * GROUPS, 0
         (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "live": a.live, "parameters": nets.count(self.net), "operations": nets.operations(self.net),
                                                           "arguments": vars(a), "data": self.train_mix.sources()}, indent=1))
@@ -198,6 +201,7 @@ class Trainer:
         if known is not None:
             y = unclipped(y, *known)
         spectrum, clear, error = self.measure(y, s, scene.scale, scene.usual)
+        heard = (4.5 - score(*self.ear(y, s, 1 / scene.usual[:, None].sqrt()))).mean() if self.a.ear else torch.zeros((), device=self.dev)
         # Presence: a voice in this frame.
         if self.a.task == "mouth":  # a click in this frame, loud enough to matter
             defect = (X[:, here] - frames(scene.target)[:, here]).abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE)
@@ -206,13 +210,13 @@ class Trainer:
             there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
-        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + 0.05 * seen
-        return (total, bands, spectrum, clear, seen, 10 * error) if details else total
+        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + 0.05 * seen
+        return (total, bands, spectrum, clear, seen, 10 * error, heard) if details else total
 
     @torch.no_grad()
     def check(self):
         """Mean over the pieces of the validation scenes after the first one."""
-        out = torch.zeros(6, device=self.dev)
+        out = torch.zeros(7, device=self.dev)
         self.mean.eval()
         for s in self.valid:
             s.to(self.dev)
@@ -228,7 +232,7 @@ class Trainer:
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": self.opt.state_dict(), "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "config": self.net.config, "live": self.a.live}, t)
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": self.opt.state_dict(), "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "weights": [self.a.ear, self.a.clear], "config": self.net.config, "live": self.a.live}, t)
         t.replace(self.dir / name)
 
     def rate(self):
@@ -272,7 +276,7 @@ class Trainer:
                 self.train_mix.renew()
             if self.step % a.every == 0 or self.step == a.steps or self.spent >= a.minutes * 60:
                 v = self.check()
-                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB) {(self.spent - start) / max(1, self.step - first) * 1000:.0f} ms/step"
+                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f}) {(self.spent - start) / max(1, self.step - first) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
                 if v[0] < self.best:
@@ -313,6 +317,7 @@ def arguments():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--ratio", type=float, default=0.08, help="weight of the logarithmic error")
     p.add_argument("--clear", type=float, default=0.25, help="weight of the loss of intelligibility")
+    p.add_argument("--ear", type=float, default=0.0, help="weight of the disturbance that is heard (ear.py)")
     p.add_argument("--tag", default="")
     p.add_argument("--fresh", action="store_true")
     p.add_argument("--yield", dest="yield_", type=int, default=0, help="1: make room when the computer is used")

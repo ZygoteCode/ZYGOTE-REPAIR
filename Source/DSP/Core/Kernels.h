@@ -29,6 +29,9 @@ struct Kernels
     void (*blend) (const float* z, const float* n, float* h, int count);
     /** out[c * rows + r] = in[r * cols + c]; both are multiples of 8. */
     void (*transpose) (const float* in, int rows, int cols, float* out);
+    /** Every part to mean 0 and variance 1 over its channels, then the learnt scale and shift of each channel: x[channel * parts + part].
+        Channels are even in number, parts a multiple of 8. */
+    void (*normalise) (const float* x, const float* scale, const float* shift, int width, int parts, float* out);
 };
 
 [[nodiscard]] const Kernels& kernels() noexcept;

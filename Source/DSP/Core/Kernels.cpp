@@ -189,6 +189,26 @@ void transpose (const float* in, int rows, int cols, float* out)
         }
 }
 
+void normalise (const float* x, const float* scale, const float* shift, int width, int parts, float* out)
+{
+    const float share = 1.0f / (float) width;
+    for (int p = 0; p < parts; p += 4)
+    {
+        __m128 m = _mm_setzero_ps(), v = m;
+        for (int c = 0; c < width; ++c)
+            m = _mm_add_ps (m, _mm_loadu_ps (x + (std::ptrdiff_t) c * parts + p));
+        m = _mm_mul_ps (m, _mm_set1_ps (share));
+        for (int c = 0; c < width; ++c)
+        {
+            const __m128 a = _mm_sub_ps (_mm_loadu_ps (x + (std::ptrdiff_t) c * parts + p), m);
+            v = _mm_add_ps (v, _mm_mul_ps (a, a));
+        }
+        const __m128 g = _mm_div_ps (_mm_set1_ps (1.0f), _mm_sqrt_ps (_mm_add_ps (_mm_mul_ps (v, _mm_set1_ps (share)), _mm_set1_ps (1.0e-5f))));
+        for (int c = 0; c < width; ++c)
+            _mm_storeu_ps (out + (std::ptrdiff_t) c * parts + p, _mm_add_ps (_mm_mul_ps (_mm_mul_ps (_mm_sub_ps (_mm_loadu_ps (x + (std::ptrdiff_t) c * parts + p), m), g), _mm_set1_ps (scale[c])), _mm_set1_ps (shift[c])));
+    }
+}
+
 [[nodiscard]] bool hasAvx2() noexcept
 {
 #if defined(ZYGOTE_HAS_AVX2) && defined(_MSC_VER)
@@ -212,7 +232,7 @@ void transpose (const float* in, int rows, int cols, float* out)
 
 const Kernels& plainKernels() noexcept
 {
-    static const Kernels k { "SSE2", multiply, multiplyBytes, dotPlain, accumulate, tanhPlain, sigmoidPlain, spread, columns, blend, transpose };
+    static const Kernels k { "SSE2", multiply, multiplyBytes, dotPlain, accumulate, tanhPlain, sigmoidPlain, spread, columns, blend, transpose, normalise };
     return k;
 }
 

@@ -33,39 +33,6 @@ void GridState::reset() noexcept
     at = waiting = 0;
 }
 
-/** Every part to mean 0 and variance 1 over its channels, then the learnt scale and shift of each channel. x[channel][part]. */
-void GridState::normalise (const float* x, const std::vector<float>& scale, const std::vector<float>& shift, int width, int parts, float* out) noexcept
-{
-    alignas (32) float mean[GridModel::kMaxParts], power[GridModel::kMaxParts];
-    for (int p = 0; p < parts; ++p)
-        mean[p] = power[p] = 0.0f;
-    for (int c = 0; c < width; ++c)
-    {
-        const float* r = x + (std::ptrdiff_t) c * parts;
-        for (int p = 0; p < parts; ++p)
-            mean[p] += r[p];
-    }
-    const float share = 1.0f / (float) width;
-    for (int p = 0; p < parts; ++p)
-        mean[p] *= share;
-    for (int c = 0; c < width; ++c)
-    {
-        const float* r = x + (std::ptrdiff_t) c * parts;
-        for (int p = 0; p < parts; ++p)
-            power[p] += (r[p] - mean[p]) * (r[p] - mean[p]);
-    }
-    for (int p = 0; p < parts; ++p)
-        power[p] = 1.0f / std::sqrt (power[p] * share + 1.0e-5f);
-    for (int c = 0; c < width; ++c)
-    {
-        const float* r = x + (std::ptrdiff_t) c * parts;
-        float* o = out + (std::ptrdiff_t) c * parts;
-        const float g = scale[(std::size_t) c], f = shift[(std::size_t) c];
-        for (int p = 0; p < parts; ++p)
-            o[p] = (r[p] - mean[p]) * power[p] * g + f;
-    }
-}
-
 bool GridState::run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept
 {
     const auto& f = kernels();
@@ -128,7 +95,7 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
             z = y.data();
         }
         // Along time
-        normalise (z, q.scale1, q.shift1, d, k, y.data());
+        f.normalise (z, q.scale1.data(), q.shift1.data(), d, k, y.data());
         float* state = time.data() + (std::ptrdiff_t) i * whole;
         f.spread (q.timeIn.data(), q.timeInB.data(), 3 * d, d, k, y.data(), a.data());
         f.spread (q.timeOn.data(), q.timeOnB.data(), 3 * d, d, k, state, b.data());
@@ -145,7 +112,7 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
             h[(std::size_t) n] += y[(std::size_t) n];
 
         // Along the parts, up and down
-        normalise (h.data(), q.scale2, q.shift2, d, k, y.data());
+        f.normalise (h.data(), q.scale2.data(), q.shift2.data(), d, k, y.data());
         f.spread (q.overIn.data(), q.overInB.data(), 6 * s, d, k, y.data(), a.data());
         f.transpose (a.data(), 6 * s, k, side.data());
         alignas (32) float now[256], r[768];
@@ -178,7 +145,7 @@ bool GridState::run (const GridModel& m, const float* features, const float* low
     if (m.look > 0)
         at = (at + 1) % m.look;
 
-    normalise (h.data(), m.lastScale, m.lastShift, d, k, y.data());
+    f.normalise (h.data(), m.lastScale.data(), m.lastShift.data(), d, k, y.data());
     f.spread (m.wide.data(), m.wideB.data(), 2 * d, d, k, y.data(), a.data());
     f.tanh (a.data(), 2 * whole);
     f.transpose (a.data(), 2 * d, k, e.data()); // [part][2 width]

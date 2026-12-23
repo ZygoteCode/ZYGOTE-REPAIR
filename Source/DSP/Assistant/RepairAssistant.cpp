@@ -62,6 +62,8 @@ ParamSet probe (ModuleId m, const ParamSet& base) noexcept
     p.set (Param::NoiseMode, 1.0);
     p.set (Param::NoiseReduction, 24.0);
     p.set (Param::ReverbEngine, 0.0);
+    p.set (Param::ClipMethod, 1.0);
+    p.set (Param::MouthEngine, 0.0);
     p.set (Param::WindEngine, 0.0);
     p.set (Param::WindReduction, 20.0);
     p.set (Param::PlosiveEngine, 0.0);
@@ -389,14 +391,15 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
                 break;
             }
             s.found = text ("Clipped at %.1f dB, %.0f %% of the time", r.value, 100.0 * r.busy);
-            set (Param::ClipMethod, clear ? 3 : 1);
+            set (Param::ClipMethod, network ? 4 : (clear ? 3 : 1));
             if (r.blurred && r.value > -23.5f)
             {
                 // By itself the module needs some peaks to find such a level: this way the first word is repaired as well.
                 set (Param::ClipAuto, 0);
                 set (Param::ClipThreshold, r.value);
             }
-            s.reason = clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.";
+            s.reason = network ? "The missing peaks are rebuilt from the samples around them, and a network that knows voices corrects them. Adds 40 ms of latency."
+                               : (clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.");
             break;
         case ModuleId::DeCrackle:
             s.found = text ("%d ticks per minute", count);

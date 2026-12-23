@@ -216,59 +216,51 @@ void sigmoidWide (float* x, int n)
     const __m256 one = _mm256_set1_ps (1.0f);
     each (x, n, [one] (__m256 v) { return _mm256_div_ps (one, _mm256_add_ps (one, exponential (_mm256_sub_ps (_mm256_setzero_ps(), v)))); });
 }
-/** Two rows at a time over up to 32 parts: eight sums, four inputs and two weights in registers. */
+/** Rows x (8 Vectors) sums at once. Six rows of two vectors keep both multipliers busy: twelve sums, two inputs and a weight in
+    registers. */
+template <int Rows, int Vectors>
+inline void spreadBlock (const float* w, const float* b, int cols, int parts, const float* x, float* y) noexcept
+{
+    __m256 s[Rows][Vectors];
+    for (int r = 0; r < Rows; ++r)
+        for (int i = 0; i < Vectors; ++i)
+            s[r][i] = _mm256_set1_ps (b[r]);
+    for (int c = 0; c < cols; ++c, x += parts)
+    {
+        __m256 u[Vectors];
+        for (int i = 0; i < Vectors; ++i)
+            u[i] = _mm256_loadu_ps (x + 8 * i);
+        for (int r = 0; r < Rows; ++r)
+        {
+            const __m256 g = _mm256_broadcast_ss (w + (std::ptrdiff_t) r * cols + c);
+            for (int i = 0; i < Vectors; ++i)
+                s[r][i] = _mm256_fmadd_ps (g, u[i], s[r][i]);
+        }
+    }
+    for (int r = 0; r < Rows; ++r)
+        for (int i = 0; i < Vectors; ++i)
+            _mm256_storeu_ps (y + (std::ptrdiff_t) r * parts + 8 * i, s[r][i]);
+}
+
 template <int Vectors>
-inline void spreadBlock (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y) noexcept
+inline void spreadStrip (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y) noexcept
 {
     int r = 0;
+    for (; r + 6 <= rows; r += 6)
+        spreadBlock<6, Vectors> (w + (std::ptrdiff_t) r * cols, b + r, cols, parts, x, y + (std::ptrdiff_t) r * parts);
     for (; r + 2 <= rows; r += 2)
-    {
-        const float *a0 = w + (std::ptrdiff_t) r * cols, *a1 = a0 + cols, *v = x;
-        __m256 s[2][Vectors];
-        for (int i = 0; i < Vectors; ++i)
-        {
-            s[0][i] = _mm256_set1_ps (b[r]);
-            s[1][i] = _mm256_set1_ps (b[r + 1]);
-        }
-        for (int c = 0; c < cols; ++c, v += parts)
-        {
-            const __m256 g0 = _mm256_broadcast_ss (a0 + c), g1 = _mm256_broadcast_ss (a1 + c);
-            for (int i = 0; i < Vectors; ++i)
-            {
-                const __m256 u = _mm256_loadu_ps (v + 8 * i);
-                s[0][i] = _mm256_fmadd_ps (g0, u, s[0][i]);
-                s[1][i] = _mm256_fmadd_ps (g1, u, s[1][i]);
-            }
-        }
-        for (int i = 0; i < Vectors; ++i)
-        {
-            _mm256_storeu_ps (y + (std::ptrdiff_t) r * parts + 8 * i, s[0][i]);
-            _mm256_storeu_ps (y + (std::ptrdiff_t) (r + 1) * parts + 8 * i, s[1][i]);
-        }
-    }
-    for (; r < rows; ++r)
-    {
-        const float *a = w + (std::ptrdiff_t) r * cols, *v = x;
-        __m256 s[Vectors];
-        for (int i = 0; i < Vectors; ++i)
-            s[i] = _mm256_set1_ps (b[r]);
-        for (int c = 0; c < cols; ++c, v += parts)
-            for (int i = 0; i < Vectors; ++i)
-                s[i] = _mm256_fmadd_ps (_mm256_broadcast_ss (a + c), _mm256_loadu_ps (v + 8 * i), s[i]);
-        for (int i = 0; i < Vectors; ++i)
-            _mm256_storeu_ps (y + (std::ptrdiff_t) r * parts + 8 * i, s[i]);
-    }
+        spreadBlock<2, Vectors> (w + (std::ptrdiff_t) r * cols, b + r, cols, parts, x, y + (std::ptrdiff_t) r * parts);
+    if (r < rows)
+        spreadBlock<1, Vectors> (w + (std::ptrdiff_t) r * cols, b + r, cols, parts, x, y + (std::ptrdiff_t) r * parts);
 }
 
 void spreadWide (const float* w, const float* b, int rows, int cols, int parts, const float* x, float* y)
 {
     int p = 0;
-    for (; p + 32 <= parts; p += 32)
-        spreadBlock<4> (w, b, rows, cols, parts, x + p, y + p);
     for (; p + 16 <= parts; p += 16)
-        spreadBlock<2> (w, b, rows, cols, parts, x + p, y + p);
+        spreadStrip<2> (w, b, rows, cols, parts, x + p, y + p);
     for (; p < parts; p += 8)
-        spreadBlock<1> (w, b, rows, cols, parts, x + p, y + p);
+        spreadStrip<1> (w, b, rows, cols, parts, x + p, y + p);
 }
 
 template <int Vectors>
@@ -290,14 +282,64 @@ inline void columnsBlock (const float* w, int rows, int cols, const float* x, fl
 void columnsWide (const float* w, int rows, int cols, const float* x, float* y)
 {
     int r = 0;
-    for (; r + 96 <= rows; r += 96)
-        columnsBlock<12> (w + r, rows, cols, x, y + r);
-    for (; r + 64 <= rows; r += 64)
-        columnsBlock<8> (w + r, rows, cols, x, y + r);
-    for (; r + 32 <= rows; r += 32)
-        columnsBlock<4> (w + r, rows, cols, x, y + r);
-    for (; r < rows; r += 8)
-        columnsBlock<1> (w + r, rows, cols, x, y + r);
+    while (r < rows)
+    {
+        const int left = rows - r;
+        if (left >= 176 || left == 96)
+        {
+            columnsBlock<12> (w + r, rows, cols, x, y + r);
+            r += 96;
+        }
+        else if (left >= 80)
+        {
+            columnsBlock<10> (w + r, rows, cols, x, y + r);
+            r += 80;
+        }
+        else if (left >= 64)
+        {
+            columnsBlock<8> (w + r, rows, cols, x, y + r);
+            r += 64;
+        }
+        else if (left >= 32)
+        {
+            columnsBlock<4> (w + r, rows, cols, x, y + r);
+            r += 32;
+        }
+        else
+        {
+            columnsBlock<1> (w + r, rows, cols, x, y + r);
+            r += 8;
+        }
+    }
+}
+
+/** See Kernels.h. */
+void normaliseWide (const float* x, const float* scale, const float* shift, int width, int parts, float* out)
+{
+    const __m256 share = _mm256_set1_ps (1.0f / (float) width), least = _mm256_set1_ps (1.0e-5f), one = _mm256_set1_ps (1.0f);
+    for (int p = 0; p < parts; p += 8)
+    {
+        __m256 m0 = _mm256_setzero_ps(), m1 = m0, v0 = m0, v1 = m0;
+        const float* r = x + p;
+        for (int c = 0; c + 2 <= width; c += 2, r += 2 * (std::ptrdiff_t) parts)
+        {
+            m0 = _mm256_add_ps (m0, _mm256_loadu_ps (r));
+            m1 = _mm256_add_ps (m1, _mm256_loadu_ps (r + parts));
+        }
+        const __m256 mean = _mm256_mul_ps (_mm256_add_ps (m0, m1), share);
+        r = x + p;
+        for (int c = 0; c + 2 <= width; c += 2, r += 2 * (std::ptrdiff_t) parts)
+        {
+            const __m256 a = _mm256_sub_ps (_mm256_loadu_ps (r), mean), b = _mm256_sub_ps (_mm256_loadu_ps (r + parts), mean);
+            v0 = _mm256_fmadd_ps (a, a, v0);
+            v1 = _mm256_fmadd_ps (b, b, v1);
+        }
+        const __m256 g = _mm256_div_ps (one, _mm256_sqrt_ps (_mm256_fmadd_ps (_mm256_add_ps (v0, v1), share, least)));
+        r = x + p;
+        float* o = out + p;
+        for (int c = 0; c < width; ++c, r += parts, o += parts)
+            _mm256_storeu_ps (o, _mm256_fmadd_ps (_mm256_mul_ps (_mm256_sub_ps (_mm256_loadu_ps (r), mean), g), _mm256_broadcast_ss (scale + c), _mm256_broadcast_ss (shift + c)));
+    }
 }
 
 void blendWide (const float* z, const float* n, float* h, int count)
@@ -337,7 +379,7 @@ void transposeWide (const float* in, int rows, int cols, float* out)
 
 const Kernels& avx2Kernels() noexcept
 {
-    static const Kernels k { "AVX2", multiplyWide, multiplyBytesWide, dotWide, accumulateWide, tanhWide, sigmoidWide, spreadWide, columnsWide, blendWide, transposeWide };
+    static const Kernels k { "AVX2", multiplyWide, multiplyBytesWide, dotWide, accumulateWide, tanhWide, sigmoidWide, spreadWide, columnsWide, blendWide, transposeWide, normaliseWide };
     return k;
 }
 } // namespace zygote::repair

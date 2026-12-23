@@ -75,9 +75,9 @@ def scenes(voices, rng, held_out):
             other = (p, len(s))
         # Six in ten stand in a room: its tail after every word sounds like a breath, and is none.
         t60 = float(np.exp(rng.uniform(np.log(0.2), np.log(2.2)))) if rng.random() < 0.6 else 0.0
-        if t60 and rng.random() < 0.3:
-            h, _ = SC.response("motus", int(rng.integers(1000)), rng, 1)
-            y, t60 = fftconvolve(y, h[0])[: len(y)], 1.0
+        if t60 and rng.random() < 0.7:
+            h, t60 = place("valid" if held_out else "train", rng)
+            y = fftconvolve(y, h)[: len(y)]
         elif t60:
             y = D.room(y, rng, t60=t60, drr_db=float(rng.uniform(-6, 10)), early_ms=50.0)[0]
         ref = D.active_rms(y)
@@ -120,9 +120,13 @@ def label(frames, events, other, t60=0.0):
     return y
 
 
-def spaces(split):
+def place(split, rng):
+    """A measured or computed room: its response from the direct sound on, and the time in which it dies away by 60 dB."""
     from .mixer import CACHE
-    return np.load(CACHE / f"spaces.{split}.npy", mmap_mode="r")
+    rooms = np.load(CACHE / f"spaces.{split}.npy", mmap_mode="r")
+    h = np.asarray(rooms[int(rng.integers(len(rooms)))], np.float32)[48:]
+    d = 10 * np.log10(np.cumsum(h[::-1].astype(float) ** 2)[::-1] / np.sum(h.astype(float) ** 2) + 1e-12)
+    return h, max(0.05, float(np.argmax(d < -25) - np.argmax(d < -5)) / FS * 3)
 
 
 def readers(count, seconds, seed, split):
@@ -142,19 +146,20 @@ def readers(count, seconds, seed, split):
 
 
 def natural(job):
-    """One share of the cuts with their own breaths: (features, labels, clip number)."""
+    """One share of the cuts with their own breaths: (features, labels, clip number). Many readers cut their breaths out: of the
+    recordings without any only a few are of use."""
     voices, split, seed, first = job
-    rng, rooms = np.random.default_rng(seed), spaces(split)
+    rng = np.random.default_rng(seed)
     dry = render([Job(x, sets=dict(breathOn=1, breathMode=1), report=True, frames=True) for _, x in voices], 1)
     wet, about = [], []
     for (_, x), (_, r) in zip(voices, dry):
         events = [(int(e["start"]), int(e["length"])) for e in r["events"] if e["type"] == 10 and e["confidence"] > 0.75]  # DefectType::Breath
+        if not events and rng.random() > 0.1:
+            continue
         y, t60 = x, 0.0
         if rng.random() < 0.75:
-            h = np.asarray(rooms[int(rng.integers(len(rooms)))], np.float32)
-            y = fftconvolve(x, h[48:])[: len(x)]
-            d = 10 * np.log10(np.cumsum(h[::-1].astype(float) ** 2)[::-1] / np.sum(h.astype(float) ** 2) + 1e-12)
-            t60 = float(np.argmax(d < -25) - np.argmax(d < -5)) / FS * 3
+            h, t60 = place(split, rng)
+            y = fftconvolve(x, h)[: len(x)]
         noise = M.coloured(len(x), float(rng.uniform(-6, 0)), int(rng.integers(1 << 30)))
         y = y + noise / D.rms(noise) * D.active_rms(y) * 10 ** (rng.uniform(-72, -36) / 20)
         X, f = np.fft.rfft(y), np.maximum(np.fft.rfftfreq(len(y), 1 / FS), 60)
@@ -163,6 +168,8 @@ def natural(job):
             y = D.narrowed(y, 3400 * 5 ** rng.random())
         wet.append((y * 0.06 / D.active_rms(y) * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32))
         about.append((r["frames"], events, t60))
+    if not wet:
+        return np.zeros((0, INPUTS), np.float32), np.zeros(0, int), np.zeros(0, int)
     out = render([Job(y, report=True, frames=True) for y in wet], 1)
     X = [features(r["frames"]) for _, r in out]
     Y = [again(r["frames"], *a) for (_, r), a in zip(out, about)]
@@ -233,7 +240,7 @@ def make(workers=2):
         for name, voices in {"train": speakers[:-16] * 8, "valid": speakers[-16:] * 2}.items():
             jobs = [(voices[i:i + 8], name == "valid", 1000 + i, i) for i in range(0, len(voices), 8)]
             first = len(voices)
-            books = readers(1200 if name == "train" else 120, 9.0, 72, name)
+            books = readers(3000 if name == "train" else 300, 9.0, 72, name)
             more = [(books[i:i + 8], name, 5000 + i, first + i) for i in range(0, len(books), 8)]
             X, Y, C = (np.concatenate(v) for v in zip(*pool.map(part, jobs), *pool.map(natural, more)))
             store.update({name + "_x": X, name + "_y": Y.astype(np.int8), name + "_c": C.astype(np.int32)})

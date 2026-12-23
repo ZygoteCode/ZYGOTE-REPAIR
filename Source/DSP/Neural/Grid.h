@@ -69,8 +69,6 @@ public:
     bool run (const GridModel& m, const float* features, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares) noexcept;
 
 private:
-    void normalise (const float* x, const std::vector<float>& scale, const std::vector<float>& shift, int width, int parts, float* y) noexcept;
-
     std::vector<float> input, picked, h, turned, y, a, b, side, joined, e; // work
     std::vector<float> time;   // [block][width][parts]
     std::vector<float> past;   // [block][look][width][parts]

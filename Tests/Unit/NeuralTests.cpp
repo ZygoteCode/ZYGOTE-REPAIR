@@ -75,9 +75,32 @@ TEST_CASE ("Wide and plain vector kernels agree", "[kernels]")
     }
     // Layers shared by several vectors, and their transposed form.
     for (const int parts : { 8, 24, 32, 40 })
-        for (const int rows : { 1, 6, 96 })
+        for (const int width : { 2, 8, 96 })
         {
-            const int cols = 24, tall = 24 * ((rows + 23) / 24);
+            const auto x = gaussian (width * parts, 31, 3.0f), scale = gaussian (width, 32, 1.0f), shift = gaussian (width, 33, 1.0f);
+            std::vector<float> p (x.size()), q (x.size());
+            a.normalise (x.data(), scale.data(), shift.data(), width, parts, p.data());
+            b.normalise (x.data(), scale.data(), shift.data(), width, parts, q.data());
+            for (int i = 0; i < parts; ++i)
+            {
+                double mean = 0.0, power = 0.0;
+                for (int c = 0; c < width; ++c)
+                    mean += x[(size_t) (c * parts + i)] / (double) width;
+                for (int c = 0; c < width; ++c)
+                    power += std::pow (x[(size_t) (c * parts + i)] - mean, 2.0) / width;
+                for (int c = 0; c < width; ++c)
+                {
+                    const auto k = (size_t) (c * parts + i);
+                    const double want = (x[k] - mean) / std::sqrt (power + 1.0e-5) * scale[(size_t) c] + shift[(size_t) c];
+                    REQUIRE (std::abs (p[k] - want) < 1.0e-4);
+                    REQUIRE (std::abs (q[k] - want) < 1.0e-4);
+                }
+            }
+        }
+    for (const int parts : { 8, 24, 32, 40 })
+        for (const int rows : { 1, 6, 15, 96 })
+        {
+            const int cols = 24, tall = rows == 15 ? 144 : 24 * ((rows + 23) / 24);
             const auto w = gaussian (tall * cols, 21, 1.0f), x = gaussian (cols * parts, 22, 1.0f), off = gaussian (tall, 23, 1.0f);
             std::vector<float> p ((size_t) (rows * parts)), q (p.size());
             a.spread (w.data(), off.data(), rows, cols, parts, x.data(), p.data());

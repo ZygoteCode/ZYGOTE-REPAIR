@@ -19,7 +19,7 @@ from .mixer import CACHE
 RUNS = guard.RUNS
 B = ["--width", "96", "--blocks", "4", "--across", "48", "--pace", "2", "--batch", "16", "--tag=-b"]
 L = ["--live", "--batch", "12"]
-S = ["--width", "96", "--blocks", "8", "--across", "48", "--pace", "2", "--look", "1", "--plain", "4", "--batch", "12", "--tag=-s"]  # begins as Balanced, and learns to look ahead
+S = ["--width", "96", "--blocks", "8", "--across", "48", "--pace", "2", "--look", "1", "--plain", "4", "--batch", "8", "--tag=-s"]  # begins as Balanced, and learns to look ahead
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with
 # Eight hours in all. In Studio wind, plosives, and mouth noises use the networks of Balanced.
 PLAN = {
@@ -65,7 +65,7 @@ def main():
         fresh = ["--init", init] if init and not (RUNS / run / "last.pt").exists() else []
         say(f"{run}, {minutes} min")
         with open(RUNS / f"{run}.txt", "a", encoding="utf-8") as log:
-            r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(minutes), "--every", "500", "--ratio", "0.12", "--lr", "1.5e-3" if not init else "1.2e-3", *arguments, *fresh], stdout=log, stderr=log)
+            r = subprocess.run([sys.executable, "-u", "-m", "zygote_ml.train", task, "--minutes", str(minutes), "--every", "500", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.06", "--lr", "1.5e-3" if not init else "1.2e-3", *arguments, *fresh], stdout=log, stderr=log)
         if r.returncode == guard.PAUSED:
             say(f"{run}: paused")
             return
