@@ -84,7 +84,11 @@ class Chain:
         if other is not None:
             w = hold(share @ self.front.spread.T[:, LOW:], 1)
             above = w * above + (1 - w) * at(delay, other)[:, :, LOW:]
-        high = above * hold(gains @ self.front.spread.T[:, LOW:], 1)
+        gain = hold(gains @ self.front.spread.T[:, LOW:], 1)
+        if rest is not None:  # up here what passes untouched only makes the gain larger, which needs no memory
+            passed = hold(rest @ self.front.spread.T, 1)
+            gain = passed[:, :, LOW:] + (1 - passed[:, :, LOW:]) * gain
+        high = above * gain
         low, first = 0, first_tap(delay, order)
         turning = torch.is_tensor(rotor) or rotor > 0
         if turning:
@@ -105,14 +109,13 @@ class Chain:
             if turning:
                 size = size * together / together.abs().clamp(min=1e-9)
             low = low + torch.complex(hold(q[:, -1, 0], 1), hold(q[:, -1, 1], 1)) * size
-        Y = torch.cat([low, high], 2)
         if rest is not None:
-            good = at(delay)
+            good = at(delay)[:, :, :LOW]
             if other is not None:
-                w = hold(share @ self.front.spread.T, 1)
-                good = w * good + (1 - w) * at(delay, other)
-            Y = Y + hold(rest @ self.front.spread.T, 1) * (good - Y)
-        return Y
+                w = hold(share @ self.front.spread.T[:, :LOW], 1)
+                good = w * good + (1 - w) * at(delay, other)[:, :, :LOW]
+            low = low + passed[:, :, :LOW] * (good - low)
+        return torch.cat([low, high], 2)
 
     def turns(self, X, t, before, delay, order):
         """How far the partial in every low bin turns from step to step, as a number of size one: batch x steps * every x LOW."""

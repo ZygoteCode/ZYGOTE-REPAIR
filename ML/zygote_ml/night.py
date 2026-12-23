@@ -30,7 +30,7 @@ NEW = ["--phases", "1", "--rotor", "1", "--tops", "2", "--untouched", "1", "--mu
 SHAPE = [*NEW, "--pace", "2", "--width", "96", "--across", "48", "--frames", "1024"]
 B = [*SHAPE, "--blocks", "5", "--batch", "8", "--tag=-b"]
 S = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "4", "--tag=-s"]  # begins as Balanced and learns to look ahead
-L = [*NEW, "--live", "--blocks", "5", "--batch", "8", "--frames", "1024"]
+L = [*NEW, "--live", "--blocks", "5", "--batch", "6", "--frames", "1024"]  # four times as many frames of sound: eight scenes do not fit into the card
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with. The first network of each kind learns from nothing, and every doubling
 # of its time still gives 0.6 dB; those that begin with its weights gain 0.2 dB by a doubling (logs of version 0.1), so the time belongs to the first.
 PILOT = "noise-grid-pilot2"  # what the pilot learned in its 26 minutes is not thrown away: the first network begins there, at the full rate
