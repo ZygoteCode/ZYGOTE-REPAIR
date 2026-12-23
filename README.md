@@ -125,7 +125,8 @@ side-chain for De-Bleed.
 
 - What was not recorded cannot come back. Where a repair is a guess, the documentation says so.
 - The figures are automatic measures on speech with known damage. They do not replace listening, and no listening test with a panel
-  has been made yet. Voices, noises and rooms were recordings; wind and plosives were made by two different models of turbulence.
+  has been made yet. Voices, noises and the rooms of De-Reverb
+  were recordings; wind and plosives came from two models of turbulence, the instruments that bleed from a generator.
 - The networks know voices. For music choose *Content: Music*: noise, hum, clicks, crackle and clipping are repaired without them. De-Wind,
   De-Plosive and De-Breath listen for a voice and would take a kick drum for wind; taking a hall away from music hardly works.
 - *Neural* in De-Bleed is for a close and dry voice. To that network a voice in a room or on a telephone is another source; with a side-chain it
