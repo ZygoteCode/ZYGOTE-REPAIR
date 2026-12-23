@@ -211,7 +211,7 @@ void SpectralDePlosive::close (const SpectralFrame& frame, bool burst_) noexcept
 void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
-    if (p.choice (Param::PlosiveEngine) == 2 && stage.ready())
+    if (p.choice (Param::PlosiveEngine) == 2 && stage.ready() && networksKnow (p))
         return processNetwork (frame);
     const auto& voice = frame.context->voice->at (frame.time);
     // Both channels hear the same mouth: one estimate from their mean power, one gain.

@@ -288,3 +288,27 @@ TEST_CASE ("Neural and hybrid: the answer belongs to the frame the latency says"
         CHECK (other < -14.0); // between the harmonics the shares differ
     }
 }
+
+TEST_CASE ("With music the networks stay out: the signal processing works, with its own latency", "[neural][engine][content]")
+{
+    const double fs = 48000.0;
+    const int n = 96000;
+    const auto clean = voice (n, fs);
+    const auto run = [&] (std::initializer_list<std::pair<Param, double>> settings, int& latency) {
+        RepairEngine e;
+        e.prepare (fs, 512);
+        for (const auto id : { ModuleId::DeNoise, ModuleId::DeReverb, ModuleId::DeWind })
+            e.setNetwork (id, constantNetwork (0.5f));
+        const auto out = render (with (settings), clean, clean, fs, 512, &e);
+        latency = out.latency;
+        return out.left;
+    };
+    int a = 0, b = 0, c = 0;
+    // The same engine settings, one with the networks chosen and one without.
+    const auto music = run ({ { Param::Content, 1 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::ReverbOn, 1 }, { Param::ReverbEngine, 2 }, { Param::WindOn, 1 }, { Param::WindEngine, 1 } }, a);
+    const auto plain = run ({ { Param::Content, 1 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 1 }, { Param::ReverbOn, 1 }, { Param::ReverbEngine, 0 }, { Param::WindOn, 1 }, { Param::WindEngine, 0 } }, b);
+    CHECK (a == b);
+    CHECK (music == plain);
+    (void) run ({ { Param::Content, 0 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 } }, c);
+    CHECK (c > 1024);
+}

@@ -425,7 +425,7 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const int model = p.choice (Param::BleedModel), channels = frame.channels;
-    if (model == 3 && stage.ready())
+    if (model == 3 && stage.ready() && networksKnow (p))
         return answer (frame, bins, p.get (Param::BleedLeakage));
     const auto& voice = frame.context->voice->at (frame.time);
     const float n2 = (float) norm;

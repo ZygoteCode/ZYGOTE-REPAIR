@@ -259,8 +259,10 @@ juce::String statusText (ModuleId module, const repair::RepairEngine::Telemetry&
     const auto i = (std::size_t) module;
     if (! t.active[i])
         return {};
-    if (t.alone[i])
+    if (t.alone[i] == repair::RepairEngine::Alone::NoModel)
         return "No model: signal processing at work";
+    if (t.alone[i] == repair::RepairEngine::Alone::OtherContent)
+        return "Networks know voices only: signal processing at work";
     const float v = t.value[i];
     switch (module)
     {

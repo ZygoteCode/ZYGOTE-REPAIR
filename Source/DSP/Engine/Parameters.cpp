@@ -112,13 +112,14 @@ bool inUse (Param p, const ParamSet& s) noexcept
     const int ess = s.choice (Param::EssMode); // Leveler, Adaptive, Wide, Split, Spectral, Hybrid
     // A network alone has one control: how much it may take away. (Without a model the signal processing works in its place,
     // with all of its controls.)
-    if (p >= Param::NoiseThreshold && p <= Param::NoiseArtifact && s.choice (Param::NoiseMode) == 4)
+    const bool voice = s.choice (Param::Content) == 0; // the networks know nothing else
+    if (p >= Param::NoiseThreshold && p <= Param::NoiseArtifact && voice && s.choice (Param::NoiseMode) == 4)
         return false;
-    if (p >= Param::ReverbEarly && p <= Param::ReverbArtifact && p != Param::ReverbTail && s.choice (Param::ReverbEngine) == 1)
+    if (p >= Param::ReverbEarly && p <= Param::ReverbArtifact && p != Param::ReverbTail && voice && s.choice (Param::ReverbEngine) == 1)
         return false;
-    if (p >= Param::WindDetection && p <= Param::WindStereo && p != Param::WindReduction && s.choice (Param::WindEngine) == 1)
+    if (p >= Param::WindDetection && p <= Param::WindStereo && p != Param::WindReduction && voice && s.choice (Param::WindEngine) == 1)
         return false;
-    if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && s.choice (Param::BleedModel) == 3)
+    if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && voice && s.choice (Param::BleedModel) == 3)
         return false;
     if (p >= Param::ClipMethod && p <= Param::ClipLookahead && p != Param::ClipSeverity && p != Param::ClipStrength && s.choice (Param::ClipShape) == 1)
         return false;

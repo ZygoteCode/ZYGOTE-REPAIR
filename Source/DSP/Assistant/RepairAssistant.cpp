@@ -416,7 +416,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (m == kRound[0])
                     report.voice = e.voice;
                 report.before[i] = e.reading;
-                auto s = decide (m, e.reading, networks[i] != nullptr);
+                auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (base));
                 if (s.use)
                 {
                     ParamSet p = probe (m, base), q = p;

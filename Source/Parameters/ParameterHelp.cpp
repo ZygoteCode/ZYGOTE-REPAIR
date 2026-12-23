@@ -31,7 +31,7 @@ constexpr Entry kHelp[] = {
     { Param::LaneBlend, "Balance between lane A and lane B in Blend mode." },
     { Param::CeilingOn, "Peak limiter at the output: rebuilt peaks can exceed the original level." },
     { Param::Ceiling, "Highest output level when the ceiling is on." },
-    { Param::Content, "What is being repaired. Voice allows faster noise tracking; Music protects sustained notes." },
+    { Param::Content, "What is being repaired. The networks know voices only: with Music or Mixed the signal processing works in their place. Voice allows faster noise tracking; Music protects sustained notes." },
 
     // ---- De-Clip
     { Param::ClipShape, "Flat Peaks: cut off at one level (converters, digital overload). Rounded Peaks: pressed together by tape, tubes or a soft limiter; the curve is undone without latency." },

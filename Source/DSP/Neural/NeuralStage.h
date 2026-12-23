@@ -62,6 +62,9 @@ private:
     std::vector<float> midRe, midIm, gain;
 };
 
+/** The networks were trained on voices: they take anything else away. With other content the signal processing works instead. */
+[[nodiscard]] inline bool networksKnow (const ParamSet& p) noexcept { return p.choice (Param::Content) == 0; }
+
 /** Base of the spectral modules that have a network. */
 class NetworkModule : public SpectralModule
 {

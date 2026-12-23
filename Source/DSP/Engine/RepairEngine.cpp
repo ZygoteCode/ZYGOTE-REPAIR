@@ -18,7 +18,7 @@ namespace
         Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipShape,    Param::ClipMethod,   Param::ClipLookahead,
         Param::ClickMode,      Param::ClickSize,   Param::CrackleMode,      Param::PlosiveLookahead, Param::MouthSize,   Param::BreathMode,
         Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,        Param::PlosiveEngine, Param::WindEngine,
-        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,
+        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,     Param::Content,
     };
 }
 
@@ -174,7 +174,7 @@ bool RepairEngine::hasNetwork (ModuleId m) const noexcept
     return s != nullptr && s->hasNetwork();
 }
 
-bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m); }
+bool RepairEngine::worksWithNetwork (ModuleId m) const noexcept { return usesNetwork (m, params) && hasNetwork (m) && networksKnow (params); }
 
 bool RepairEngine::worksOnSpectra (ModuleId m) const noexcept { return usesSpectrum (m, params); }
 
@@ -483,7 +483,7 @@ void RepairEngine::configureModules() noexcept
                 }
                 tele.active[m] = true;
                 tele.spectral[m] = s.spectral;
-                tele.alone[m] = usesNetwork ((ModuleId) m, params) && ! hasNetwork ((ModuleId) m);
+                tele.alone[m] = ! usesNetwork ((ModuleId) m, params) ? Alone::No : (! networksKnow (params) ? Alone::OtherContent : (hasNetwork ((ModuleId) m) ? Alone::No : Alone::NoModel));
                 tele.moduleLatency[m] = s.spectral ? (j == 0 ? s.layout.latency : 0) + s.lag[(std::size_t) j] * s.layout.hop : s.latency;
                 tele.upstream[m] = s.upstream;
             }

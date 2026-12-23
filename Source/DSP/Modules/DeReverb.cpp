@@ -312,7 +312,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     const int engine = p.choice (Param::ReverbEngine);
     const double reduction = p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3);
-    if (engine == 0 || ! stage.ready())
+    if (engine == 0 || ! stage.ready() || ! networksKnow (p))
         repair (frame);
     else if (engine == 1)
     {

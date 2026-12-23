@@ -80,6 +80,12 @@ public:
     static constexpr int kCurvePoints = 160; // log-spaced 20 Hz .. 20 kHz
 
     /** Values for the interface; copied by the owner after process(). */
+    enum class Alone
+    {
+        No,
+        NoModel,
+        OtherContent // the networks know voices
+    };
     struct Telemetry
     {
         float inputDb = -120.0f, outputDb = -120.0f, inputPeak = 0.0f, outputPeak = 0.0f;
@@ -88,7 +94,7 @@ public:
         std::array<float, kNumModules> reductionDb {}, activity {}, value {}, load {};
         std::array<int, kNumModules> moduleLatency {}, upstream {};
         std::array<bool, kNumModules> active {}, spectral {};
-        std::array<bool, kNumModules> alone {}; // set to a neural engine, but there is no model: the signal processing works
+        std::array<Alone, kNumModules> alone {}; // set to a network, but the signal processing works, and why
         std::array<float, kCurvePoints> noiseCurve {}, gainCurve {};
         bool curvesValid = false;
         std::int64_t time = 0; // input-clock time of the last input sample
