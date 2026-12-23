@@ -114,10 +114,23 @@ def responses():
     return np.stack(out)
 
 
+def breaths():
+    """Single breaths from the CC0 recordings that are not held out, in rows of 1.25 s, RMS 0.05."""
+    sys.path.insert(0, str(ROOT / "Analysis" / "Python"))
+    from zr import defects as D
+    rows = [np.pad(np.clip(s * 0.05 * 32768, -32767, 32767), (0, int(1.25 * FS) - len(s))).astype(np.int16) for s in D.breath_library(False)]
+    np.save(CACHE / "breaths.train.npy", np.stack(rows))
+    print(f"breaths.train: {len(rows)}", flush=True)
+
+
 def main():
     """Names of pools as arguments: only those."""
     only = sys.argv[1:]
     CACHE.mkdir(parents=True, exist_ok=True)
+    if not only or "breaths" in only:
+        breaths()
+        if only == ["breaths"]:
+            return
     with ProcessPoolExecutor(5) as ex:
         for name, convert, files, source in pools():
             if only and name not in only:

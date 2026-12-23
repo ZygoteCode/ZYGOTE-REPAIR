@@ -85,6 +85,7 @@ class Mixer:
         self.singing = Pool(f"singing.{split}", 20 if train else 6, device, seed + 1)
         self.noise = Pool(f"noise.{split}", noise_minutes if train else 20, device, seed + 2)
         self.front = Front(device)
+        self.breaths = torch.from_numpy(np.load(CACHE / "breaths.train.npy")).to(device)  # those kept for the figures are not in it
         self.rooms = torch.from_numpy(np.load(CACHE / f"rooms.{split}.npy")).to(device)
 
     # ---- random numbers
@@ -112,6 +113,8 @@ class Mixer:
             k, y = kind[some], x[some]
             w = self.revoiced(y, k > 0.13)
             x = x.index_copy(0, some, torch.where((k < 0.08) | (k > 0.13), w, y + w * self.u(0.1, 0.8, len(some), 1)))
+        # Breaths belong to the speaker. Read sentences have few of them, and a network takes what it does not know away.
+        x = x + self.breathing(x) * self.chance(0.4, b)
         # Two people at once: both are wanted.
         some = (self.chance(pairs, b)[:, 0] > 0).nonzero()[:, 0]
         if len(some):
@@ -125,6 +128,22 @@ class Mixer:
         a, long = self.u(0, max(n / FS - 1, 0.1), b, 1), self.u(0.8, 6.0, b, 1)
         pause = torch.clamp((t - a) / 0.03, 0, 1) * torch.clamp((a + long - t) / 0.03, 0, 1) * self.chance(0.35, b)
         return self.colour(x * (1 - pause), 6.0)
+
+    def breathing(self, x):
+        """Recorded breaths in the gaps between the words, 10 to 32 dB below them."""
+        b, n = x.shape
+        loud, length = loudness(x)[:, None], self.breaths.shape[1]
+        if n <= length:
+            return torch.zeros_like(x)
+        e = torch.nn.functional.avg_pool1d(x[:, None] ** 2, 960, 480)
+        busy = torch.nn.functional.max_pool1d((e > (0.08 * loud[:, None]) ** 2).float(), 5, 1, 2)
+        gap = 1 - torch.nn.functional.interpolate(busy, n, mode="linear", align_corners=False)[:, 0]
+        y = torch.zeros_like(x)
+        for _ in range(max(2, round(0.8 * n / FS))):
+            i = torch.randint(0, len(self.breaths), (b,), device=self.device, generator=self.g)
+            at = torch.randint(0, n - length, (b, 1), device=self.device, generator=self.g)
+            y.scatter_add_(1, at + torch.arange(length, device=self.device), self.breaths[i].float() * (loud * 10 ** (self.u(-32, -10, b, 1) / 20) / (0.05 * 32768)))
+        return y * gap
 
     def revoiced(self, x, robot):
         """The same words with another source: noise that follows the envelope of the voice in time and frequency, with less at

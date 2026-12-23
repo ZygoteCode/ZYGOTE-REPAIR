@@ -12,9 +12,9 @@ from pathlib import Path
 RUNS = Path(__file__).resolve().parents[2] / "ML" / "runs"
 
 # run, task, minutes, first weights, peak of the learning rate. The second run teaches the first network what no collection
-# contains: whispering, breathy and overdriven voices.
-PLAN = [("noise-voice", "noise", 180, "noise-voice-clips", 1.2e-3), ("noise-voice-whisper", "noise", 40, "noise-voice", 5e-4), ("reverb-voice", "reverb", 150, "noise-voice", 1.2e-3),
-        ("wind-voice", "wind", 65, "noise-voice-whisper", 1.2e-3), ("bleed-voice", "bleed", 30, "noise-voice-whisper", 1.2e-3)]
+# contains: whispering, breathing, robot and overdriven voices, two people at once.
+PLAN = [("noise-voice", "noise", 180, "noise-voice-clips", 1.2e-3), ("noise-voice-whisper", "noise", 45, "noise-voice", 5e-4), ("reverb-voice", "reverb", 150, "noise-voice", 1.2e-3),
+        ("wind-voice", "wind", 62, "noise-voice-whisper", 1.2e-3), ("bleed-voice", "bleed", 30, "noise-voice-whisper", 1.2e-3)]
 
 
 def main():
