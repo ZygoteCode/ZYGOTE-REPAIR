@@ -238,7 +238,7 @@ const char* helpFor (ModuleId m) noexcept
         case ModuleId::DePlosive: return "Lowers the air blasts of P, B and T, and only while they last.";
         case ModuleId::DeWind: return "Lowers the rumble of wind at the microphone; voices and bass notes keep their phase and stay.";
         case ModuleId::DeBleed: return "Lowers another source that leaks into this microphone, best with that source on the side-chain.";
-        case ModuleId::DeNoise: return "Lowers steady and slowly changing noise.";
+        case ModuleId::DeNoise: return "Lowers noise around and under a voice; under music, steady noise.";
         case ModuleId::DeReverb: return "Lowers the room behind the recording.";
         case ModuleId::MouthDeClick: return "Takes out lip smacks, saliva and tongue clicks without eating consonants.";
         case ModuleId::DeBreath: return "Finds breaths and lowers, levels or replaces them.";
