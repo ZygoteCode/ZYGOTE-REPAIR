@@ -80,7 +80,7 @@ constexpr Entry kHelp[] = {
     { Param::HumTilt, "Depth for the harmonics above the fourth." },
 
     // ---- De-Plosive
-    { Param::PlosiveEngine, "Spectral: works out the burst at every frequency, also under the voice. Filter: four bands, lowest latency. Neural: a network for moving air." },
+    { Param::PlosiveEngine, "Neural: the network that also lowers wind; best with voices. Spectral: works out the burst at every frequency, also under the voice. Filter: four bands, lowest latency." },
     { Param::PlosiveDetection, "Fine adjustment of the detection, in dB. Higher finds fewer bursts." },
     { Param::PlosiveSensitivity, "How strong a burst has to be against the usual low end of the voice." },
     { Param::PlosiveFocus, "Bursts are looked for and lowered below this frequency." },
@@ -93,7 +93,7 @@ constexpr Entry kHelp[] = {
     { Param::PlosiveRebuild, "Filter: 100 % goes down to the level before the burst, less goes deeper." },
 
     // ---- De-Wind
-    { Param::WindEngine, "Signal processing, network, or both." },
+    { Param::WindEngine, "Neural: a network that knows voices keeps them and lowers everything that is moving air, also under them. DSP: level times shape of the turbulence, below the voice. Hybrid: both, the careful choice for sounds that are neither." },
     { Param::WindDetection, "How weak the wind may be against the voice to be treated." },
     { Param::WindFocus, "Treatment up to this frequency, fading out over the octave above. Lower it when only the rumble disturbs." },
     { Param::WindReduction, "Largest reduction." },

@@ -85,7 +85,7 @@ ZR_FLOAT  (HumDynamic,        "humDynamic",       "Dynamic Detection",      DeHu
 ZR_FLOAT  (HumTilt,           "humTilt",          "Upper Harmonics",        DeHum, 0, 100, 100, 0, Percent)
 
 // ---- Z-DEPLOSIVE ------------------------------------------------------------------------------------
-ZR_CHOICE (PlosiveEngine,     "plosiveEngine",    "Engine",                 DePlosive, 0, "Spectral|Filter|Neural")
+ZR_CHOICE (PlosiveEngine,     "plosiveEngine",    "Engine",                 DePlosive, 2, "Spectral|Filter|Neural")
 ZR_FLOAT  (PlosiveDetection,  "plosiveDetection", "Detection",              DePlosive, -12, 12, 0, 0, Db)
 ZR_FLOAT  (PlosiveSensitivity,"plosiveSensitivity","Sensitivity",           DePlosive, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (PlosiveFocus,      "plosiveFocus",     "Low Frequency Focus",    DePlosive, 60, 500, 140, 180, Hz)
@@ -98,10 +98,10 @@ ZR_FLOAT  (PlosiveVoice,      "plosiveVoice",     "Voice Protection",       DePl
 ZR_FLOAT  (PlosiveRebuild,    "plosiveRebuild",   "Reconstruction",         DePlosive, 0, 100, 84, 0, Percent)
 
 // ---- Z-DEWIND ---------------------------------------------------------------------------------------
-ZR_CHOICE (WindEngine,        "windEngine",       "Engine",                 DeWind, 0, "DSP|Neural|Hybrid")
+ZR_CHOICE (WindEngine,        "windEngine",       "Engine",                 DeWind, 1, "DSP|Neural|Hybrid")
 ZR_FLOAT  (WindDetection,     "windDetection",    "Wind Detection",         DeWind, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (WindFocus,         "windFocus",        "Upper Limit",            DeWind, 200, 20000, 20000, 2000, Hz)
-ZR_FLOAT  (WindReduction,     "windReduction",    "Reduction",              DeWind, 0, 40, 20, 0, Db)
+ZR_FLOAT  (WindReduction,     "windReduction",    "Reduction",              DeWind, 0, 40, 30, 0, Db)
 ZR_FLOAT  (WindAdaptive,      "windAdaptive",     "Adaptive Filtering",     DeWind, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (WindTransient,     "windTransient",    "Transient Protection",   DeWind, 0, 100, 30, 0, Percent)
 ZR_FLOAT  (WindBass,          "windBass",         "Bass Preservation",      DeWind, 0, 100, 0, 0, Percent)

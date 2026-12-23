@@ -57,8 +57,14 @@ ParamSet probe (ModuleId m, const ParamSet& base) noexcept
     p.set (Param::Quality, (double) Quality::Balanced);
     p.set (Param::Content, base[Param::Content]);
     p.set (commonParam (m, Common::On), 1.0);
-    if (m == ModuleId::DeNoise)
-        p.set (Param::NoiseReduction, 24.0);
+    // The severities were graded with the signal processing at these settings; a network takes away more of everything.
+    p.set (Param::NoiseMode, 1.0);
+    p.set (Param::NoiseReduction, 24.0);
+    p.set (Param::ReverbEngine, 0.0);
+    p.set (Param::WindEngine, 0.0);
+    p.set (Param::WindReduction, 20.0);
+    p.set (Param::PlosiveEngine, 0.0);
+    p.set (Param::BleedModel, 0.0);
     return p;
 }
 
@@ -318,6 +324,11 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
         r.value = e.voice.voiceDb - e.voice.noiseDb;
     else if (m == ModuleId::DeEss)
         r.value = middle (reductions, 0.97);
+    else if (m == ModuleId::DeClip)
+    {
+        std::erase_if (values, [] (float v) { return v < -100.0f; }); // moments without a known level
+        r.value = values.empty() ? -120.0f : middle (values);
+    }
     else if (! values.empty())
         r.value = middle (std::vector<float> (values.begin() + (std::ptrdiff_t) (values.size() / 2), values.end()));
     r.severity = RepairAssistant::severityOf (m, r);
@@ -376,14 +387,16 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
         }
         case ModuleId::DeWind:
             s.found = text ("%s %.0f dB below the voice", r.strength > 0.45f ? "Wind" : "Low rumble", -r.removedDb);
-            set (Param::WindReduction, strong ? 28 : (clear ? 20 : 14));
-            set (Param::WindEngine, network ? 2 : 0);
-            s.reason = "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.";
+            // The signal processing takes a part of the voice with the wind; the network can go down further.
+            set (Param::WindReduction, network ? (strong ? 34 : (clear ? 30 : 24)) : (strong ? 28 : (clear ? 20 : 14)));
+            set (Param::WindEngine, network ? 1 : 0);
+            s.reason = network ? "A network that knows voices keeps them and lowers the moving air." : "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.";
             break;
         case ModuleId::DePlosive:
             s.found = text ("%d air blasts per minute", count);
             set (Param::PlosiveSensitivity, 50);
-            s.reason = "Works out each blast at every frequency and takes it out, also under the voice.";
+            set (Param::PlosiveEngine, network ? 2 : 0);
+            s.reason = network ? "A network that knows voices takes the blasts out, also under them." : "Works out each blast at every frequency and takes it out, also under the voice.";
             break;
         case ModuleId::DeBleed:
             s.found = text ("The side-chain signal is %.0f dB below the %s", -r.removedDb, whom);
@@ -429,7 +442,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
             break;
         default: break;
     }
-    if (network && (m == ModuleId::DeWind || m == ModuleId::DeReverb))
+    if (network && m == ModuleId::DeReverb)
         s.reason += " Network and signal processing together.";
     if (! s.shown)
         s.settings.clear();
