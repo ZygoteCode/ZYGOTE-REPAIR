@@ -78,7 +78,14 @@ def main():
 
         def noted():
             out.flush()
-            note.write_text(json.dumps({"source": "; ".join(sorted(set(m.sources().values()))), "seconds": SECONDS, "count": at, "of": count}))
+            new = note.with_suffix(".tmp")  # a training that starts at this moment must not read half a file
+            new.write_text(json.dumps({"source": "; ".join(sorted(set(m.sources().values()))), "seconds": SECONDS, "count": at, "of": count}))
+            for _ in range(50):
+                try:
+                    new.replace(note)
+                    break
+                except PermissionError:  # somebody is reading it
+                    time.sleep(0.1)
 
         def mixed(b):
             """b recordings and their targets, or None if there are none left to make."""
