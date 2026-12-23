@@ -3,7 +3,7 @@
     python -m zygote_ml.rooms [count]        writes ML/cache/rooms.<split>.npy (half precision, 1.4 s, direct sound at sample 48) and .json
 
 Computed rooms: image sources of a rectangular room (Allen & Berkley 1979) in seven frequency bands for the first part, then noise
-with the decay of every band. The ACE rooms are used for the final figures only and never read here."""
+with the decay of every band, then the lows of a measured room (grounded). The ACE rooms are used for the final figures only and never read here."""
 from __future__ import annotations
 
 import io
@@ -48,6 +48,36 @@ def trimmed(h, fs=FS):
     return h.astype(np.float32)
 
 
+EDGES = ((5, 47), (47, 75), (75, 125), (125, 250), (250, 500), (1000, 4000))
+FFT = 1 << 17
+
+
+def lows(h):
+    """Level of the lowest five bands against 1 to 4 kHz, dB."""
+    P, f = np.abs(np.fft.rfft(np.asarray(h, np.float64), FFT)) ** 2, np.fft.rfftfreq(FFT, 1 / FS)
+    v = np.array([10 * np.log10(P[(f >= a) & (f < b)].mean() + 1e-12) for a, b in EDGES])
+    return v[:-1] - v[-1]
+
+
+def grounded(h, wanted):
+    """The response with the lows of a measured room. All images of a source in a stiff box add up at low frequencies: the computed rooms had 9.5 dB too
+    much between 75 and 125 Hz in the median and 20 dB in the worst tenth, where measured ones have -2 to 6, so every male voice boomed. Real walls give
+    way. A filter of least phase: nothing comes before the direct sound."""
+    f = np.fft.rfftfreq(FFT, 1 / FS)
+    centre = [np.sqrt(a * b) for a, b in EDGES[:-1]]
+    want = np.zeros(5)
+    for _ in range(3):  # the bands are narrow and the curve between them is smooth: a few steps bring them there
+        size = np.fft.rfft(np.asarray(h, np.float64), FFT)
+        P = np.abs(size) ** 2 * 10 ** (np.interp(np.log2(np.maximum(f, 1)), np.log2([*centre, 700, 24000]), [*want, 0, 0]) / 10)
+        v = np.array([10 * np.log10(P[(f >= a) & (f < b)].mean() + 1e-12) for a, b in EDGES])
+        want = np.clip(want + np.asarray(wanted) - (v[:-1] - v[-1]), -40, 6)
+    curve = np.interp(np.log2(np.maximum(f, 1)), np.log2([*centre, 700, 24000]), [*want, 0, 0]) * np.log(10) / 20
+    c = np.fft.irfft(curve, FFT)
+    c[1: FFT // 2] *= 2
+    c[FFT // 2 + 1:] = 0
+    return np.fft.irfft(np.fft.rfft(np.asarray(h, np.float64), FFT) * np.exp(np.fft.rfft(c)), FFT)[: len(h)]
+
+
 def measured():
     """(collection, room, response)"""
     root = DATA / "rooms"
@@ -89,8 +119,9 @@ def measured():
         yield "motus", "motus", x[:, share(p.name, x.shape[1])], fs
 
 
-def computed(seed):
-    """One rectangular room: size, walls, places of voice and microphone drawn at random."""
+def computed(job):
+    """One rectangular room: size, walls, places of voice and microphone drawn at random. job: a number, and the lows it is to have."""
+    seed, wanted = job
     r = np.random.default_rng(seed)
     kind = r.choice(4, p=(0.45, 0.25, 0.2, 0.1))  # small treated or furnished room, living room or office, large room, bathroom or stairs
     lo, hi = ((1.6, 1.6, 2.0), (4.0, 4.0, 2.8)) if kind == 0 else ((3.0, 3.0, 2.3), (8.0, 6.0, 3.2)) if kind == 1 else ((7, 5, 2.7), (18, 12, 6.0)) if kind == 2 else ((1.4, 1.6, 2.2), (4.0, 3.0, 4.0))
@@ -155,7 +186,7 @@ def computed(seed):
         tail *= np.sqrt((early[k] ** 2).sum() / max((tail[k] ** 2).sum(), 1e-30))
         ramp = np.clip((np.arange(LENGTH) - (start - 720)) / 720, 0, 1)
         whole += early * np.cos(ramp * np.pi / 2) + tail * np.sin(ramp * np.pi / 2)
-    return trimmed(whole), float(np.median(decay)), float(d)
+    return trimmed(grounded(whole, wanted)), float(np.median(decay)), float(d)
 
 
 def main():
@@ -173,8 +204,13 @@ def main():
         names[split].append(f"{collection}:{room}")
     kinds = {k: len({n for n in v}) for k, v in names.items()}
     print("measured:", {k: len(v) for k, v in rows.items()}, "rooms:", kinds, flush=True)
-    with ProcessPoolExecutor(3) as ex:
-        for k, (h, t, d) in enumerate(ex.map(computed, range(count), chunksize=16)):
+    # Every computed room gets the lows of a measured one: first a collection is drawn, then a place in it, then up to 2 dB more or less.
+    r, by = np.random.default_rng(7), {}
+    for h, n in zip(rows["train"], names["train"]):
+        by.setdefault(n.split(":")[0], []).append(lows(h))
+    draw = [(v := by[r.choice(sorted(by))])[r.integers(len(v))] + r.normal(0, 2, 5) for _ in range(count)]
+    with ProcessPoolExecutor(8) as ex:
+        for k, (h, t, d) in enumerate(ex.map(computed, enumerate(draw), chunksize=16)):
             split = "valid" if k % 20 == 0 else "train"
             if (h[:LEAD + 2400] ** 2).sum() < 0.2 * (h[LEAD + 2400:] ** 2).sum():
                 continue  # nothing of the voice is left there

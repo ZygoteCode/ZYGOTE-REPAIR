@@ -306,7 +306,10 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
         meter.value.store (0.0f, std::memory_order_relaxed); // a network does not tell the level of the wind
     }
     else
-        beside (frame, bins, p.get (Param::WindReduction), { (float) ZR_TUNED (hyWindUnsure, 0.2), (float) ZR_TUNED (hyWindSure, 0.8), (float) ZR_TUNED (hyWindRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
+    {
+        const Shares shares { (float) ZR_TUNED (hyWindUnsure, 0.2), (float) ZR_TUNED (hyWindSure, 0.8), (float) ZR_TUNED (hyWindRange, 4.0) };
+        beside (frame, bins, p.get (Param::WindReduction), stage.knowsAllVoices() ? trustedShares() : shares, [this] (SpectralFrame& f) { repair (f); });
+    }
 }
 
 void DeWind::repair (SpectralFrame& frame) noexcept

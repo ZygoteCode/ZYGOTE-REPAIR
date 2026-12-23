@@ -5,8 +5,8 @@
     python -m zygote_ml.train noise --width 96 --blocks 8 --across 48 --pace 2 --look 1 --plain 4 --tag=-s --init noise-grid-b
 
 A run takes exactly --minutes: a third of them at full rate, then the rate falls along half a cosine, which is where a network
-gains its last part. The clock counts training time only and continues with the state: after an interruption start the same
-command again.
+gains its last part. The clock counts everything, loading and validation too, so that a run ends when it was promised to; it
+continues with the state: after an interruption start the same command again.
 
 A run lives in ML/runs/<task>-<net><tag>: configuration, log, last state and the best averaged weights by validation. A file
 ML/runs/stop ends it at the next step, with everything saved; with --yield 1 it also makes room as soon as somebody uses the
@@ -30,7 +30,9 @@ from .features import HOP, SIZE, exponential
 from .losses import Resolutions
 from .mixer import Mixer
 from .muon import Muon
+from .steps import Steps
 
+START = time.time()
 RUNS = guard.RUNS
 WARM = 94  # frames at the start of a recording that do not count: the trackers settle
 WHOLE, GROUPS = 3072, 4  # frames of a scene, 16 s; four sets of scenes are in work at a time
@@ -112,8 +114,12 @@ class Scene:
         self.chain, self.delay, self.at, self.state, self.again = chain, delay, 0, None, again
         self.count, self.rounds = frames, WHOLE // frames
         n = WHOLE * HOP
-        parts = [mixer.make(b, n) for b in ([batch] if batch < 16 else [batch // 2, batch - batch // 2])]
-        signals = [torch.cat(v) for v in zip(*parts)]  # what is heard, the target, further signals of the same recordings
+        for _ in range(5):
+            parts = [mixer.make(b, n) for b in ([batch] if batch < 16 else [batch // 2, batch - batch // 2])]
+            signals = [torch.cat(v) for v in zip(*parts)]  # what is heard, the target, further signals of the same recordings
+            if all(bool(torch.isfinite(v).all()) for v in signals):
+                break
+            print("a scene that is not a number was thrown away", flush=True)
         mix, target, more = signals[0], signals[1], signals[2:]
         front, f, low, top = chain.front, [], [], []
         for k in range(0, batch, 6):
@@ -185,21 +191,22 @@ class Trainer:
             nets.adopt(self.net, nets.finished(first["mean"]), first["config"])
         self.mean.load_state_dict(self.net.state_dict())
         self.opts = optimisers(self.net, a, self.dev)
-        self.scaler = torch.amp.GradScaler("cuda", enabled=self.dev.type == "cuda")
+        self.steps = Steps(self.net.parameters(), self.opts, self.dev)
         self.step, self.spent, self.best = 0, 0.0, 1e9
         state = self.dir / "last.pt"
         if state.exists() and not a.fresh:
             s = torch.load(state, map_location=self.dev, weights_only=True)
-            for k in ("net", "mean", "scaler"):
+            for k in ("net", "mean"):
                 getattr(self, k).load_state_dict(s[k])
+            self.steps.load(s["steps"])
             for o, v in zip(self.opts, s["opt"] if isinstance(s["opt"], list) else [s["opt"]]):
                 o.load_state_dict(v)
             self.step, self.spent, self.best = (s[k] for k in ("step", "spent", "best"))
             if s.get("weights", [0.0, 0.25]) != [a.ear, a.clear]:
                 self.best = 1e9  # another sum: the old figure says nothing about it
             print(f"continuing at step {self.step}, {self.spent / 60:.1f} min spent", flush=True)
-        self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step, ahead=True)
-        valid_mix = Mixer(a.task, "valid", self.dev, 1234)
+        self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step, ahead=True, live=a.live)
+        valid_mix = Mixer(a.task, "valid", self.dev, 1234, live=a.live)
         with torch.no_grad():
             self.valid = [Scene(valid_mix, self.chain, 8, self.delay, a.pace, **self.inputs).to("cpu") for _ in range(4)]  # in pieces of 512 frames, whatever the training reads
         del valid_mix
@@ -288,8 +295,15 @@ class Trainer:
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "scaler": self.scaler.state_dict(), "step": self.step, "spent": self.spent, "best": self.best, "weights": [self.a.ear, self.a.clear], "config": self.net.config, "live": self.a.live}, t)
-        t.replace(self.dir / name)
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "weights": [self.a.ear, self.a.clear], "config": self.net.config, "live": self.a.live}, t)
+        for wait in (0.2, 1, 5, 20, 60, 0):  # somebody may be reading the old one: a virus scanner, a program that judges it
+            try:
+                t.replace(self.dir / name)
+                return
+            except PermissionError:
+                if not wait:
+                    raise
+                time.sleep(wait)
 
     def rate(self):
         """Warm-up, full rate for a third of the time, then half a cosine. The clock decides; with --steps their number, which makes trials
@@ -298,15 +312,15 @@ class Trainer:
         x = min(1.0, max(0.0, (gone - self.a.full) / (1 - self.a.full)))
         return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * x)))
 
-    def run(self):
-        """True when the budget is spent, False when the run made room for the user."""
+    def run(self, begun=None):
+        """True when the budget is spent, False when the run made room for the user. begun: since when the clock runs."""
         a, name = self.a, self.dir.name
         print(f"{name}: {nets.count(self.net) / 1e6:.2f} M parameters, {nets.operations(self.net) / 1e6:.2f} M operations per step of {self.net.pace} frames, delay {self.delay}, {(a.minutes * 60 - self.spent) / 60:.1f} min to go", flush=True)
         log = open(self.dir / "log.txt", "a", encoding="utf-8")
-        tick, saved = time.time(), time.time()
-        start, first = self.spent, self.step
+        since = saved = time.time()  # since: of the steps alone, for their speed
+        tick, busy, first = begun or since, 0.0, self.step
         total, count = torch.zeros((), device=self.dev), 0
-        norms, cut = collections.deque(maxlen=2000), 0  # sizes of the gradients, and how many were cut down
+        norms, cut, most, sizes = collections.deque(maxlen=2000), 0, 1.0, []  # sizes of the slopes, how many were cut down, to which size, and those still on the card
         while self.spent < a.minutes * 60 and self.step < a.steps:
             if guard.stopped() or (a.yield_ and guard.touched()) or (a.until and self.spent >= a.until * 60):
                 self.save()
@@ -317,19 +331,7 @@ class Trainer:
                 for g in o.param_groups:
                     g["lr"] = self.rate() * g.get("times", 1.0)
             l = self.loss(self.net, self.scene())
-            for o in self.opts:
-                o.zero_grad(set_to_none=True)
-            self.scaler.scale(l).backward()
-            for o in self.opts:
-                self.scaler.unscale_(o)
-            most = float(np.percentile(norms, a.clip)) if a.clip and len(norms) > 50 else 1.0  # Seetharaman et al. 2020
-            size = float(torch.nn.utils.clip_grad_norm_(self.net.parameters(), most))
-            if math.isfinite(size):
-                norms.append(size)
-                cut += size > most
-            for o in self.opts:
-                self.scaler.step(o)
-            self.scaler.update()
+            sizes.append(self.steps(l, most))
             self.step += 1
             total += l.detach()
             count += 1
@@ -337,16 +339,21 @@ class Trainer:
             with torch.no_grad():
                 torch._foreach_lerp_(list(self.mean.parameters()), list(self.net.parameters()), 1 - keep)
             if self.step % 20 == 0:
-                total.item()  # waits for the card, so that the clock is right
-                self.spent += time.time() - tick
-                tick = time.time()
+                past = [v for v in torch.stack(sizes).tolist() if math.isfinite(v)]  # waits for the card, so that the clock is right
+                norms.extend(past)
+                cut += sum(v > most for v in past)
+                sizes.clear()
+                most = float(np.percentile(norms, a.clip)) if a.clip and len(norms) > 50 else 1.0  # Seetharaman et al. 2020
+                now = time.time()
+                self.spent, busy = self.spent + now - tick, busy + now - since
+                tick = since = now
                 self.train_mix.renew()
             if self.step % a.every == 0 or self.step == a.steps or self.spent >= a.minutes * 60:
                 v = self.check()
-                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f}) {(self.spent - start) / max(1, self.step - first) * 1000:.0f} ms/step"
+                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f}) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
-                line += f" gradient {np.median(norms):.2f} ({100 * cut / count:.0f} % cut)"
+                line += f" gradient {np.median(norms) if norms else 0:.2f} ({100 * cut / count:.0f} % cut)"
                 cut = 0
                 if v[0] < self.best:
                     self.best = v[0]
@@ -360,7 +367,7 @@ class Trainer:
                 if time.time() - saved > 120:
                     self.save()
                     saved = time.time()
-                tick = time.time()  # validation is not training and does not count
+                since = time.time()
         self.save()
         clock(name, self.spent)
         print(f"finished: {self.step} steps, {self.spent / 60:.1f} min, best {self.best:.4f}", flush=True)
@@ -408,4 +415,4 @@ def arguments():
 
 
 if __name__ == "__main__":
-    sys.exit(0 if Trainer(arguments().parse_args()).run() else guard.PAUSED)
+    sys.exit(0 if Trainer(arguments().parse_args()).run(START) else guard.PAUSED)

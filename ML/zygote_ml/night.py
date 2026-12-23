@@ -3,6 +3,8 @@
     python -m zygote_ml.night balanced                  one network for every module, Balanced
     python -m zygote_ml.night balanced studio live      then those that look further ahead, and those without latency
     python -m zygote_ml.night balanced --hours 6        the same in another time: every run gets its share
+    python -m zygote_ml.night balanced studio live --rehearsal     all of it with half a minute of training each, under other names, and nothing
+                                                        left behind: what would break at three in the morning breaks here
     ML/runs/stop (an empty file)                        ends everything at the next step, with everything saved
 
 It starts only by hand. Before the first run every network of the plan goes through preflight.py; if a check fails, nothing begins. The same
@@ -10,6 +12,8 @@ command goes on where it was, also after a power cut. A run whose recordings are
 network can do is written to ML/runs/results.txt, next to the network of version 0.1 on the same scenes, with the situations of stress.py."""
 from __future__ import annotations
 
+import collections
+import shutil
 import subprocess
 import sys
 import time
@@ -40,15 +44,18 @@ PLAN = {
              ("wind-grid-live", "wind", L, 35, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 30, "noise-grid-live", "bleed-voice")],
 }
-COMMON = ["--every", "500", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.05"]
+JUDGING = 2.5  # minutes for the figures of one network
+WAITS = (20, 60, 180, 600)  # seconds before a broken run is started again
+COMMON = ["--every", "1000", "--ratio", "0.12", "--clear", "0.5", "--ear", "0.05"]
 
 
 def done(run):
     return (RUNS / run / "done").exists()
 
 
-def possible(task, init):
-    pairs = task not in ("clip", "reverb", "music") or all((CACHE / f"pairs.{task}.{split}.json").exists() for split in ("train", "valid"))
+def possible(task, init, live=False):
+    made = task + "-live" if live and task == "reverb" else task
+    pairs = task not in ("clip", "reverb", "music", "mouth") or all((CACHE / f"pairs.{made}.{split}.json").exists() for split in ("train", "valid"))
     return pairs and (not init or done(init))
 
 
@@ -58,7 +65,7 @@ def checked(plan, say):
     for run, task, arguments, _, _, _ in plan:
         if done(run) or (RUNS / run / "last.pt").exists() or (RUNS / run / "checked").exists():
             continue
-        if not possible(task, ""):
+        if not possible(task, "", "--live" in arguments):
             say(f"{run}: its recordings are still being made, not checked")
             continue
         r = subprocess.run([sys.executable, "-m", "zygote_ml.preflight", task, *COMMON, *arguments], capture_output=True, text=True)
@@ -72,24 +79,56 @@ def checked(plan, say):
     return good
 
 
+def rehearsed(plan):
+    """The same plan under other names, with half a minute for every network."""
+    other = {p[0]: p[0] + "-r" for p in plan}
+    out = []
+    for run, task, arguments, _, init, before in plan:
+        tag = run[len(f"{task}-grid" + ("-live" if "--live" in arguments else "")):]
+        out.append((other[run], task, [*arguments, f"--tag={tag}-r", "--every", "40"], 0.5, other.get(init, init), other.get(before, before)))
+    return out
+
+
+def clean(plan):
+    for run, *_ in plan:
+        shutil.rmtree(RUNS / run, ignore_errors=True)
+        (RUNS / f"{run}.txt").unlink(missing_ok=True)
+
+
 def main():
     words = sys.argv[1:]
+    rehearsal = "--rehearsal" in words
     hours = float(words[words.index("--hours") + 1]) if "--hours" in words else 0.0
     names = [w for w in words if w in PLAN]
     if not names:
         sys.exit("which part of the plan? " + ", ".join(PLAN))
     plan = [p for name in names for p in PLAN[name]]
+    if rehearsal:
+        plan, hours = rehearsed(plan), 0.0
+        clean(plan)
+    results, count = RUNS / ("results-rehearsal.txt" if rehearsal else "results.txt"), "4" if rehearsal else "80"
     scale = hours * 60 / sum(p[3] for p in plan) if hours else 1.0
     say = lambda *a: print(time.strftime("%d.%m. %H:%M"), *a, flush=True)
-    say(f"{len(plan)} networks, {scale * sum(p[3] for p in plan) / 60:.1f} hours of training")
-    if not checked(plan, say):
+    to_do = [p for p in plan if not done(p[0])]
+    minutes, judging = scale * sum(p[3] for p in to_do), JUDGING * len(to_do)
+    say(f"{len(to_do)} networks, {minutes:.0f} minutes of training and {judging:.0f} of judging: until {time.strftime('%d.%m. %H:%M', time.localtime(time.time() + 60 * (minutes + judging)))}")
+    if not rehearsal and not checked(plan, say):
         sys.exit("nothing was started")
+    failed = collections.Counter()
     while not (RUNS / "stop").exists():
-        left = [p for p in plan if not done(p[0])]
+        # A run that breaks (a driver that starts anew, a game that takes the memory of the card) goes on where it was after a while. One that keeps
+        # breaking must not cost the others their night.
+        lost = {p[0] for p in plan if failed[p[0]] > len(WAITS)}
+        lost |= {p[0] for p in plan if p[4] in lost and not done(p[0])}
+        left = [p for p in plan if not done(p[0]) and p[0] not in lost]
         if not left:
-            say("all done")
+            say("all done" + (f", but not {', '.join(sorted(lost))}" if lost else ""))
+            if rehearsal:
+                print(results.read_text(encoding="utf-8"), flush=True)
+                results.unlink()
+                clean(plan)
             return
-        ready = [p for p in left if possible(p[1], p[4])]
+        ready = [p for p in left if possible(p[1], p[4], "--live" in p[2])]
         if not ready:
             time.sleep(30)
             continue
@@ -102,13 +141,15 @@ def main():
             say(f"{run}: paused")
             return
         if r.returncode:
+            failed[run] += 1
             say(f"{run}: ended with code {r.returncode}, see ML/runs/{run}.txt")
-            return
+            time.sleep(WAITS[min(failed[run], len(WAITS)) - 1])
+            continue
         (RUNS / run / "done").write_text(time.strftime("%Y-%m-%d %H:%M"))
-        with open(RUNS / "results.txt", "a", encoding="utf-8") as out:
+        with open(results, "a", encoding="utf-8") as out:
             out.write(f"{time.strftime('%d.%m. %H:%M')} {task}\n")
             out.flush()
-            subprocess.run([sys.executable, "-u", "-m", "zygote_ml.evaluate", task, *([before] if before else []), run, "--count", "80", "--keep"], stdout=out, stderr=subprocess.DEVNULL)
+            subprocess.run([sys.executable, "-u", "-m", "zygote_ml.evaluate", task, *([before] if before else []), run, "--count", count, "--keep"], stdout=out, stderr=subprocess.DEVNULL)
             if task == "noise":
                 subprocess.run([sys.executable, "-u", "-m", "zygote_ml.stress", *([before] if before else []), run], stdout=out, stderr=subprocess.DEVNULL)
         say(f"{run}: done")

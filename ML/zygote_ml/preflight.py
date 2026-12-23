@@ -33,14 +33,15 @@ def db(p):
 
 
 @torch.no_grad()
-def scenes(task, device):
-    m = Mixer(task, "train", device, 11)
+def scenes(task, device, live=False):
+    m = Mixer(task, "train", device, 11, live=live)
     n = 16 * FS
     signals = [torch.cat(v) for v in zip(*(m.make(8, n) for _ in range(4)))]
     x, s = signals[0], signals[1]
     names = ("recording", "target", "second version")
+    most = 1.0 if len(signals) == 2 else 1.1  # stored scenes are played at other speeds, and a peak may then lie between two samples
     for name, v in zip(names, signals):
-        check(f"{name} is sound", bool(torch.isfinite(v).all()) and float(v.abs().max()) <= 1.0 and bool((v.pow(2).mean(1) > 1e-9).all()),
+        check(f"{name} is sound", bool(torch.isfinite(v).all()) and float(v.abs().max()) <= most and bool((v.pow(2).mean(1) > 1e-9).all()),
               f"peak {float(v.abs().max()):.2f}, level {db(v.pow(2).mean(1).min()):.0f} to {db(v.pow(2).mean(1).max()):.0f} dB")
     # In step: the cross-correlation of recording and target has its top at 0.
     N = 1 << math.ceil(math.log2(2 * n))
@@ -53,8 +54,10 @@ def scenes(task, device):
     ratio = 10 * torch.log10(s.pow(2).sum(1) / (x - s).pow(2).sum(1).clamp(min=1e-9))
     seen = ratio > -3
     check("target and recording in step", bool((at[seen] == 0).float().mean() > 0.95), f"{int((at[seen] == 0).sum())} of {int(seen.sum())} scenes at 0 samples, the others {sorted(set(at[seen][at[seen] != 0].tolist()))[:6]}")
-    few = float((ratio > 30).float().mean())
-    check("some scenes hold next to no defect", few > 0.02, f"{100 * few:.0f} %; ratio of target to defect {', '.join('%.0f' % v for v in torch.quantile(ratio, torch.tensor([0.1, 0.5, 0.9], device=device)).tolist())} dB (10, 50, 90 %)")
+    # Counted on many short ones, and where the signal processing has been before on what it was given.
+    q = torch.cat([10 * torch.log10(v[1].pow(2).sum(1) / (v[-1 if len(v) > 2 else 0] - v[1]).pow(2).sum(1).clamp(min=1e-9)) for v in (m.make(16, 2 * FS) for _ in range(12))])
+    few = float((q > 30).float().mean())
+    check("some scenes hold next to no defect", few > 0.03, f"{100 * few:.0f} %; ratio of target to defect {', '.join('%.0f' % v for v in torch.quantile(ratio, torch.tensor([0.1, 0.5, 0.9], device=device)).tolist())} dB (10, 50, 90 %)")
     if task in ("noise", "wind", "reverb"):
         P = torch.cat([torch.stft(v, 4096, 2048, window=torch.hann_window(4096, device=device), return_complex=True).abs().pow(2).sum(2) for v in s.split(4)])
         low = 10 * torch.log10(P[:, : round(47 * 4096 / FS)].sum(1) / P.sum(1))
@@ -84,6 +87,13 @@ def perfect(t):
 def learned(t, steps=60):
     """One set of scenes again and again: whoever cannot learn that by heart has a fault in the loss or in the slopes."""
     scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
+    if t.steps.half:
+        before, scale = [p.detach().clone() for p in t.net.parameters()], t.steps.scale
+        t.steps.scale = torch.full_like(scale, 1e38)
+        size = float(t.steps(t.loss(t.net, scene)))
+        same = all(torch.equal(a, b) for a, b in zip(before, t.net.parameters()))
+        check("an overflow changes nothing", same and not math.isfinite(size) and float(t.steps.scale) < 0.9e38, f"size of the slopes {size}")
+        t.steps.scale = scale
     values = []
     for k in range(steps):
         scene.at, scene.state = 0, None
@@ -92,13 +102,7 @@ def learned(t, steps=60):
                 g["lr"] = 1.5e-3 * min(1.0, (k + 1) / 10)
             o.zero_grad(set_to_none=True)
         l = t.loss(t.net, scene)
-        t.scaler.scale(l).backward()
-        for o in t.opts:
-            t.scaler.unscale_(o)
-        size = float(torch.nn.utils.clip_grad_norm_(t.net.parameters(), 1.0))
-        for o in t.opts:
-            t.scaler.step(o)
-        t.scaler.update()
+        size = float(t.steps(l))
         values.append(float(l))
     still = [n for n, p in t.net.named_parameters() if p.grad is None]
     check("learns one set of scenes by heart", values[-1] < 0.75 * values[0] and math.isfinite(size), f"loss {values[0]:.3f} -> {values[steps // 2]:.3f} -> {values[-1]:.3f}")
@@ -145,7 +149,7 @@ def main():
     a.tag, a.fresh = "-preflight", True
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"{a.task}{' live' if a.live else ''}: width {a.width}, blocks {a.blocks}, across {a.across}, pace {a.pace}, look {a.look}", flush=True)
-    scenes(a.task, device)
+    scenes(a.task, device, a.live)
     t = Trainer(a)
     late = t.delay * HOP + (HOP if a.live else SIZE)
     check("latency", late <= 5120, f"answers for the frame {t.delay} before the newest one, {late} samples at 48 kHz, {late / 48:.1f} ms")

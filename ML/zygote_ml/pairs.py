@@ -4,6 +4,7 @@ reconstruction, the reverberant one after the linear prediction. The plug-in eng
     python -m zygote_ml.pairs clip 12              twelve hours -> ML/cache/pairs.clip.<split>.npy
     python -m zygote_ml.pairs reverb 16
     python -m zygote_ml.pairs music 5
+    python -m zygote_ml.pairs reverb-live 6        for the networks of Live
     python -m zygote_ml.pairs mouth 6              here the first row is the target: the voice without its own clicks
 
 Three rows of 16-bit samples: after the signal processing, the target, the recording as it was. Scenes of 16 s one after the other.
@@ -25,13 +26,14 @@ ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 16
 WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),
         "music": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),  # a prediction takes held notes for echoes: the network decides
+        "reverb-live": (dict(reverbOn=1, reverbEngine=0, quality=0), {"revLinearOnly": 1}),  # the prediction in the frames of Live comes out a little different
         "mouth": (dict(mouthOn=1, mouthEngine=0, mouthReduction=30, mouthRepair=100), {})}  # the small detector and the signal processing
 
 
 def threads() -> int:
-    """What the processor has to spare."""
+    """What the processor has to spare; with ZYREPAIR_STEADY=1 always the number in ZYREPAIR_THREADS."""
     most = int(os.environ.get("ZYREPAIR_THREADS", 3))
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("ZYREPAIR_STEADY") == "1":
         return most
     import ctypes
 
@@ -44,7 +46,7 @@ def threads() -> int:
     time.sleep(1.0)
     b = times()
     idle, total = b[0] - a[0], (b[1] - a[1]) + (b[2] - a[2])
-    return max(1, min(most, int(idle / max(total, 1) * os.cpu_count()) - 2))
+    return max(1, min(most, int(idle / max(total, 1) * os.cpu_count()) - 1))
 
 
 def main():
@@ -56,7 +58,6 @@ def main():
     n = SECONDS * FS
     for split, share in (("train", 1.0), ("valid", 0.04)):
         count = max(16, int(hours * share * 3600 / SECONDS))
-        m = Mixer(task, split, torch.device("cpu"), 20 if split == "train" else 21)
         path, mark = CACHE / f"pairs.{task}.{split}.npy", CACHE / f"pairs.{task}.{split}.progress"
         note = CACHE / f"pairs.{task}.{split}.json"
         if note.exists() and json.loads(note.read_text())["count"] >= count:
@@ -64,21 +65,26 @@ def main():
             continue
         at = int(mark.read_text()) if mark.exists() and path.exists() and np.load(path, mmap_mode="r").shape == (3, count * n) else 0
         out = np.lib.format.open_memmap(path, "r+" if at else "w+", np.int16, (3, count * n))
+        # Mixing is the work of the graphics card if there is one; the processor renders. After a stop: other cuts than the first ones.
+        m = Mixer(task.split("-")[0], split, torch.device("cuda" if torch.cuda.is_available() else "cpu"), (20 if split == "train" else 21) + 2 * at)
         t0, first = time.time(), at
         m.g.manual_seed(1000 + at)
         while at < count:
             free = threads()
             b = min(24, count - at)
             with torch.no_grad():
-                x, s = (torch.cat(v).numpy() for v in zip(*(getattr(m, "raw_" + task)(min(6, b - k), n) for k in range(0, b, 6))))
+                x, s = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(min(3, b - k), n)] for k in range(0, b, 3))))  # three at a time: a training may be using the card
+                torch.cuda.empty_cache()  # while the processor renders, the card belongs to others
             z = render([Job(v, sets=sets, tune=tune) for v in x], free)
             for k in range(b):
                 y = np.zeros(n, np.float32)
                 y[: min(n, len(z[k]))] = np.asarray(z[k])[:n]
                 for row, v in enumerate((y, s[k], x[k])):
                     out[row, (at + k) * n: (at + k + 1) * n] = np.clip(np.round(v * 32767), -32767, 32767)
+            del x, s, z  # not beside the next portion: other programs need the memory
             at += b
-            if at % 120 < 24:
+            m.renew()
+            if at % 96 < 24:
                 out.flush()
                 mark.write_text(str(at))
                 print(f"{split}: {at * SECONDS / 3600:.2f} h of {count * SECONDS / 3600:.1f}, {(at - first) * SECONDS / (time.time() - t0):.0f} times faster than it plays, {free} threads", flush=True)

@@ -512,6 +512,8 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
             return;
         }
         Shares shares { (float) ZR_TUNED (hyNoiseUnsure, 0.2), (float) ZR_TUNED (hyNoiseSure, 0.8), (float) ZR_TUNED (hyNoiseRange, 4.0) };
+        if (stage.knowsAllVoices())
+            shares = trustedShares();
         if (alone)
             shares.unsure = shares.sure = 0.0f;
         shares.unsure = std::max (shares.unsure, whisper);

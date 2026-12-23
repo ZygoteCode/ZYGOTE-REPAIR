@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/Tune.h"
 #include "DSP/Modules/Module.h"
 #include "DSP/Neural/Features.h"
 #include "DSP/Neural/Network.h"
@@ -128,6 +129,9 @@ protected:
     {
         float unsure = 0.2f, sure = 0.8f, range = 4.0f;
     };
+    /** Beside a network of version 0.2 the signal processing has little to add: on 16 recordings the network alone gained 8.5 dB, with the shares
+        that were best for the network of 0.1 only 7.0, with these 8.3. */
+    [[nodiscard]] static Shares trustedShares() noexcept { return { (float) ZR_TUNED (hyTrustUnsure, 0.1), (float) ZR_TUNED (hyTrustSure, 0.1), 4.0f }; }
     /** Hybrid: network and DSP answer the same frame, and their errors have little in common. Where the DSP takes away next to
         nothing the voice stands clear of the defect, and its answer is the safer one; where it takes away much, the network
         knows better what belongs to a voice. repair (frame) is the DSP of the module. */

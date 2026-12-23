@@ -2,8 +2,9 @@
 
     python -m zygote_ml.evaluate noise noise-grid noise-voice-whisper [--count 40]
 
-Prints for every run the mean gain in error (dB), PESQ and ESTOI against the untouched recording; with --keep the figures of every
-scene go to ML/runs/<run>/judged.json."""
+Prints for every run the mean gain in error (dB), PESQ and ESTOI against the untouched recording, and what is left of the scenes that hold
+next to no defect: the error a network adds to a good recording. For De-Clip and De-Reverb "untouched" is what the signal processing made of it.
+With --keep the figures of every scene go to ML/runs/<run>/judged.json."""
 from __future__ import annotations
 
 import argparse
@@ -39,7 +40,7 @@ def judge(job):
             return float("nan")
 
     i = [stoi(low[1], a, 16000, extended=True) for a in (low[0], low[2])]
-    return err(x) - err(y), p(low[2]) - p(low[0]), i[1] - i[0]
+    return err(x) - err(y), p(low[2]) - p(low[0]), i[1] - i[0], err(y)
 
 
 def answer(run, mix, more, dev):
@@ -82,14 +83,15 @@ def respond(net, chain, mix, more=()):
 
 
 @torch.no_grad()
-def scenes(task, count, dev, seed=77):
+def scenes(task, count, dev, seed=77, live=False):
     """The same scenes for every network: made once and kept, so that the figures of different days, and of networks that learned from
     different mixtures, can be compared. To get others remove ML/cache/judged.*"""
     from .mixer import CACHE, Mixer
-    path = CACHE / f"judged.{task}.{seed}.npy"
+    live = live and (CACHE / f"pairs.{task}-live.valid.json").exists()
+    path = CACHE / f"judged.{task}{'-live' if live else ''}.{seed}.npy"
     x = np.load(path) if path.exists() else None
     if x is None or x.shape[1] < count:
-        m = Mixer(task, "valid", dev, seed)
+        m = Mixer(task, "valid", dev, seed, live=live)
         parts = [m.make(4, SECONDS * 48000) for _ in range(max(80, count) // 4)]
         x = np.stack([(torch.cat(v) * 32767).round().clamp(-32767, 32767).short().cpu().numpy() for v in zip(*parts)])
         np.save(path, x)
@@ -106,13 +108,15 @@ def main():
     a = p.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     with torch.no_grad():
-        mix, target, more = scenes(a.task, a.count, dev)
+        mix, target, more = scenes(a.task, a.count, dev, live="-live" in a.runs[-1])
     x, s = mix.cpu().numpy(), target.cpu().numpy()
     with ProcessPoolExecutor(5) as ex:
         for run in a.runs:
             y = answer(run, mix, more, dev).cpu().numpy()
             r = np.array(list(ex.map(judge, [(x[k], s[k], y[k]) for k in range(len(x))])))
-            print("%-28s error %+6.2f dB (worst %+5.1f)  PESQ %+.3f  ESTOI %+.4f" % (run, r[:, 0].mean(), r[:, 0].min(), np.nanmean(r[:, 1]), r[:, 2].mean()), flush=True)
+            first = (more[-1] if more else mix).cpu().numpy()
+            good = 10 * np.log10(np.sum(s ** 2, 1) / (np.sum((first - s) ** 2, 1) + 1e-9)) > 30
+            print("%-28s error %+6.2f dB (worst %+5.1f)  PESQ %+.3f  ESTOI %+.4f | %d good recordings keep an error of %.1f dB" % (run, r[:, 0].mean(), r[:, 0].min(), np.nanmean(r[:, 1]), r[:, 2].mean(), good.sum(), r[good, 3].mean() if good.any() else float("nan")), flush=True)
             if a.keep:
                 (RUNS / run / "judged.json").write_text(json.dumps({"task": a.task, "scenes": r.tolist(), "mean": np.nanmean(r, 0).tolist()}))
 

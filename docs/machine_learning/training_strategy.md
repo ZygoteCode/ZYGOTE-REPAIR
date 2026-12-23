@@ -37,7 +37,7 @@ I pesi sono pochi e si usano 32 volte per frame, quindi restano nella cache del 
 
 La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2 l'ordine è: difetti dei dati, prove brevi con una cosa cambiata alla volta, controllo automatico di ogni rete, e solo dopo l'addestramento, avviato a mano.
 
-**Difetti dei dati trovati prima.** Le voci "pulite" portavano rimbombo, colpi d'aria delle esplosive e stanze: tabella in [dataset_registry](../datasets/dataset_registry.md). Altri dieci:
+**Difetti dei dati trovati prima.** Le voci "pulite" portavano rimbombo, colpi d'aria delle esplosive e stanze: tabella in [dataset_registry](../datasets/dataset_registry.md). Gli altri:
 
 | Difetto | Misura | Rimedio |
 |---|---|---|
@@ -49,7 +49,11 @@ La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2
 | De-Plosive lasciava agire la rete solo sui colpi forti e sulle frequenze più basse | PESQ +1,29 con i limiti, +1,56 senza (24 registrazioni, rete della 0.1) | per le reti nuove tutte le frequenze, inizio 6 dB prima, rilascio più lento: +1,55 e nessuna registrazione peggiore |
 | le voci di riferimento hanno rumori di bocca propri | 120-160 al minuto | bersaglio ripulito dal rilevatore piccolo di Mouth De-Click (`pairs.py mouth`) |
 | finestra di analisi spostata di mezzo campione fra addestramento e motore | −56 dB | uguale nei due |
-| **da correggere:** le stanze calcolate gonfiano i bassi | fra 75 e 125 Hz +9,5 dB nella mediana e +20 dB nel decimo peggiore, contro da −1,5 a +5,7 delle stanze misurate | riportarle ai valori misurati, poi rifare le coppie di riverbero e musica |
+| le stanze calcolate gonfiavano i bassi | fra 75 e 125 Hz +9,5 dB nella mediana e +20 dB nel decimo peggiore, contro da −1,5 a +5,7 delle stanze misurate | ognuna prende i bassi di una stanza misurata, con un filtro a fase minima (`rooms.grounded`): ora +1,3 dB e +7,3. Una stanza su tre è misurata. Coppie di riverbero e musica rifatte |
+| De-Reverb con il motore Neural: la rete riceve due volte la registrazione, e non lo aveva mai visto | | il 15 % delle scene è così |
+| De-Clip: scene suonate più in fretta o più piano, e gli angoli del taglio si smussavano | | le registrazioni tagliate restano com'erano; dove mancano gli acuti, mancavano alla voce prima del taglio |
+| Hybrid di De-Noise e De-Wind usava accanto alle reti nuove le quote della 0.1 | 7,0 dB contro gli 8,5 della rete da sola (16 registrazioni, pilota) | quote proprie per le reti nuove: 8,3 |
+| un trabocco a 16 bit nelle pendenze di un ottimizzatore scriveva valori non numerici nei pesi dell'altro | in prova: tutte le matrici perse in un solo passo | `steps.py`: un passo traboccato da qualunque parte non cambia nulla; gli altri passi sono identici bit per bit a prima |
 | clip di addestramento "sorelle" di quelle di prova: stesso autore, titolo quasi uguale | 1 192 clip | tolte: avrebbero abbellito le nostre cifre |
 
 **Il modello dell'orecchio era tarato troppo piano.** La perdita comprende un modello semplice dell'udito, scritto da zero sulla descrizione di ITU-T P.862 (`ear.py`). Con il livello sbagliato il rumore residuo nelle pause finiva sotto la soglia di udibilità, e nessuno imparava a toglierlo. Ora le due voci
@@ -70,6 +74,10 @@ passano per il passa-alto e l'allineamento di livello della misura; confronto co
 Conseguenza da dichiarare: una parte del guadagno in PESQ ed ESTOI viene dal fatto che la rete è addestrata su queste misure. Per questo le tabelle portano sempre anche l'errore in dB, e l'ultima parola è dell'ascolto.
 
 **`preflight.py`** controlla ogni rete in due minuti: scene finite e non sovraccariche, bersaglio e registrazione allineati al campione, niente rimbombo nel bersaglio, stessa risposta a pezzi e tutta insieme, 16 bit contro 32, una scena imparata a memoria, ripresa dopo un'interruzione.
+
+**`night.py --rehearsal`** percorre tutta la notte con mezzo minuto per rete, sotto altri nomi: caricamento, pesi di partenza presi dalla rete precedente, addestramento, cifre, situazioni difficili. Quello che si romperebbe alle tre di notte si rompe lì.
+
+**L'orologio conta tutto**, anche caricamento e validazione: un addestramento finisce quando ha promesso. Se il computer è occupato i passi sono meno, i minuti no.
 
 **`stress.py`** cerca le situazioni in cui una rete fa danni e la media non lo dice: sussurro, voce robotica, canto, due persone, risate, respiri, telefono, voce bassissima, registrazione pulita. Una rete nuova entra solo se non perde più voce della precedente.
 
