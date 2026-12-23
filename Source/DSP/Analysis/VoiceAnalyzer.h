@@ -28,6 +28,7 @@ struct VoiceFrame
     float lowRatioDb = 0.0f;                 // 20 .. 160 Hz against 200 Hz .. 4 kHz
     float coherenceLow = 1.0f;               // inter-channel coherence below 400 Hz (1 for mono)
     float partials = 0.0f;                   // effective number of harmonics below 3.4 kHz: 1 for a drum, 4 .. 15 for a voice
+    float whisper = 0.0f;                    // 0..1, somebody speaks, but hardly ever with a pitch (slow)
     std::array<float, kBands> bandDb {};     // band levels
     std::array<float, kBands> bandFloorDb {};// band noise floors
 };
@@ -92,6 +93,7 @@ private:
     double cohXX = 0.0, cohYY = 0.0, cohXY = 0.0;
     bool stereo = false;
     double speechHold = 0.0;
+    double activeTime = 0.0, voicedTime = 0.0; // seconds, with a memory of eight active ones
 };
 
 } // namespace zygote::repair

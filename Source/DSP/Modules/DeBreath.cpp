@@ -190,7 +190,8 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     const double sensitivity = p.unit (Param::BreathSensitivity), protect = p.unit (Param::BreathVoice);
     plan[(std::size_t) (frame & (kFrames - 1))] = 0.0f;
 
-    const double evidence = probability * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
+    // To this module whispered words are breaths: it keeps still while somebody whispers.
+    const double evidence = probability * (1.0 - v.whisper) * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
     const double begin = std::clamp (1.0 - sensitivity, 0.04, 0.96), keep = ZR_TUNED (brKeep, 0.5) * begin;
     const bool voice = v.voicing > 0.45f && v.active > 0.5f && probability < 0.5;
 

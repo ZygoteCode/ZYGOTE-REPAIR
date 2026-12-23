@@ -77,6 +77,7 @@ void VoiceAnalyzer::reset() noexcept
     speechLevel = -22.0; // assumed until a voice has been heard
     firstLevel = -120.0;
     speechHold = 0.0;
+    activeTime = voicedTime = 0.0;
     cohXX = cohYY = cohXY = 0.0;
     stereo = false;
 }
@@ -229,6 +230,16 @@ void VoiceAnalyzer::analyse() noexcept
     estimatePitch (f, total);
     voicedFrames += f.voicing > 0.5f && f.partials > 1.5f ? 1 : 0;
 
+    // Whispering: something speaks, but hardly ever with a pitch (share 0; other voices have a fifth to nine tenths). Only active
+    // time counts, so that pauses say nothing.
+    if (f.active > 0.5f)
+    {
+        const double step = hop / fs, keep = std::exp (-step / 8.0);
+        activeTime = activeTime * keep + step;
+        voicedTime = voicedTime * keep + (f.voicing > 0.5f && f.partials > 1.3f ? step : 0.0);
+    }
+    f.whisper = (float) (smoothstep (activeTime, 1.0, 2.0) * (1.0 - smoothstep (voicedTime / std::max (activeTime, 0.1), 0.04, 0.15)));
+
     // Onset of the voice range against the frames 16 .. 32 ms earlier.
     {
         const auto voiceRange = [] (const VoiceFrame& v) {
@@ -259,6 +270,11 @@ void VoiceAnalyzer::analyse() noexcept
                 speechLevel = firstLevel;
         }
         speechHold = 1.0;
+    }
+    else if (f.whisper > 0.5f && f.active > 0.5f)
+    {
+        const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));
+        speechLevel += rate * f.whisper * (f.levelDb - speechLevel);
     }
     f.speechLevelDb = (float) speechLevel;
 

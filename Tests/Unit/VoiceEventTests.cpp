@@ -232,3 +232,30 @@ TEST_CASE ("The voice event modules do not allocate while processing", "[deplosi
         CHECK (count == 0);
     }
 }
+
+TEST_CASE ("A whisper is no row of breaths, and its consonants are no sharp S", "[debreath][deess][whisper]")
+{
+    const double fs = 48000.0;
+    const int n = samples (9.0, fs), from = samples (3.0, fs);
+    // Syllables of noise around two formants, some with a brighter beginning, and nothing with a pitch.
+    std::vector<float> whisper ((size_t) n, 0.0f);
+    for (int k = 0; 0.32 * k + 0.25 < 9.0; ++k)
+    {
+        const int at = samples (0.32 * k + 0.02, fs);
+        burst (whisper, at, samples (0.2, fs), 700.0 + 150.0 * (k % 4), 500.0, fs, 0.05f, (std::uint32_t) (100 + k));
+        burst (whisper, at, samples (0.2, fs), 1900.0 + 200.0 * (k % 3), 900.0, fs, 0.04f, (std::uint32_t) (200 + k));
+        if (k % 3 == 0)
+            burst (whisper, at, samples (0.09, fs), 6000.0, 2500.0, fs, 0.08f, (std::uint32_t) (300 + k));
+    }
+    const auto change = [&] (const std::vector<float>& x, Param on) {
+        const auto y = render (with ({ { on, 1 } }), x, x, fs);
+        std::vector<float> d ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            d[(size_t) i] = y.left[(size_t) i] - x[(size_t) i];
+        return rmsDb (d, from, n) - rmsDb (x, from, n);
+    };
+    const double breath = change (whisper, Param::BreathOn), ess = change (whisper, Param::EssOn);
+    INFO ("change of the whisper: De-Breath " << breath << " dB, De-Ess " << ess << " dB");
+    CHECK (breath < -60.0);
+    CHECK (ess < -10.0);
+}

@@ -49,12 +49,13 @@ double EssCurve::reduction (double highDb, double bodyDb, double noiseDb, const 
 namespace
 {
 /** Settings of the sibilance engine that belong to the controls of this plug-in. */
-dsp::ZydaParameters zydaSettings (const ParamSet& p, Quality q, bool linked) noexcept
+dsp::ZydaParameters zydaSettings (const ParamSet& p, Quality q, bool linked, double whisper = 0.0) noexcept
 {
     dsp::ZydaParameters z;
     const bool leveler = p.choice (Param::EssMode) == 0;
     z.leveler = leveler;
-    z.levelerTargetDb = p.get (Param::EssTarget);
+    // A whisper has weak vowels and strong consonants by nature: against them every S would be too loud.
+    z.levelerTargetDb = std::min (0.0, p.get (Param::EssTarget) + 9.0 * whisper);
     z.levelerEvenness = p.get (Param::EssEvenness);
     z.levelerLiftDb = p.get (Param::EssLift);
     z.levelerLookahead = p.choice (Param::EssAhead) == 1 ? dsp::LevelerLookahead::Ms300 : dsp::LevelerLookahead::Off;
@@ -64,7 +65,7 @@ dsp::ZydaParameters zydaSettings (const ParamSet& p, Quality q, bool linked) noe
     z.lookaheadCustomMs = p.get (Param::EssLookahead);
     z.thresholdDb = p.get (Param::EssThreshold);
     z.ratio = p.get (Param::EssRatio);
-    z.rangeDb = z.maxReductionDb = p.get (Param::EssRange);
+    z.rangeDb = z.maxReductionDb = p.get (Param::EssRange) * (1.0 - 0.6 * whisper);
     z.attackMs = p.get (Param::EssAttack);
     z.releaseMs = p.get (Param::EssRelease);
     z.sensitivity = p.get (Param::EssSensitivity);
@@ -136,7 +137,7 @@ void DeEss::processZyda (float* const* x, int channels, int n, const ModuleConte
             for (int i = 0; i < n; ++i)
                 d[i] = (float) ch.high2.process (ch.high1.process (x[c][i]).hp).hp;
         }
-    zyda->setParameters (zydaSettings (p, context.quality, context.linked));
+    zyda->setParameters (zydaSettings (p, context.quality, context.linked, context.voice->at (context.inputTime).whisper));
     // The engine is ready for two channels. A single one is given twice: equal channels cost it no more than one.
     if (channels == 1)
         std::copy (x[0], x[0] + n, twin.begin());

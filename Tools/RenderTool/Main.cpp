@@ -304,7 +304,7 @@ static int runJob (const std::vector<std::string>& args)
     if (! frames.empty())
     {
         // Frames of the shared voice analysis, raw 32-bit floats in the order of VoiceFrame.
-        static_assert (sizeof (VoiceFrame) == (15 + 2 * VoiceFrame::kBands) * sizeof (float));
+        static_assert (sizeof (VoiceFrame) == (16 + 2 * VoiceFrame::kBands) * sizeof (float));
         std::ofstream os (frames, std::ios::binary);
         const auto& v = engine.voice();
         for (std::int64_t f = std::max<std::int64_t> (0, v.frameCount() - 4000); f < v.frameCount(); ++f)

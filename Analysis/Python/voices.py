@@ -67,6 +67,31 @@ def mixed(a):
     return (t + n * 0.08 * 10 ** (-distance / 20) / D.rms(n)).astype(np.float32), t.astype(np.float32)
 
 
+def breaths(nets):
+    """Natural breaths 16 to 26 dB below the voice: how much does the module lower them? (dB, median of eight voices)"""
+    items = []
+    for k in range(8):
+        x = np.asarray(S.voice(["any"], 300 + k, 6.0, breathless=True), np.float64)
+        r = np.random.default_rng(k)
+        b = np.asarray(D.breaths(x, r, 3, (-26, -16))[0], np.float64)
+        n = np.asarray(S.surroundings("roomtone", len(x), r), np.float64)[: len(x)]
+        items.append((x, b, n * D.active_rms(x) / D.rms(n)))
+    rows = []
+    for distance in (50, 35, 25):
+        cells = []
+        for _, m in MODES:
+            mixes = [(x + b + n * 10 ** (-distance / 20)).astype(np.float32) for x, b, n in items]
+            out, q = render([Job(y, sets={"noiseOn": 1, "noiseReduction": 24, "noiseMode": m}, nets=nets, repeat=2) for y in mixes], 3), []
+            for (x, b, n), y, o in zip(items, mixes, out):
+                e = np.convolve(b ** 2, np.ones(2400) / 2400, "same")
+                on = e > 0.05 * e.max()
+                q.append(10 * np.log10(np.sum(o[on].astype(float) ** 2) / np.sum(y[on].astype(float) ** 2)))
+            cells.append(float(np.median(q)))
+        rows.append((distance, cells))
+        print("breaths, noise %2d dB below the voice: " % distance + "   ".join("%s %+.1f dB" % (m, c) for (m, _), c in zip(MODES, cells)), flush=True)
+    return rows
+
+
 def main():
     own = [a for a in sys.argv[1:] if a.endswith(".zrn")]
     parts = [a for a in sys.argv[1:] if not a.endswith(".zrn")]
@@ -81,12 +106,18 @@ def main():
         cells = [(r[j, i, :, 0].mean(), r[j, i, :, 0].min(), np.nanmean(r[j, i, :, 1]), np.nanmean(r[j, i, :, 2])) for j in range(len(MODES))]
         rows.append((k, cells))
         print("%-22s" % k, "   ".join("%s %+5.1f (%+5.1f) %+.2f %+.3f" % (m, *c) for (m, _), c in zip(MODES, cells)), flush=True)
-    if len(sys.argv) > 1:
+    if parts:
+        return
+    kept = breaths(nets)
+    if own:
         return
     d = ["# De-Noise con voci insolite", "", "Una rete addestrata su frasi lette può scambiare un sussurro per rumore. Qui ogni tipo di voce è mescolato con quattro rumori (ventola e computer 20 dB sotto, strada 14, fruscio 26);",
          "deve restare tutto tranne il rumore: entrambe le persone, la chiesa attorno alla voce, la distorsione del microfono. Riduzione 24 dB (`Analysis/Python/voices.py`).",
          "In ogni casella: errore dB, fra parentesi il peggiore dei quattro, poi PESQ ed ESTOI.", "", "| Voce | DSP | Neural | Hybrid |", "|---|---|---|---|"]
     d += ["| %s | %s |" % (ITALIAN[k], " | ".join("%+.1f (%+.1f), %+.2f, %+.3f" % c for c in cells)) for k, cells in rows]
+    d += ["", "## Respiri", "", "I respiri naturali appartengono a chi parla: abbassarli è compito di De-Breath, non di De-Noise. Quanto scendono (dB, mediana di otto voci, respiri 16-26 dB sotto la voce):", "",
+          "| Rumore sotto la voce | DSP | Neural | Hybrid |", "|---|---|---|---|"]
+    d += ["| %d dB | %s |" % (k, " | ".join("%+.1f" % c for c in cells)) for k, cells in kept]
     (ROOT / "docs" / "validation" / "voice_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
 
 
