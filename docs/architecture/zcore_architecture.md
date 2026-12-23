@@ -54,7 +54,8 @@ una copia, in un thread a bassa priorità, con **motori propri**; il plug-in in 
 1. Un tipo di difetto dopo l'altro, nell'ordine della catena: il rilevatore del suo modulo lo misura **sulla registrazione già riparata dai
    passi precedenti**. Così il crackle non passa per click, il rumble per rumore, i picchi tagliati per rumori di bocca. Due eccezioni:
    il crackle prima dei click, e la stanza prima del rumore, che ne coprirebbe la fine della coda.
-   Aria a folate brevi (meno del 68 % del tempo) si guarda prima come esplosive, e il vento si misura di nuovo su ciò che resta: la rete del vento toglierebbe anche quelle, e la diagnosi sarebbe sbagliata.
+   Le raffiche di vento sporgono al più di 16 dB dalla mediana di ciò che De-Wind toglie, il soffio di una P di 23 e oltre. Sopra 18 dB si cercano prima le esplosive, poi di nuovo il vento in ciò che resta: la
+   rete del vento toglierebbe anche quelle, e la diagnosi sarebbe sbagliata.
 2. La misura diventa una gravità da 0 a 1 con quattro punti (niente, lieve, chiaro, forte) presi da voci pulite e da difetti graduati.
 3. Le impostazioni seguono dalla misura, non solo dalla presenza: 28 dB di distanza dal rumore chiedono un'altra riduzione che 40.
 4. La catena proposta si esegue per intero una volta: latenza vera, carico misurato su quel computer, e la stessa misura sul risultato. Ciò che

@@ -1,6 +1,6 @@
 # Assistente: trova i difetti, e le sue proposte servono?
 
-164 registrazioni di 9 s; un'analisi costa 6.3 s di processore.
+164 registrazioni di 9 s; un'analisi costa 7.6 s di processore.
 Voci pulite: in media 1.2 moduli proposti; l'intera proposta cambia la voce di -53 dB (mediana), -12 dB al massimo.
 
 Per ogni difetto tre gradi. *Trovato*: quante volte propone il modulo giusto. *Gravità*: letta prima e dopo la catena proposta. *Effetto*: errore contro la voce
@@ -21,12 +21,12 @@ le voci li hanno davvero). Generato da `Analysis/Python/assistant.py`.
 | De-Hum | lieve | 2/4 | 0.13 → 0.00 | +5.4 | +0.04 | 0/20 | 1/132 |
 | De-Hum | chiaro | 3/4 | 0.43 → 0.00 | +10.4 | +0.33 | 0/20 | 1/132 |
 | De-Hum | forte | 4/4 | 0.98 → 0.16 | +22.0 | +1.33 | 0/20 | 1/132 |
-| De-Wind | lieve | 4/4 | 0.29 → 0.10 | +8.1 | +0.43 | 7/20 | 41/132 |
-| De-Wind | chiaro | 4/4 | 0.69 → 0.06 | +11.7 | +1.25 | 7/20 | 41/132 |
-| De-Wind | forte | 4/4 | 0.99 → 0.01 | +11.3 | +1.46 | 7/20 | 41/132 |
+| De-Wind | lieve | 4/4 | 0.29 → 0.10 | +8.1 | +0.43 | 7/20 | 36/132 |
+| De-Wind | chiaro | 4/4 | 0.69 → 0.06 | +11.7 | +1.25 | 7/20 | 36/132 |
+| De-Wind | forte | 4/4 | 0.99 → 0.01 | +11.3 | +1.46 | 7/20 | 36/132 |
 | De-Plosive | lieve | 2/4 | 0.15 → 0.00 | +7.6 | +0.23 | 1/20 | 2/132 |
-| De-Plosive | chiaro | 0/4 | 0.00 → 0.00 | +0.0 | +0.00 | 1/20 | 2/132 |
-| De-Plosive | forte | 0/4 | 0.00 → 0.00 | +0.0 | +0.00 | 1/20 | 2/132 |
+| De-Plosive | chiaro | 2/4 | 0.39 → 0.00 | +8.5 | +0.48 | 1/20 | 2/132 |
+| De-Plosive | forte | 3/4 | 0.75 → 0.00 | +14.5 | +0.64 | 1/20 | 2/132 |
 | De-Bleed | lieve | 4/4 | 0.41 → 0.02 | +3.2 | +0.99 | 0/20 | 0/132 |
 | De-Bleed | chiaro | 4/4 | 0.67 → 0.11 | +8.7 | +1.72 | 0/20 | 0/132 |
 | De-Bleed | forte | 4/4 | 0.95 → 0.20 | +11.0 | +1.79 | 0/20 | 0/132 |
@@ -39,9 +39,9 @@ le voci li hanno davvero). Generato da `Analysis/Python/assistant.py`.
 | Mouth De-Click | lieve | 0/4 | 0.09 → 0.09 | +0.0 | +0.00 | 0/20 | 7/132 |
 | Mouth De-Click | chiaro | 4/4 | 0.62 → 0.03 | +3.0 | +0.39 | 0/20 | 7/132 |
 | Mouth De-Click | forte | 4/4 | 0.97 → 0.52 | +4.4 | +0.58 | 0/20 | 7/132 |
-| De-Breath | lieve | 0/4 | 0.07 → 0.07 | +0.0 | +0.00 | 2/20 | 12/132 |
-| De-Breath | chiaro | 2/4 | 0.35 → 0.22 | +2.8 | +0.02 | 2/20 | 12/132 |
-| De-Breath | forte | 4/4 | 0.86 → 0.24 | +9.9 | +0.09 | 2/20 | 12/132 |
+| De-Breath | lieve | 0/4 | 0.07 → 0.07 | +0.0 | +0.00 | 2/20 | 14/132 |
+| De-Breath | chiaro | 2/4 | 0.35 → 0.22 | +2.8 | +0.02 | 2/20 | 14/132 |
+| De-Breath | forte | 4/4 | 0.86 → 0.24 | +9.9 | +0.09 | 2/20 | 14/132 |
 | De-Ess | lieve | 1/4 | 0.20 → 0.04 | -0.9 | -0.13 | 4/20 | 35/132 |
 | De-Ess | chiaro | 2/4 | 0.42 → 0.00 | +2.0 | -0.23 | 4/20 | 35/132 |
 | De-Ess | forte | 3/4 | 0.61 → 0.00 | +4.6 | +0.01 | 4/20 | 35/132 |

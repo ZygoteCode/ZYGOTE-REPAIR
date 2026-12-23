@@ -287,6 +287,23 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
             removed += d * d;
         }
     r.removedDb = (float) powerToDb (removed / (level * (n - skip) * channels) + 1.0e-12);
+    if (m == ModuleId::DeWind)
+    {
+        const int step = (int) (0.02 * fs);
+        std::vector<float> gusts;
+        for (int t = skip; t + step <= n; t += step)
+        {
+            double power = 1.0e-12;
+            for (int c = 0; c < channels; ++c)
+                for (int j = t; j < t + step; ++j)
+                {
+                    const double d = (double) in[(std::size_t) c][(std::size_t) j] - e.repaired[(std::size_t) c][(std::size_t) j];
+                    power += d * d / (step * channels);
+                }
+            gusts.push_back ((float) powerToDb (power));
+        }
+        r.crest = middle (gusts, 0.97) - middle (gusts);
+    }
     double covered = 0.0;
     std::vector<float> strengths, levels;
     for (const auto& d : events)
@@ -570,9 +587,9 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                     report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
                 auto s = decide (m, e.reading, networks[i] != nullptr && networksKnow (settings), music);
-                // Wind blows most of the time. Air that comes in short bursts is more likely a P or a B: then these are looked for
-                // first, before anything has been taken away, and the wind once more in what they leave.
-                if (m == ModuleId::DeWind && s.use && e.reading.busy < 0.68f && ! bursts)
+                // Gusts of wind stand up to 16 dB above its median, the blast of a P 23 dB and more above whatever rumbles under it.
+                // Then the blasts are looked for first, before anything has been taken away, and the wind once more in what is left.
+                if (m == ModuleId::DeWind && s.use && e.reading.crest > 18.0f && ! bursts)
                 {
                     bursts = true;
                     std::swap (round[k], round[k + 1]);

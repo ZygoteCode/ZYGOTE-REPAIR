@@ -25,6 +25,7 @@ struct DefectReading
     float strength = 0.0f;     // mean severity of the stronger half of the events, 0..1
     float eventDb = -120.0f;   // level of the recording inside the events, against the voice
     float spread = 100.0f;     // clip: distance between the loudest samples, dB; small when a saturation has pressed them together
+    float crest = 0.0f;        // wind: how far the loudest gusts stand above the median of what was removed, dB
     bool blurred = false;      // clip: the recording was resampled or encoded after it had been cut
     float value = 0.0f;        // hum: Hz, reverb: decay in seconds, clip: level in dBFS, noise: dB below the voice, S: dB too strong
 };
