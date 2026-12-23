@@ -2,6 +2,16 @@
 
 Le metriche dicono dove guardare; decide l'orecchio. Queste prove non sono ancora state fatte: qui c'è il protocollo.
 
+## Kit pronto
+
+```powershell
+ML/.venv/Scripts/python.exe Analysis/Python/listening_kit.py
+```
+
+prepara `validation/generated/listening/index.html`: una pagina che suona insieme, allo stesso livello e senza nomi, la registrazione pulita, quella rovinata e ogni
+versione riparata (DSP, rete, insieme). Si passa dall'una all'altra senza salti, si vota da 0 a 100, e solo alla fine la pagina dice quale era quale. Un numero dopo il
+comando moltiplica le prove. Il kit resta sul computer: le voci vengono da raccolte che non si ridistribuiscono.
+
 ## Domande
 
 1. Si preferisce l'originale o il riparato?
