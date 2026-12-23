@@ -13,9 +13,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
 from zr import bench as B, defects as D, material as M, metrics as ME
-from zr.render import Job, render
+from zr.render import Job, networks, render
 
 FS = 48000
+NETS = networks()
 SWITCH = {k: k + "On" for k in ("clip", "click", "crackle", "hum", "wind", "plosive", "mouth", "bleed", "noise", "reverb", "breath", "ess")}
 SETS = ["noise+reverb", "noise+ess", "noise+breath", "click+mouth", "clip+click", "wind+plosive", "bleed+reverb", "bleed+noise", "hum+noise", "noise+breath+ess+plosive+mouth+click+hum"]
 
@@ -83,7 +84,7 @@ def main():
         variants = ([[k] for k in kinds] if len(kinds) < 4 else []) + [kinds]
         for v in variants:
             rows.append((s, "+".join(v) if len(v) < 4 else "all", len(jobs)))
-            jobs += [(Job(y, sets=dict({SWITCH[k]: 1 for k in v}, **more), side=side, repeat=2), y, t) for y, t, side in sc]
+            jobs += [(Job(y, nets=NETS, sets=dict({SWITCH[k]: 1 for k in v}, **more), side=side, repeat=2), y, t) for y, t, side in sc]
     out = render([j for j, _, _ in jobs], 6)
     done = [B.pool().submit(score, y, t, o) for (_, y, t), o in zip(jobs, out)]
     for s, v, at in rows:
