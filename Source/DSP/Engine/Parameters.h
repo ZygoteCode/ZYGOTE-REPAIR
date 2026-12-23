@@ -7,7 +7,8 @@
 namespace zygote::repair
 {
 /** The twelve repair modules. The default processing order is in the parameter table: almost this one, but the wind goes
-    before the plosives, or every gust would look like one. */
+    before the plosives, or every gust would look like one, and the room before the noise: its prediction wants the recording
+    as it came. */
 enum class ModuleId
 {
     DeClip = 0,
