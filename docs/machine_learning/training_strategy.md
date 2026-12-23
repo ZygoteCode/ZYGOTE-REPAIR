@@ -83,6 +83,19 @@ risultato: 180 minuti per il rumore più 45 per le voci insolite, 150 per il riv
 della prima. `python -m zygote_ml.night` le esegue in fila, riprende da dove era dopo un'interruzione, e si ferma se trova
 il file `ML/runs/stop`.
 
+## Che cosa ne è uscito
+
+Misurato nel motore C++ con i pesi interi, su voci, rumori e stanze mai visti dalla rete (errore, PESQ, ESTOI rispetto all'ingresso):
+
+| Rete | Minuti | Passi | Scene | DSP | Rete da sola | Nel prodotto |
+|---|---|---|---|---|---|---|
+| Z-NoiseNet-L | 180 + 47 | 63 900 | 24 rumori registrati | +5,4 / +0,60 / +0,017 | +7,9 / +1,02 / +0,064 | da sola |
+| Z-ReverbNet-L | 16 + 152 | 45 000 | 14 in 7 stanze misurate | +2,8 / +0,66 / +0,072 | +2,8 / +0,86 / +0,093 | sopra la predizione: **+3,8 / +1,11 / +0,105** |
+| Z-WindNet-L | 66 | 15 300 | 12 di vento, 8 di esplosive (sintetici) | +9,6 / +0,52 / +0,002 | +15,6 / +1,30 / +0,049 | da sola |
+
+Lezioni. Le scene lunghe con la memoria continua hanno contato più della durata. Dopo i primi due terzi del tempo l'errore di validazione scende di 0,1 dB o meno: altre ore sugli stessi dati
+renderebbero poco, più voci e più rumori renderebbero di più. E il riverbero è il caso in cui il DSP vale quanto la rete, perché può sottrarre con la fase.
+
 ## Quando una rete entra nel plug-in
 
 1. esportata e verificata ([onnx_pipeline](onnx_pipeline.md));
