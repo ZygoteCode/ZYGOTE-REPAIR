@@ -39,6 +39,7 @@ void DeHum::prepare (double sampleRate, int)
     re.assign ((std::size_t) (kSpectrum / 2 + 1), 0.0f);
     im.assign ((std::size_t) (kSpectrum / 2 + 1), 0.0f);
     average.assign ((std::size_t) (kSpectrum / 2 + 1), 0.0f);
+    pauses.assign ((std::size_t) (kSpectrum / 2 + 1), 0.0f);
     sorted.assign (64, 0.0f);
     local.assign ((std::size_t) kSpectrum, 0.0f);
     fft.prepare (kSpectrum);
@@ -66,6 +67,7 @@ void DeHum::reset() noexcept
     std::fill (history.begin(), history.end(), 0.0f);
     std::fill (ring.begin(), ring.end(), 0.0f);
     std::fill (average.begin(), average.end(), 0.0f);
+    std::fill (pauses.begin(), pauses.end(), 0.0f);
     historyPos = ringPos = decimatorFill = sinceSpectrum = spectra = agree = missing = received = 0;
     candidate = 0.0;
     lastMode = -1;
@@ -459,8 +461,19 @@ void DeHum::detect (const ParamSet& p) noexcept
     const int length = received >= kSpectrum ? kSpectrum : kSpectrum / 2, stride = kSpectrum / length;
     if (received < length)
         return;
+    ++spectra;
+    const float keep = (float) std::min (0.93, 1.0 - 1.0 / spectra);
+    const int bins = kSpectrum / 2 + 1;
+    const auto add = [&] (std::vector<float>& to) {
+        fft.forward (scratch.data(), re.data(), im.data());
+        for (std::size_t i = 0; i < (std::size_t) bins; ++i)
+            to[i] = keep * to[i] + (1.0f - keep) * (re[i] * re[i] + im[i] * im[i]) * (1.0f / (float) kSpectrum);
+    };
     std::fill (scratch.begin(), scratch.end(), 0.0f);
-    // Hum goes on while the voice pauses. Every moment counts by the inverse of its power, so the pauses decide: a hum far
+    for (int i = 0; i < length; ++i)
+        scratch[(std::size_t) i] = ring[(std::size_t) ((ringPos - length + i) & (kSpectrum - 1))] * taper[(std::size_t) (i * stride)] * (float) stride;
+    add (average);
+    // A second look. Hum goes on while the voice pauses. Every moment counts by the inverse of its power, so the pauses decide: a hum far
     // below the voice stands out of them, and what the voice does in between hardly matters.
     {
         const int reach = std::max (4, (int) std::lround (ZR_TUNED (humReach, 0.03) * lowRate));
@@ -491,112 +504,123 @@ void DeHum::detect (const ParamSet& p) noexcept
         for (int i = 0; i < length; ++i)
             scratch[(std::size_t) i] *= level;
     }
-    fft.forward (scratch.data(), re.data(), im.data());
-    ++spectra;
-    const float keep = (float) std::min (0.93, 1.0 - 1.0 / spectra);
-    const int bins = kSpectrum / 2 + 1;
-    for (int k = 0; k < bins; ++k)
-    {
-        const auto i = (std::size_t) k;
-        average[i] = keep * average[i] + (1.0f - keep) * (re[i] * re[i] + im[i] * im[i]) * (1.0f / (float) kSpectrum);
-    }
+    add (pauses);
 
     const double binHz = lowRate / kSpectrum;
     // Until the early short spectra have left the average a line is twice as wide.
     const int skirt = spectra > 30 ? 3 : 6;
-    const auto line = [&] (double f) {
-        // Height of the peak near f over the median of its surroundings and over its own skirts, dB: hum is as narrow
-        // as the window allows, a partial of a voice is not.
-        int k = (int) std::lround (f / binHz);
-        if (k < 20 || k + 19 >= bins)
-            return 0.0;
-        for (const int j : { k - 1, k + 1 })
-            if (average[(std::size_t) j] > average[(std::size_t) k])
-                k = j;
-        int count = 0;
-        for (int j = 6; j <= 17; ++j)
-        {
-            sorted[(std::size_t) count++] = average[(std::size_t) (k - j)];
-            sorted[(std::size_t) count++] = average[(std::size_t) (k + j)];
-        }
-        std::nth_element (sorted.begin(), sorted.begin() + count / 2, sorted.begin() + count);
-        const double around = std::max (sorted[(std::size_t) (count / 2)], 0.5f * (average[(std::size_t) (k - skirt)] + average[(std::size_t) (k + skirt)]));
-        return std::clamp (powerToDb ((double) average[(std::size_t) k] + 1.0e-16) - powerToDb (around + 1.0e-16) - 6.0, 0.0, 45.0);
-    };
-    double best = 0.0, bestHz = 0.0, bestTop = 0.0;
-    int bestLines = 0;
-    // Auto looks for the two mains frequencies only: a held bass note must not be taken for hum.
-    const double centres[2] = { mode == 0 || mode == 1 ? 50.0 : (mode == 2 ? 60.0 : manual), 60.0 };
-    for (int k = 0; k < (mode == 0 ? 2 : 1); ++k)
-        for (double f = centres[k] * 0.985; f <= centres[k] * 1.015; f += 0.04)
-        {
-            double sum = 0.0, top = 0.0;
-            int lines = 0;
-            for (int h = 1; h <= 12 && h * f < 0.38 * lowRate; ++h)
-            {
-                const double v = line (h * f);
-                sum += v / (1.0 + 0.04 * h);
-                lines += v > 4.0 ? 1 : 0;
-                top = std::max (top, h <= 3 ? v : 0.0);
-            }
-            if (sum > best)
-            {
-                best = sum;
-                bestHz = f;
-                bestLines = lines;
-                bestTop = top;
-            }
-        }
-    // Two lines of the comb, or one of the first three standing 22 dB out of its surroundings.
-    const bool comb = bestLines >= 2 && best > ZR_TUNED (humPresent, 10.0);
-    const bool present = comb || bestTop > ZR_TUNED (humSingle, 16.0);
-    if (present)
+    struct Finding
     {
-        // Exact frequency from the interpolated peaks: one of the first three lines is the anchor, the one with which
-        // most of the others agree.
-        const auto peak = [&] (double f) {
+        double hz = 0.0, top = 0.0;
+        bool comb = false, present = false;
+    };
+    const auto search = [&] (const std::vector<float>& average) {
+        const auto line = [&] (double f) {
+            // Height of the peak near f over the median of its surroundings and over its own skirts, dB: hum is as narrow
+            // as the window allows, a partial of a voice is not.
             int k = (int) std::lround (f / binHz);
+            if (k < 20 || k + 19 >= bins)
+                return 0.0;
             for (const int j : { k - 1, k + 1 })
                 if (average[(std::size_t) j] > average[(std::size_t) k])
                     k = j;
-            const double l = powerToDb (average[(std::size_t) (k - 1)] + 1.0e-20), m = powerToDb (average[(std::size_t) k] + 1.0e-20), r = powerToDb (average[(std::size_t) (k + 1)] + 1.0e-20);
-            const double d = l - 2.0 * m + r;
-            return (k + (d < -1.0e-6 ? std::clamp (0.5 * (l - r) / d, -0.5, 0.5) : 0.0)) * binHz;
-        };
-        const auto gather = [&] (double anchor, double& sum, double& weight) {
-            double score = 0.0;
-            for (int h = 1; h <= 12 && h * anchor < 0.38 * lowRate; ++h)
+            int count = 0;
+            for (int j = 6; j <= 17; ++j)
             {
-                const double v = line (h * anchor), at = peak (h * anchor);
-                if (v <= 6.0 || std::abs (at / h - anchor) > 0.03 + 0.1 / h)
-                    continue;
-                score += v;
-                sum += v * h * at;
-                weight += v * h * h;
+                sorted[(std::size_t) count++] = average[(std::size_t) (k - j)];
+                sorted[(std::size_t) count++] = average[(std::size_t) (k + j)];
             }
-            return score;
+            std::nth_element (sorted.begin(), sorted.begin() + count / 2, sorted.begin() + count);
+            const double around = std::max (sorted[(std::size_t) (count / 2)], 0.5f * (average[(std::size_t) (k - skirt)] + average[(std::size_t) (k + skirt)]));
+            return std::clamp (powerToDb ((double) average[(std::size_t) k] + 1.0e-16) - powerToDb (around + 1.0e-16) - 6.0, 0.0, 45.0);
         };
-        double sum = 0.0, weight = 0.0, score = 0.0;
-        for (int h = 1; h <= 3; ++h)
+        double best = 0.0, bestHz = 0.0, bestTop = 0.0;
+        int bestLines = 0;
+        // Auto looks for the two mains frequencies only: a held bass note must not be taken for hum.
+        const double centres[2] = { mode == 0 || mode == 1 ? 50.0 : (mode == 2 ? 60.0 : manual), 60.0 };
+        for (int k = 0; k < (mode == 0 ? 2 : 1); ++k)
+            for (double f = centres[k] * 0.985; f <= centres[k] * 1.015; f += 0.04)
+            {
+                double sum = 0.0, top = 0.0;
+                int lines = 0;
+                for (int h = 1; h <= 12 && h * f < 0.38 * lowRate; ++h)
+                {
+                    const double v = line (h * f);
+                    sum += v / (1.0 + 0.04 * h);
+                    lines += v > 4.0 ? 1 : 0;
+                    top = std::max (top, h <= 3 ? v : 0.0);
+                }
+                if (sum > best)
+                {
+                    best = sum;
+                    bestHz = f;
+                    bestLines = lines;
+                    bestTop = top;
+                }
+            }
+        // Two lines of the comb, or one of the first three standing 22 dB out of its surroundings.
+        const bool comb = bestLines >= 2 && best > ZR_TUNED (humPresent, 10.0);
+        const bool present = comb || bestTop > ZR_TUNED (humSingle, 16.0);
+        if (present)
         {
-            double a = 0.0, b = 0.0;
-            const double v = gather (peak (h * bestHz) / h, a, b) * (1.0 - 0.12 * (h - 1));
-            if (v > score)
+            // Exact frequency from the interpolated peaks: one of the first three lines is the anchor, the one with which
+            // most of the others agree.
+            const auto peak = [&] (double f) {
+                int k = (int) std::lround (f / binHz);
+                for (const int j : { k - 1, k + 1 })
+                    if (average[(std::size_t) j] > average[(std::size_t) k])
+                        k = j;
+                const double l = powerToDb (average[(std::size_t) (k - 1)] + 1.0e-20), m = powerToDb (average[(std::size_t) k] + 1.0e-20), r = powerToDb (average[(std::size_t) (k + 1)] + 1.0e-20);
+                const double d = l - 2.0 * m + r;
+                return (k + (d < -1.0e-6 ? std::clamp (0.5 * (l - r) / d, -0.5, 0.5) : 0.0)) * binHz;
+            };
+            const auto gather = [&] (double anchor, double& sum, double& weight) {
+                double score = 0.0;
+                for (int h = 1; h <= 12 && h * anchor < 0.38 * lowRate; ++h)
+                {
+                    const double v = line (h * anchor), at = peak (h * anchor);
+                    if (v <= 6.0 || std::abs (at / h - anchor) > 0.03 + 0.1 / h)
+                        continue;
+                    score += v;
+                    sum += v * h * at;
+                    weight += v * h * h;
+                }
+                return score;
+            };
+            double sum = 0.0, weight = 0.0, score = 0.0;
+            for (int h = 1; h <= 3; ++h)
             {
-                score = v;
-                sum = a;
-                weight = b;
+                double a = 0.0, b = 0.0;
+                const double v = gather (peak (h * bestHz) / h, a, b) * (1.0 - 0.12 * (h - 1));
+                if (v > score)
+                {
+                    score = v;
+                    sum = a;
+                    weight = b;
+                }
             }
+            if (weight > 0.0)
+                bestHz = std::clamp (sum / weight, bestHz * 0.992, bestHz * 1.008);
         }
-        if (weight > 0.0)
-            bestHz = std::clamp (sum / weight, bestHz * 0.992, bestHz * 1.008);
+        return Finding { bestHz, bestTop, comb, present };
+    };
+    Finding now = search (average);
+    // The pauses alone decide only while nothing else shows a hum: their short pieces blur the frequency a little.
+    const bool fromPauses = ! now.present;
+    if (fromPauses)
+    {
+        now = search (pauses);
+        // The end of a plucked bass note is quiet and steady as well: only the mains frequencies themselves count here.
+        if (mode == 0 && std::min (std::abs (now.hz - 50.0), std::abs (now.hz - 60.0)) > ZR_TUNED (humMains, 0.25))
+            now.present = false;
     }
     if (mode != 0)
     {
-        if (present)
-            candidate = bestHz;
+        if (now.present)
+            candidate = now.hz;
         return;
     }
+    const auto [bestHz, bestTop, comb, present] = now;
     // A single line must also stand still: hum does, to a few hundredths of a hertz; no voice does.
     if (present && std::abs (bestHz - candidate) < (comb ? 0.3 : 0.05))
         ++agree;
@@ -606,7 +630,7 @@ void DeHum::detect (const ParamSet& p) noexcept
         agree = 1;
     }
     missing = present ? 0 : missing + 1;
-    if (present && agree >= (comb ? 3 : (bestTop > 28.0 ? 5 : 12)) && (! found || std::abs (bestHz - hz) > 0.8))
+    if (present && agree >= (comb ? 3 : (bestTop > 28.0 ? 5 : 12)) && (! found || (! fromPauses && std::abs (bestHz - hz) > 0.8)))
         begin (bestHz);
     else if (found && missing > 80)
         found = false;

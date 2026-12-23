@@ -2,6 +2,7 @@
 #include "DSP/Neural/Features.h"
 #include "DSP/Neural/Network.h"
 #include "Support/AllocationCounter.h"
+#include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -148,4 +149,91 @@ TEST_CASE ("Network features: level does not matter, layouts agree, no allocatio
     INFO ("largest change with the level " << same << ", mean difference between the layouts " << layouts);
     CHECK (same < 0.05); // the floor of the logarithm shows in empty bands
     CHECK (layouts < 0.35);
+}
+
+namespace
+{
+/** A network that answers every frame with the same gain: enough to see where the answer goes. */
+std::shared_ptr<const NetworkModel> constantNetwork (float gain)
+{
+    auto m = std::make_shared<NetworkModel>();
+    m->kind = NetworkModel::Kind::Band;
+    m->task = "noise";
+    m->groups = m->layers = 1;
+    const int w = NetworkModel::kUnits;
+    const auto dense = [] (Dense& d, int rows, int cols, float bias) {
+        d.w.size (rows, cols);
+        d.bias.assign ((size_t) rows, bias);
+    };
+    dense (m->enter, w, NetworkModel::kFeatures, 0.0f);
+    dense (m->gains, NetworkModel::kBands, w, std::log (gain / (1.0f - gain)));
+    dense (m->presence, 1, w, 0.0f);
+    m->core.resize (1);
+    auto& g = m->core[0];
+    g.units = w;
+    g.input.size (3 * w, w);
+    g.hidden.size (3 * w, w);
+    g.biasInput.assign ((size_t) (3 * w), 0.0f);
+    g.biasHidden.assign ((size_t) (3 * w), 0.0f);
+    return m;
+}
+}
+
+TEST_CASE ("Neural and hybrid: the answer belongs to the frame the latency says", "[neural][engine]")
+{
+    const double fs = 48000.0;
+    const int n = 96000;
+    const auto clean = voice (n, fs);
+    const auto run = [&] (ParamSet p, int& latency) {
+        RepairEngine engine;
+        p.set (Param::NoiseOn, 1.0);
+        p.set (Param::NoiseReduction, 20.0);
+        engine.setParameters (p);
+        engine.prepare (fs, 256);
+        engine.setNetwork (ModuleId::DeNoise, constantNetwork (0.5f));
+        engine.applyNow();
+        engine.reset();
+        latency = engine.latency();
+        auto left = clean, right = clean;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 256 <= n; at += 256)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 256);
+        }
+        CHECK (counter.allocations() == 0);
+        return left;
+    };
+    // Level of the output against the input delayed by the latency, and what is left after taking that out.
+    const auto compare = [&] (const std::vector<float>& y, int latency, double& gain) {
+        double xy = 0.0, xx = 0.0, yy = 0.0;
+        for (int i = 24000; i < n; ++i)
+        {
+            const double a = clean[(size_t) (i - latency)], b = y[(size_t) i];
+            xy += a * b;
+            xx += a * a;
+            yy += b * b;
+        }
+        gain = xy / xx;
+        return 10.0 * std::log10 ((yy - gain * xy) / yy + 1e-20);
+    };
+    for (const int quality : { 0, 1 })
+    {
+        int latency = 0;
+        double gain = 0.0;
+        // Alone: the reduction limits the network, 20 dB leave a tenth of the input everywhere.
+        const auto neural = run (with ({ { Param::NoiseMode, 4 }, { Param::Quality, quality } }), latency);
+        const double rest = compare (neural, latency, gain);
+        INFO ("quality " << quality << ", latency " << latency << ", gain " << gain << ", rest " << rest << " dB");
+        CHECK (latency == (quality == 0 ? 256 : 1536));
+        CHECK (std::abs (gain - (0.1 + 0.9 * 0.5)) < 0.01);
+        CHECK (rest < -50.0);
+        // Together with the signal processing, which finds nothing to do on a clean voice: its share is four fifths.
+        const auto hybrid = run (with ({ { Param::NoiseMode, 5 }, { Param::Quality, quality } }), latency);
+        const double other = compare (hybrid, latency, gain);
+        INFO ("hybrid: gain " << gain << ", rest " << other << " dB");
+        CHECK (gain > 0.78);
+        CHECK (gain < 0.96);
+        CHECK (other < -14.0); // between the harmonics the shares differ
+    }
 }

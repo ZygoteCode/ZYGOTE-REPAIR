@@ -70,7 +70,7 @@ LIST = f"""
 {V} | Whisper Recording | whisper roomtone=18..26 | noise | Whispering has no pitch: noise is lowered with care. | Strong reduction would eat the whisper itself.
 {V} | Spoken Word | any roomtone=28..36 room=.3..5:4..8 breath=3:-26..-18:8 | noise reverb breath | Stage and poetry: the room is lowered, not removed. | Breaths stay on purpose.
 {V} | Male Voice | male roomtone=26..34 hum=50:32..40 plosive=2:-4..4 | hum plosive noise | Low voices hide hum and pops near their pitch. | A bass voice below 70 Hz: check the low end.
-{V} | Female Voice | female roomtone=26..34 ess=7 breath=3:-28..-20:8 | noise breath ess | Higher voices show S and breaths first. | Very dark voices do not need the De-Ess part.
+{V} | Female Voice | female roomtone=26..34 ess=7 | noise ess | Higher voices show the S first. | Very dark voices do not need the De-Ess part.
 {V} | Bright Voice | bright hiss=28..36 ess=7 mouth=2:-34..-22 | noise mouth ess | Keeps the brightness, lowers what makes it sharp. | Does not darken the voice.
 {V} | Dark Voice | dark brown=24..32 room=.3..5:4..8 | noise reverb | Rumble and room under a dark voice. | Does not add brightness.
 {V} | Intimate Voice | close soft mouth=5:-32..-18 breath=4:-26..-16:8 roomtone=24..30 | noise mouth breath | Very close and quiet: mouth sounds and breath in front. | Breaths stay audible on purpose.
@@ -125,7 +125,7 @@ LIST = f"""
 {C} | Dense Crackle | any crackle=220:.3 | crackle | Heavy crackle of a worn record. | The highs become a little softer.
 {C} | Surface Noise | any crackle=60:.12 tape=20..28 | crackle noise | Crackle and groove noise together. | Rumble: add De-Wind.
 {C} | Recording Glitches | any glitch=3 click=digital:1:.4 | click | Short drop-outs and jumps of a digital transfer. | Gaps above 3 ms stay audible.
-{C} | Transient Repair | any click=thump:1.5:.5 | click[clickMode=Thump] | Knocks on the table or the stand. | A drum is also a knock: not for music.
+{C} | Transient Repair | any click=thump:1.5:.5 | click[clickMode=Thump,clickSize=20] | Knocks on the table or the stand. | A drum is also a knock: not for music.
 {C} | Extreme Click Repair | any click=vinyl:5:.8 crackle=150:.3 click=vinyl:5:.8 | click crackle | Badly scratched material. | Expect losses in the consonants.
 {B} | Natural Breath | any breath=4:-28..-16:7 | breath[breathMode=Natural] | Breaths a little lower, still breathing. | Will not make a voice breathless.
 {B} | Soft Breath | any breath=4:-32..-22:7 | breath[breathMode=Natural,breathSensitivity=60] | Quiet breaths that a compressor would raise. | Needs a quiet room.

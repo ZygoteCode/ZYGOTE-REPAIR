@@ -47,7 +47,29 @@ def _speech(sex, seed, seconds):
     return out[0]
 
 
-def voice(words, seed, seconds):
+@functools.lru_cache(maxsize=64)
+def _sentences(seed, seconds):
+    """Sentences of one speaker with real pauses between them and no breath of their own: whoever lowers the breaths of a
+    recording lowers all of them, and those that belong to the reference would count as damage."""
+    r = np.random.default_rng(seed)
+    speakers = sorted(p for p in (M.DATA / "vctk").iterdir() if p.is_dir())
+    files = sorted(speakers[int(r.integers(len(speakers)))].glob("*.flac"))
+    parts, n = [np.zeros(int(0.5 * FS))], 0
+    while n < seconds * FS:
+        x = M.load(files[int(r.integers(len(files)))])
+        e = np.convolve(x ** 2, np.ones(960) / 960, "same")
+        on = np.flatnonzero(e > e.max() * 1e-3)
+        x = x[max(0, on[0] - 480): on[-1] + 1440].astype(np.float64)
+        x[:480] *= np.linspace(0, 1, 480)
+        x[-960:] *= np.linspace(1, 0, 960)
+        parts += [x, np.zeros(int(r.uniform(0.6, 1.2) * FS))]
+        n = sum(len(p) for p in parts)
+    x = np.concatenate(parts)[: int(seconds * FS)]
+    x = x + 0.001 * D.rms(x) * r.standard_normal(len(x))
+    return (x * 0.08 / D.rms(x)).astype(np.float32)
+
+
+def voice(words, seed, seconds, breathless=False):
     r = np.random.default_rng(seed)
     if "sing" in words:
         files = _singing()
@@ -62,6 +84,8 @@ def voice(words, seed, seconds):
             gate = np.minimum(gate, np.clip((np.abs(np.arange(n) - c) - w) / (0.04 * FS), 0, 1))
         x = x * gate
         x = (x * 0.08 / (D.rms(x) + 1e-9)).astype(np.float32)
+    elif breathless:
+        x = _sentences(seed, seconds)
     else:
         x = _speech("F" if "female" in words else ("M" if "male" in words else None), seed, seconds)
     if "bright" in words:
@@ -173,7 +197,7 @@ def make(recipe, seed, seconds=6.0):
     """(what the plug-in gets, what should come out, side-chain or None)"""
     for k in range(12):  # rare events may be missing by chance: then another recording
         y, t, side = _make(recipe, seed + 100003 * k, seconds)
-        if np.sum((y - t) ** 2) > 1e-7 * np.sum(t ** 2) or "=" not in recipe:
+        if np.sum((y - t) ** 2) > 1e-6 * np.sum(t ** 2) or "=" not in recipe:
             break
     return y, t, side
 
@@ -183,7 +207,7 @@ def _make(recipe, seed, seconds):
     parts = recipe.split()
     words = [p for p in parts if "=" not in p]
     spec = dict(p.split("=", 1) for p in parts if "=" in p)
-    x = voice(words, seed, seconds)
+    x = voice(words, seed, seconds, "breath" in spec)
     n = len(x)
     ref = D.active_rms(x)
     at = lambda a, db: a / (D.rms(a) + 1e-12) * ref * 10 ** (-db / 20)

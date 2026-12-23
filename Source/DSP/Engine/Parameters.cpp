@@ -110,6 +110,16 @@ void ParamSet::set (Param p, double value) noexcept
 bool inUse (Param p, const ParamSet& s) noexcept
 {
     const int ess = s.choice (Param::EssMode); // Leveler, Adaptive, Wide, Split, Spectral, Hybrid
+    // A network alone has one control: how much it may take away. (Without a model the signal processing works in its place,
+    // with all of its controls.)
+    if (p >= Param::NoiseThreshold && p <= Param::NoiseArtifact && s.choice (Param::NoiseMode) == 4)
+        return false;
+    if (p >= Param::ReverbEarly && p <= Param::ReverbArtifact && p != Param::ReverbTail && s.choice (Param::ReverbEngine) == 1)
+        return false;
+    if (p >= Param::WindDetection && p <= Param::WindStereo && p != Param::WindReduction && s.choice (Param::WindEngine) == 1)
+        return false;
+    if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && s.choice (Param::BleedModel) == 3)
+        return false;
     switch (p)
     {
         case Param::ClipThreshold: return ! s.on (Param::ClipAuto);
