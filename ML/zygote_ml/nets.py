@@ -75,21 +75,23 @@ class VoiceNet(nn.Module):
         self.alpha = nn.Linear(256, 1)
         self.config = dict(kind="voice", groups=groups, layers=layers, channels=channels)
 
-    def forward(self, x, low):
-        """x: batch x frames x 121; low: batch x 2 x frames x 128, the lowest bins divided by their running level."""
+    def forward(self, x, low, state=None, keep=False):
+        """x: batch x frames x 121; low: batch x 2 x frames x 128, the lowest bins divided by their running level; one frame
+        more in front of it when the sound goes on from an earlier piece. keep: returns the state as well."""
         import torch.nn.functional as F
-        e1 = torch.relu(self.c1(F.pad(low, (2, 2, 1, 0))))   # 64
+        e1 = torch.relu(self.c1(F.pad(low, (2, 2, 1 - (low.shape[2] - x.shape[1]), 0))))  # 64
         e2 = torch.relu(self.c2(e1))                          # 32
         e3 = torch.relu(self.c3(e2))                          # 16
         b, c, t, f = e3.shape
         h = torch.tanh(self.enter(x) + self.low(e3.permute(0, 2, 1, 3).reshape(b, t, -1)))
-        h, _ = self.core(h)
+        h, first = self.core(h, None if state is None else state[0])
         g, p = torch.sigmoid(self.gains(h)), torch.sigmoid(self.presence(h))
-        d, _ = self.fine(torch.tanh(self.narrow(h)))
+        d, second = self.fine(torch.tanh(self.narrow(h)), None if state is None else state[1])
         q = self.coefficients(d).reshape(b, t, self.ORDER * 2, self.LOW // 4).permute(0, 2, 1, 3)  # 32 wide
         q = torch.tanh(self.expand(torch.cat([q, e2], 1)))
         q = torch.tanh(self.last(torch.cat([q, e1], 1)))
-        return g, p, q.reshape(b, self.ORDER, 2, t, self.LOW), torch.sigmoid(self.alpha(d))
+        out = g, p, q.reshape(b, self.ORDER, 2, t, self.LOW), torch.sigmoid(self.alpha(d))
+        return (*out, (first, second)) if keep else out
 
 
 def build(config):

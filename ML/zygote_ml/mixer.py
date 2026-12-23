@@ -44,6 +44,21 @@ class Pool:
         i = torch.randint(0, len(self.data) - length, (batch, 1), device=self.device, generator=g)
         return self.data[i + torch.arange(length, device=self.device)].float() / 32768
 
+    def varied(self, batch, length, g, share=0.6, reach=0.27, taps=6):
+        """The same, but a share of the pieces runs up to a fifth faster or slower: other pitches and other vocal tracts
+        than those of the recorded speakers. Windowed sinc with 2 x taps points."""
+        u = lambda n: torch.rand(n, 1, device=self.device, generator=g)
+        r = torch.where(u(batch) < share, 2 ** ((2 * u(batch) - 1) * reach), torch.ones(batch, 1, device=self.device)).double()
+        i = torch.randint(taps, len(self.data) - int(length * 2 ** reach) - 2 * taps, (batch, 1), device=self.device, generator=g)
+        o = torch.arange(length, device=self.device, dtype=torch.float64)[None] * r
+        k = o.long()
+        f = (o - k).float()
+        y = torch.zeros(batch, length, device=self.device)
+        for j in range(1 - taps, taps + 1):
+            d = f - j
+            y += self.data[i + k + j].float() * torch.sinc(d) * torch.cos(0.5 * math.pi * (d / taps).clamp(-1, 1)) ** 2
+        return y / 32768
+
 
 def convolve(x, h):
     n = x.shape[-1] + h.shape[-1]
@@ -84,10 +99,14 @@ class Mixer:
 
     # ---- material
     def voice(self, b, n, singing=0.15):
-        x = self.speech.cut(b, n, self.g)
-        s = self.singing.cut(b, n, self.g)
+        x = self.speech.varied(b, n, self.g)
+        s = self.singing.varied(b, n, self.g)
         x = torch.where(self.chance(singing, b) > 0, s, x)
-        return self.colour(x, 6.0)
+        # Sometimes nobody speaks for a while.
+        t = torch.arange(n, device=self.device) / FS
+        a, long = self.u(0, max(n / FS - 1, 0.1), b, 1), self.u(0.8, 6.0, b, 1)
+        pause = torch.clamp((t - a) / 0.03, 0, 1) * torch.clamp((a + long - t) / 0.03, 0, 1) * self.chance(0.35, b)
+        return self.colour(x * (1 - pause), 6.0)
 
     def colour(self, x, db):
         """Random smooth equaliser: other microphones, other distances."""
@@ -186,7 +205,7 @@ class Mixer:
         e = s.unfold(1, 960, 480).pow(2).mean(2) + 1e-9
         rise = torch.nn.functional.pad(torch.log10(e[:, 3:] / e[:, :-3]).clamp(0, 3), (0, 3))
         env = torch.zeros(b, n, device=self.device)
-        for _ in range(5):
+        for _ in range(max(1, round(1.25 * n / FS))):
             at = torch.multinomial(rise ** 2 + 0.02, 1, generator=self.g).float() * 480 / FS + self.u(-0.03, 0.03, b, 1)
             up, down = 10 ** self.u(-3.0, -1.9, b, 1), 10 ** self.u(-1.9, -0.95, b, 1)
             d = t - at
@@ -202,9 +221,9 @@ class Mixer:
         s = torch.where(self.chance(0.3, b) > 0, convolve(s, h), s)
         corner, slope = self.u(12, 90, b, 1), self.u(1.8, 4.4, b, 1)
         w = self.shaped(b, n, lambda f: 1 / (1 + (f[None] / corner) ** 2) ** (slope / 2))
-        k = 10
+        k = max(2, round(2.5 * n / FS))
         gust = torch.nn.functional.interpolate(self.u(-28, 6, b, 1, k), n, mode="linear", align_corners=True)[:, 0]
-        flutter = torch.nn.functional.interpolate(self.n(b, 1, 64) * 3.0, n, mode="linear", align_corners=True)[:, 0]
+        flutter = torch.nn.functional.interpolate(self.n(b, 1, max(2, round(16 * n / FS))) * 3.0, n, mode="linear", align_corners=True)[:, 0]
         w = w * 10 ** ((gust + flutter) / 20)
         w = w / loudness(w)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20)
         kind = self.u(0, 1, b, 1)  # a tenth without any defect
@@ -219,8 +238,8 @@ class Mixer:
         for _ in range(3):
             step = self.u(0.12, 0.7, b, 1)
             index = (t[None] / step).long()
-            notes = 55 * 2 ** (torch.randint(0, 48, (b, 64), device=self.device, generator=self.g) / 12)
-            f = torch.gather(notes, 1, index.clamp(max=63))
+            notes = 55 * 2 ** (torch.randint(0, 48, (b, 256), device=self.device, generator=self.g) / 12)
+            f = torch.gather(notes, 1, index.clamp(max=255))
             local = t[None] - index * step
             env = torch.exp(-local / self.u(0.06, 1.2, b, 1)) * torch.clamp(local / self.u(0.002, 0.03, b, 1), 0, 1)
             phase = 2 * math.pi * f * local
@@ -238,7 +257,7 @@ class Mixer:
     def make_bleed(self, b, n):
         s = self.voice(b, n, 0.3)
         kind = self.u(0, 1, b, 1)
-        other = self.speech.cut(b, n, self.g)
+        other = self.speech.varied(b, n, self.g)
         other = other / loudness(other)[:, None]
         v = torch.where(kind < 0.35, other, torch.where(kind < 0.85, self.instruments(b, n), self.sounds(b, n)))
         # Bleed comes from further away: more room, less treble.
