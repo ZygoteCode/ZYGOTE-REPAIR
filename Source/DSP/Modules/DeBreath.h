@@ -8,14 +8,17 @@
 namespace zygote::repair
 {
 /** Z-BreathNet: probability that a frame of the shared voice analysis belongs to a breath. 37 values of a frame go through
-    16 units, the results of frames up to 245 ms back (and, when the look-ahead allows it, 21 ms ahead) through 32 more.
-    Trained by ML/zygote_ml/breath.py; the weights are in BreathModel.h. About 12000 multiplications per frame. */
+    24 units, the results of frames up to 245 ms back (and, when the look-ahead allows it, 21 ms ahead) through 48 more.
+    Trained by ML/zygote_ml/breath.py; the weights are in BreathModel.h. About 25000 multiplications per frame. The network of version
+    0.1, half as large, stays for the sessions of that version. */
 class BreathNet
 {
 public:
     static constexpr int kAhead = 4; // frames
 
     void reset() noexcept;
+    /** The network of version 0.1 instead of the present one. */
+    void use (bool firstVersion) noexcept;
     void push (const VoiceFrame& v) noexcept;
     /** Of the newest frame, from what came before it. */
     [[nodiscard]] float now() const noexcept;
@@ -23,7 +26,8 @@ public:
     [[nodiscard]] float ahead() const noexcept;
 
 private:
-    static constexpr int kInner = 16, kHistory = 64;
+    static constexpr int kInner = 24, kHistory = 64;
+    bool first = false;
     std::array<std::array<float, kInner>, kHistory> before {}, wide {}; // first layer of the two versions
     int count = 0;
 };
@@ -58,6 +62,7 @@ private:
     std::array<float, kFrames> plan {};  // wanted reduction of each analysis frame, dB
     std::int64_t decided = 0;            // next analysis frame to look at
     std::int64_t start = -1, last = -1;  // running candidate
+    std::int64_t opening = -1;           // frame in which the sound after a breath began
     double levelSum = 0.0, noiseSum = 0.0, roomSum = 0.0, sureSum = 0.0;
     BreathNet net;
     int members = 0;

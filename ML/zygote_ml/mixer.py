@@ -4,8 +4,11 @@ The defects follow Analysis/Python/zr/defects.py, but the code and the random ra
 figures are not measured on the training generator."""
 from __future__ import annotations
 
+import collections
 import json
 import math
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -17,11 +20,42 @@ FS = 48000
 CACHE = Path(__file__).resolve().parents[2] / "ML" / "cache"
 
 
+class Ahead:
+    """Reads in the background what will be wanted next: the collections are larger than the memory, and half of the time a scene took the
+    graphics card waited for the disk. read(length) gives one row."""
+    WORKERS = None
+
+    def __init__(self, read):
+        self.read, self.ready, self.known, self.waiting = read, {}, {}, {}
+        if Ahead.WORKERS is None:
+            Ahead.WORKERS = ThreadPoolExecutor(2)
+
+    def take(self, count, length):
+        q = self.ready.setdefault(length, collections.deque())
+        rows = []
+        for _ in range(count):
+            try:
+                rows.append(q.popleft())
+            except IndexError:
+                rows.append(self.read(length))
+        self.known[length] = max(count, self.known.get(length, 0))
+        for _ in range(self.known[length] + self.known[length] // 4 + 1 - len(q) - self.waiting.get(length, 0)):
+            self.waiting[length] = self.waiting.get(length, 0) + 1
+            Ahead.WORKERS.submit(self.fill, length)
+        return rows
+
+    def fill(self, length):
+        self.ready[length].append(self.read(length))
+        self.waiting[length] -= 1
+
+
 class Pool:
     """A collection on the disk as one row of 16-bit samples: every cut comes from a random place of the whole of it. where: keeps
-    only the files whose notes (prepare.py) pass."""
+    only the files whose notes (prepare.py) pass. ahead: cuts are read in the background, in no fixed order."""
 
-    def __init__(self, name, device, seed=0, where=None):
+    def __init__(self, name, device, seed=0, where=None, ahead=False):
+        self.lock = threading.Lock()
+        self.ahead = Ahead(self.one) if ahead else None
         self.x = np.load(CACHE / f"{name}.npy", mmap_mode="r")
         self.info = json.loads((CACHE / f"{name}.json").read_text())
         self.rng = np.random.default_rng(seed)
@@ -33,17 +67,20 @@ class Pool:
             self.weights = np.cumsum([b - a for a, b in self.places], dtype=np.float64)
             self.weights /= self.weights[-1]
 
-    def raw(self, batch, length):
-        """batch x length on the graphics card, 16 bits."""
-        out = np.empty((batch, length), np.int16)
-        for k in range(batch):
+    def one(self, length):
+        with self.lock:
             lo, hi = (0, len(self.x)) if self.places is None else self.places[int(np.searchsorted(self.weights, self.rng.random()))]
             lo, hi = (lo, hi) if hi - lo > length else (max(0, min(lo, len(self.x) - length - 1)), len(self.x))
             i = int(self.rng.integers(lo, max(lo + 1, min(hi, len(self.x)) - length)))
-            piece = self.x[i: i + length]
-            out[k, : len(piece)] = piece
-            out[k, len(piece):] = 0
-        return torch.from_numpy(out).to(self.device, non_blocking=True)
+        out = np.zeros(length, np.int16)
+        piece = self.x[i: i + length]
+        out[: len(piece)] = piece
+        return out
+
+    def raw(self, batch, length):
+        """batch x length on the graphics card, 16 bits."""
+        rows = [self.one(length) for _ in range(batch)] if self.ahead is None else self.ahead.take(batch, length)
+        return torch.from_numpy(np.stack(rows) if batch else np.empty((0, length), np.int16)).to(self.device, non_blocking=True)
 
     def cut(self, batch, length, g=None):
         return self.raw(batch, length).float() / 32768
@@ -112,10 +149,11 @@ class Mixer:
     def sources(self):
         return {k: v.info["source"] for k, v in vars(self).items() if isinstance(v, Pool)}
 
-    def __init__(self, task, split, device, seed=0):
+    def __init__(self, task, split, device, seed=0, ahead=False):
+        """ahead: reads in the background (training only: the scenes are then not the same every time)."""
         self.task, self.split, self.device = task, split, device
         self.g = torch.Generator(device).manual_seed(seed)
-        pool = lambda name, k, where=None: Pool(f"{name}.{split}", device, seed + k, where)
+        pool = lambda name, k, where=None: Pool(f"{name}.{split}", device, seed + k, where, ahead)
         self.speech, self.singing, self.noise = pool("speech", 0), pool("singing", 1), pool("noise", 2)
         self.more = (CACHE / f"spaces.{split}.npy").exists() and (CACHE / f"crowds.{split}.npy").exists()  # the collections of release 0.2
         if self.more:
@@ -136,6 +174,7 @@ class Mixer:
         self.front = Front(device)
         self.breaths = torch.from_numpy(np.load(CACHE / "breaths.train.npy")).to(device)  # those kept for the figures are not in it
         self.pairs = np.load(CACHE / f"pairs.{task}.{split}.npy", mmap_mode="r") if (CACHE / f"pairs.{task}.{split}.json").exists() else None
+        self.coming = Ahead(self.pair) if ahead and self.pairs is not None else None
         self.turn = 0
 
     # ---- random numbers
@@ -400,17 +439,18 @@ class Mixer:
         v = self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-snr / 20)
         return self.level(s + v, s)
 
+    def pair(self, long):
+        with self.speech.lock:
+            i = int(self.speech.rng.integers(0, self.pairs.shape[1] - long))
+        return np.array(self.pairs[:, i: i + long])
+
     def paired(self, b, n):
         """(after the signal processing, target, recording) of finished scenes (pairs.py), some of them at another speed."""
         if self.pairs is None:  # none were made: the recording takes the place of the result
             x, s = getattr(self, "raw_" + self.task)(b, n)
             return x, s, x
-        most, long = self.pairs.shape[1], int(n * 1.2) + 16
-        x = np.empty((b, 3, long), np.int16)
-        for k in range(b):
-            i = int(self.speech.rng.integers(0, most - long))
-            x[k] = self.pairs[:, i: i + long]
-        x = torch.from_numpy(x).to(self.device).float() / 32768
+        long = int(n * 1.2) + 16
+        x = torch.from_numpy(np.stack([self.pair(long) for _ in range(b)] if self.coming is None else self.coming.take(b, long))).to(self.device).float() / 32768
         y = stretched(x, n, torch.where(self.chance(0.5, b) > 0, self.u(0.85, 1.19, b, 1), torch.ones(b, 1, device=self.device)))
         y = y * torch.where(self.chance(0.5, b) > 0, 1.0, -1.0)[:, :, None]
         return y[:, 0], y[:, 1], y[:, 2]

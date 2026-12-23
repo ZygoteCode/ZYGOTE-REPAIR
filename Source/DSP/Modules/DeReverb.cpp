@@ -61,7 +61,8 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
     const int mode = p.choice (Param::ReverbMode);
     configuredMode = mode;
     // Held notes follow from their past just as an echo does: the prediction would cancel them. A voice never stands still.
-    linear = mode != Music && mode != Ambience && p.choice (Param::Content) == 0;
+    // A held note follows from its past as much as an echo does: with music the prediction works only for a network that hears both and decides.
+    linear = l.music ? stage.ready() && p.choice (Param::ReverbEngine) == 2 : mode != Music && mode != Ambience;
     FramePredictor::Settings s;
     s.spacing = spacing;
     s.delay = (int) ZR_TUNED (revLinearDelay, 9.0);
@@ -383,6 +384,7 @@ void DeReverb::linearStage (SpectralFrame& f) noexcept
     neutral = *context.params;
     for (int q = (int) Param::ReverbCharacter; q <= (int) Param::ReverbArtifact; ++q)
         neutral.set ((Param) q, paramInfo ((Param) q).defaultValue);
+    neutral.set (Param::Content, 0.0); // the networks for music learnt from the prediction as it works on voices
     context.params = &neutral;
     const auto* before = f.context;
     f.context = &context;

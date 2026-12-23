@@ -3,6 +3,7 @@
 #include "DSP/Core/FastMath.h"
 #include "DSP/Core/Tune.h"
 #include "DSP/Modules/BreathModel.h"
+#include "DSP/Modules/BreathModel01.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,12 +14,34 @@ namespace zygote::repair
 
 namespace
 {
-using namespace breathmodel;
+constexpr int kInputs = breathmodel::kInputs;
+static_assert (kInputs == breathmodel01::kInputs);
+
+/** One of the two networks of a version: with or without frames that come later. */
+struct Half
+{
+    const int* offsets;
+    int count;
+    const float *frame, *frameBias, *join, *joinBias, *last, *lastBias;
+};
+struct Version
+{
+    int inner, hidden;
+    Half now, ahead;
+};
+#define ZR_BREATH_HALF(model, tag)                                                                                                                                                                 \
+    {                                                                                                                                                                                              \
+        model::k##tag##Offsets, (int) std::size (model::k##tag##Offsets), model::k##tag##Frame, model::k##tag##FrameBias, model::k##tag##Join, model::k##tag##JoinBias, model::k##tag##Last,        \
+            model::k##tag##LastBias                                                                                                                                                                \
+    }
+constexpr Version kPresent { breathmodel::kInner, breathmodel::kHidden, ZR_BREATH_HALF (breathmodel, Now), ZR_BREATH_HALF (breathmodel, Ahead) };
+constexpr Version kFirst { breathmodel01::kInner, breathmodel01::kHidden, ZR_BREATH_HALF (breathmodel01, Now), ZR_BREATH_HALF (breathmodel01, Ahead) };
+#undef ZR_BREATH_HALF
 
 /** The same 37 values as features() in ML/zygote_ml/breath.py. */
-std::array<float, kInputs> describe (const VoiceFrame& v) noexcept
+std::array<float, (std::size_t) kInputs> describe (const VoiceFrame& v) noexcept
 {
-    std::array<float, kInputs> x;
+    std::array<float, (std::size_t) kInputs> x;
     std::size_t i = 0;
     x[i++] = std::clamp (v.levelDb - v.speechLevelDb, -60.0f, 20.0f) / 20.0f;
     x[i++] = std::clamp (v.snrDb, 0.0f, 60.0f) / 20.0f;
@@ -37,17 +60,44 @@ std::array<float, kInputs> describe (const VoiceFrame& v) noexcept
 }
 
 template <std::size_t N>
-void firstLayer (const std::array<float, kInputs>& x, const float* w, const float* bias, std::array<float, N>& y) noexcept
+void firstLayer (const std::array<float, (std::size_t) kInputs>& x, const Half& m, int inner, std::array<float, N>& y) noexcept
 {
-    for (std::size_t r = 0; r < N; ++r)
+    for (std::size_t r = 0; r < (std::size_t) inner; ++r)
     {
-        float s = bias[r];
-        for (std::size_t c = 0; c < kInputs; ++c)
-            s += w[r * kInputs + c] * x[c];
+        float s = m.frameBias[r];
+        for (std::size_t c = 0; c < (std::size_t) kInputs; ++c)
+            s += m.frame[r * (std::size_t) kInputs + c] * x[c];
         y[r] = std::tanh (s);
     }
 }
+
+template <typename History>
+float lastLayers (const History& h, int newest, const Half& m, const Version& v) noexcept
+{
+    float z = m.lastBias[0];
+    for (std::size_t u = 0; u < (std::size_t) v.hidden; ++u)
+    {
+        float s = m.joinBias[u];
+        const float* w = m.join + u * (std::size_t) (m.count * v.inner);
+        for (int o = 0; o < m.count; ++o, w += v.inner)
+        {
+            const auto& e = h[(std::size_t) ((newest + m.offsets[o] + 4 * (int) h.size()) % (int) h.size())];
+            for (std::size_t i = 0; i < (std::size_t) v.inner; ++i)
+                s += w[i] * e[i];
+        }
+        z += m.last[u] * std::tanh (s);
+    }
+    return 1.0f / (1.0f + std::exp (-z));
+}
 } // namespace
+
+void BreathNet::use (bool firstVersion) noexcept
+{
+    if (firstVersion == first)
+        return;
+    first = firstVersion;
+    reset();
+}
 
 void BreathNet::reset() noexcept
 {
@@ -59,12 +109,13 @@ void BreathNet::reset() noexcept
 
 void BreathNet::push (const VoiceFrame& v) noexcept
 {
-    static_assert (kInner == breathmodel::kInner && kAhead == kAheadOffsets[std::size (kAheadOffsets) - 1]);
-    static_assert (kHistory > kAhead - kAheadOffsets[0] && kHistory > -kNowOffsets[0], "the first layer has to remember every frame that is asked for");
+    static_assert (kInner >= kPresent.inner && kInner >= kFirst.inner && kAhead == kPresent.ahead.offsets[kPresent.ahead.count - 1] && kAhead == kFirst.ahead.offsets[kFirst.ahead.count - 1]);
+    static_assert (kHistory > kAhead - kPresent.ahead.offsets[0] && kHistory > kAhead - kFirst.ahead.offsets[0], "the first layer has to remember every frame that is asked for");
+    const auto& m = first ? kFirst : kPresent;
     const auto x = describe (v);
     const auto slot = (std::size_t) (count++ % kHistory);
-    firstLayer (x, kNowFrame, kNowFrameBias, before[slot]);
-    firstLayer (x, kAheadFrame, kAheadFrameBias, wide[slot]);
+    firstLayer (x, m.now, m.inner, before[slot]);
+    firstLayer (x, m.ahead, m.inner, wide[slot]);
     if (count == 1)
     {
         // Nothing came before the first frame: as if it had always sounded like this.
@@ -73,36 +124,16 @@ void BreathNet::push (const VoiceFrame& v) noexcept
     }
 }
 
-namespace
-{
-template <std::size_t Offsets, typename History>
-float lastLayers (const History& h, int newest, const int (&offsets)[Offsets], const float* join, const float* joinBias, const float* last, float lastBias) noexcept
-{
-    float z = lastBias;
-    for (std::size_t u = 0; u < (std::size_t) kHidden; ++u)
-    {
-        float s = joinBias[u];
-        const float* w = join + u * Offsets * (std::size_t) kInner;
-        for (std::size_t o = 0; o < Offsets; ++o)
-        {
-            const auto& e = h[(std::size_t) ((newest + offsets[o] + 4 * (int) h.size()) % (int) h.size())];
-            for (std::size_t i = 0; i < (std::size_t) kInner; ++i)
-                s += w[o * (std::size_t) kInner + i] * e[i];
-        }
-        z += last[u] * std::tanh (s);
-    }
-    return 1.0f / (1.0f + std::exp (-z));
-}
-} // namespace
-
 float BreathNet::now() const noexcept
 {
-    return count < 12 ? 0.0f : lastLayers (before, (count - 1) % kHistory, kNowOffsets, kNowJoin, kNowJoinBias, kNowLast, kNowLastBias[0]);
+    const auto& m = first ? kFirst : kPresent;
+    return count < 12 ? 0.0f : lastLayers (before, (count - 1) % kHistory, m.now, m);
 }
 
 float BreathNet::ahead() const noexcept
 {
-    return count < 12 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, kAheadOffsets, kAheadJoin, kAheadJoinBias, kAheadLast, kAheadLastBias[0]);
+    const auto& m = first ? kFirst : kPresent;
+    return count < 12 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, m.ahead, m);
 }
 
 // ---- the module -------------------------------------------------------------------------------------------
@@ -122,7 +153,7 @@ void DeBreath::reset() noexcept
 {
     plan.fill (0.0f);
     decided = 0;
-    start = last = -1;
+    start = last = opening = -1;
     levelSum = noiseSum = roomSum = sureSum = 0.0;
     net.reset();
     members = 0;
@@ -207,12 +238,19 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     const double frameSeconds = hop / fs;
     const double sensitivity = p.unit (Param::BreathSensitivity), protect = p.unit (Param::BreathVoice);
     plan[(std::size_t) (frame & (kFrames - 1))] = 0.0f;
-    const double room = p.choice (Param::Networks) == 1 ? (double) v.noiseDb : roomLevel (v); // sessions of version 0.1 keep their sound
+    const double room = p.choice (Param::Networks) == 1 ? (double) v.noiseDb : roomLevel (v);
 
+    // Nearly as loud as the voice is an S; for a breath it is taken only when the network has no doubt. As loud as the voice it is never one.
+    const double loud = v.levelDb - v.speechLevelDb, unsure = 1.0 - smoothstep (probability, ZR_TUNED (brSafe0, 0.8), ZR_TUNED (brSafe1, 0.95));
+    const double doubt = p.choice (Param::Networks) == 1 ? 0.0 : std::max (unsure * smoothstep (loud, ZR_TUNED (brLoud0, -13.0), ZR_TUNED (brLoud1, -5.0)), smoothstep (loud, ZR_TUNED (brLoud2, -7.0), ZR_TUNED (brLoud3, -2.0)));
     // To this module whispered words are breaths: it keeps still while somebody whispers.
-    const double evidence = probability * (1.0 - v.whisper) * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
+    const double evidence = probability * (1.0 - doubt) * (1.0 - v.whisper) * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
     const double begin = std::clamp (1.0 - sensitivity, 0.04, 0.96), keep = ZR_TUNED (brKeep, 0.5) * begin;
     const bool voice = v.voicing > 0.45f && v.active > 0.5f && probability < 0.5;
+
+    // Something louder than the breath begins, and it is none: the level has to be back when it does, not some time after.
+    if (start >= 0 && opening < start && evidence < keep && v.levelDb > levelSum / std::max (1, members) + ZR_TUNED (brOpen, 3.0) && p.choice (Param::Networks) != 1)
+        opening = frame;
 
     if (start < 0)
     {
@@ -252,7 +290,7 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
         return;
 
     // The surer the network, the more counts the level of the room itself: what may as well be the tail of a word stays above that.
-    const double sure = sureSum / members, trust = smoothstep (sure, ZR_TUNED (brRoom0, 0.8), ZR_TUNED (brRoom1, 0.95));
+    const double sure = sureSum / members, trust = smoothstep (sure, ZR_TUNED (brRoom0, 0.7), ZR_TUNED (brRoom1, 0.9));
     const double level = levelSum / members, noise = (noiseSum + trust * (roomSum - noiseSum)) / members, natural = p.unit (Param::BreathNatural);
     double r = p.get (Param::BreathReduction);
     switch (p.choice (Param::BreathMode))
@@ -309,6 +347,7 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
 {
     const auto& p = *context.params;
     hop = context.voice->hopSize();
+    net.use (p.choice (Param::Networks) == 1); // sessions of version 0.1 keep their sound
     const int size = (int) line[0].size();
     for (int c = 0; c < channels; ++c)
         for (int i = 0, at = pos; i < n; ++i, at = at + 1 == size ? 0 : at + 1)
@@ -356,6 +395,9 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
     const int before = (int) (0.001 * p.get (Param::BreathAttack) * fs), after = (int) (0.001 * p.get (Param::BreathHold) * fs);
     const bool fill = p.choice (Param::BreathMode) == 2 && toneReady;
     const double toneLevel = p.unit (Param::BreathNatural) * 0.5 + 0.5;
+    const double quick = std::min (release, std::exp (-1.0 / (0.001 * ZR_TUNED (brQuick, 8.0) / 2.3 * fs)));
+    const std::int64_t early = (std::int64_t) (0.001 * ZR_TUNED (brEarly, 5.0) * fs);
+    bool opened = false;
     double deepest = 0.0;
     int busy = 0;
     double goal = 0.0;
@@ -367,11 +409,14 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
             // Largest planned reduction from now - hold to now + attack, as far as it is decided.
             goal = 0.0;
             const std::int64_t known = decided - lag, b = std::min<std::int64_t> ((now + before) / hop, known - 2);
-            const std::int64_t a = std::clamp<std::int64_t> ((now - after) / hop, known - kFrames + 2, std::max (b, known - kFrames + 2));
+            std::int64_t a = std::clamp<std::int64_t> ((now - after) / hop, known - kFrames + 2, std::max (b, known - kFrames + 2));
+            opened = opening >= 0 && now >= opening * hop - early;
+            if (opened)
+                a = std::max (a, opening); // nothing from before it is held any longer
             for (std::int64_t f = std::max<std::int64_t> (0, a); f <= b; ++f)
                 goal = std::max (goal, (double) plan[(std::size_t) (f & (kFrames - 1))]);
         }
-        reduction = goal + (goal > reduction ? attack : release) * (reduction - goal);
+        reduction = goal + (goal > reduction ? attack : (opened ? quick : release)) * (reduction - goal);
         if (goal == 0.0 && reduction < 0.01)
             reduction = 0.0;
         int at = pos - latency;

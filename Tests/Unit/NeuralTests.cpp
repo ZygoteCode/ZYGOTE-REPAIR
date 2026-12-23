@@ -680,6 +680,52 @@ TEST_CASE ("With music the networks stay out: the signal processing works, with 
     CHECK (c > 1024);
 }
 
+TEST_CASE ("De-Reverb: a network made for music works with music, and only then", "[neural][engine][dereverb][content]")
+{
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    const auto run = [&] (int content, int engine, bool forMusic, int& latency) {
+        RepairEngine e;
+        e.setParameters (with ({ { Param::ReverbOn, 1 }, { Param::ReverbEngine, engine }, { Param::ReverbTail, 40 }, { Param::ReverbAmount, 100 }, { Param::Content, content } }));
+        e.prepare (48000.0, 256);
+        if (forMusic)
+            e.setNetwork (ModuleId::DeReverb, passingNetwork (false, 0, 2, true, true), (int) kForMusic); // gives back the recording as it came
+        e.applyNow();
+        e.reset();
+        latency = e.latency();
+        auto left = clean, right = clean;
+        for (int at = 0; at + 256 <= n; at += 256)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            e.process (io, 2, nullptr, 256);
+        }
+        return left;
+    };
+    int latency = 0, plain = 0;
+    for (const int engine : { 1, 2 })
+    {
+        const auto y = run (1, engine, true, latency);
+        CHECK (latency == 1536);
+        double error = 0.0, power = 1.0e-20;
+        for (int i = 12000; i < 47000; ++i)
+        {
+            error += std::pow ((double) y[(size_t) i] - clean[(size_t) (i - latency)], 2.0);
+            power += std::pow ((double) clean[(size_t) (i - latency)], 2.0);
+        }
+        CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
+    }
+    // The signal processing stays what it was, for music and for voices.
+    for (const int content : { 0, 1, 2 })
+        for (const int engine : { 0, 2 })
+        {
+            if (content > 0 && engine > 0)
+                continue;
+            const auto with = run (content, engine, true, latency), without = run (content, engine, false, plain);
+            CHECK (latency == plain);
+            CHECK (with == without);
+        }
+}
+
 TEST_CASE ("A whisper goes to the signal processing, a noise in a long pause does not", "[neural][engine][whisper]")
 {
     // To the shared analysis both are active sound without a pitch. What decides is whether the network hears somebody.

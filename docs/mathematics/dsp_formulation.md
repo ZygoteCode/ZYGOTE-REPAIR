@@ -452,18 +452,11 @@ bit. Nessuna statistica di curtosi, di proposito.
 
 ## 11. De-Breath
 
-**Riconoscerlo: Z-BreathNet.** Una rete piccola (6305 pesi, circa 12 000 moltiplicazioni ogni 5,3 ms) legge 37 valori per frame
-dell'analisi condivisa: 16 unità per frame, poi 32 sui frame di 245 ms di passato e, quando la latenza lo consente, 21 ms
+**Riconoscerlo: Z-BreathNet.** Una rete piccola (13 681 pesi, circa 25 000 moltiplicazioni ogni 5,3 ms) legge 37 valori per frame
+dell'analisi condivisa: 24 unità per frame, poi 48 sui frame di 245 ms di passato e, quando la latenza lo consente, 21 ms
 di futuro. È addestrata da questo progetto (`ML/zygote_ml/breath.py`) su voci VCTK e TSP con respiri e altri rumori veri (Freesound,
-CC0). Su parlanti e respiri mai visti, sei su dieci dentro una stanza e tre su dieci a banda stretta (3,4-17 kHz):
-
-| Rilevatore | AUC respiro contro consonanti e altri rumori | presi per respiri |
-|---|---|---|
-| Z-BreathNet, senza futuro | 0,986 | 3,2 % |
-| Z-BreathNet, con 21 ms di futuro | 0,988 | 3,1 % |
-
-(Su sole voci asciutte la prima versione dava 0,992 e 0,998, il criterio a regole che resta come *DSP* 0,785.) Nel modulo completo, voci e respiri mai visti, riduzione 18 dB, abbassati di
-oltre 3 dB: 16 respiri su 16 in voci asciutte, 16 su 16 in una stanza da 0,4 s, 9 su 16 in una da 1 s; il resto del segnale cambia di −90, −63 e −51 dB. In voci che finiscono a 7,8 e 3,8 kHz 16 su 16.
+CC0), e su 3000 brani di lettori LibriVox che respirano per conto loro: nella registrazione asciutta la rete della 0.1 trova quei respiri con sicurezza, poi lo stesso brano suona in una stanza misurata, e lì la rete nuova
+li deve ritrovare. La rete della 0.1, grande la metà, resta per le sessioni di quella versione.
 
 **Sussurro.** Per questo modulo ogni parola sussurrata è un respiro. L'analisi condivisa misura quanta parte del tempo *attivo* ha un'altezza (memoria di 8 s di
 attività: le pause non contano): zero in un sussurro, da 0,2 a 0,9 in ogni altra voce provata, anche con rumore a 16 dB. Sotto 0,04-0,15 De-Breath resta fermo e De-Ess accetta S più forti di 9 dB, perché
@@ -480,8 +473,21 @@ regola non lasciava abbassare niente. Ora il livello $N$ usato qui passa dal min
 
 $$ N = N_{1,6} + \big(N_8 - N_{1,6}\big)\;\mathrm{smoothstep}(p;\,0{,}8,\,0{,}95). $$
 
-Così la coda di una parola, su cui la rete è incerta, resta protetta come prima. Su sedici voci nuove con 25 respiri veri, abbassati di oltre 3 dB nella 0.1 e adesso: voci asciutte 25 e 25; stanza da 0,4 s 16 e **21**; da 1 s 11 e
-**15**; stanze misurate dal vero 12 e **17**. I frame toccati fuori dai respiri: 1,1 e 1,1 %, 0,95 e 1,0 %, 0,9 e 1,3 %, 1,9 e 2,9 %. Le sessioni salvate con la 0.1 tengono la regola di allora (*Networks: Version 0.1*).
+Così la coda di una parola, su cui la rete è incerta, resta protetta come prima.
+
+Con la rete nuova la soglia diventa 0,7-0,9. Voci mai usate per addestrare, 53 respiri veri, abbassati di oltre 3 dB:
+
+| | 0.1 | adesso |
+|---|---|---|
+| voci asciutte | 51 | 51 |
+| stanza da 0,4 s | 37 | **43** |
+| stanza da 1 s | 27 | **39** |
+| stanze misurate dal vero | 30 | **38** |
+
+**Forte come la voce non è un respiro.** Le S arrivano al livello della voce, i respiri quasi mai. Fra 13 e 5 dB sotto la voce un frame conta solo se la rete è sicura (oltre 0,8-0,95), da 7 a 2 dB sotto smette di contare.
+
+**La parola dopo comincia intera.** La 0.1 risaliva in 40 ms dopo la fine del respiro, e i primi 30 ms della parola uscivano fino a 18 dB più bassi. Ora il primo frame più forte del respiro, che respiro non è, segna l'inizio del suono
+seguente: niente di ciò che viene prima è più trattenuto, e il livello torna in 8 ms, 5 ms prima di quel frame.
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
