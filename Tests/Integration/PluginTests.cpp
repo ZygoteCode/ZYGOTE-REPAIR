@@ -178,7 +178,7 @@ TEST_CASE ("Parameters: unique identifiers, text round trip, every factory prese
     // The middle of a frequency control is the geometric mean, and its text has no stray decimals.
     auto* focus = dynamic_cast<juce::RangedAudioParameter*> (p.getValueTreeState().getParameter ("windFocus"));
     REQUIRE (focus != nullptr);
-    CHECK_THAT (focus->convertFrom0to1 (0.5f), Catch::Matchers::WithinRel (std::sqrt (100.0f * 4000.0f), 1e-3f));
+    CHECK_THAT (focus->convertFrom0to1 (0.5f), Catch::Matchers::WithinRel (std::sqrt (200.0f * 20000.0f), 1e-3f));
     CHECK (focus->getText (focus->convertTo0to1 (204.4f), 64) == "204 Hz");
     CHECK (ids.size() == p.getParameters().size());
     CHECK (ids.size() == zygote::repair::kNumParams);
