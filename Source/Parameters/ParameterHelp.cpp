@@ -34,10 +34,11 @@ constexpr Entry kHelp[] = {
     { Param::Content, "What is being repaired. Voice allows faster noise tracking; Music protects sustained notes." },
 
     // ---- De-Clip
+    { Param::ClipShape, "Flat Peaks: cut off at one level (converters, digital overload). Rounded Peaks: pressed together by tape, tubes or a soft limiter; the curve is undone without latency." },
     { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: best balance. Sparse: long frames, more latency. Hybrid: both check each other, best on heavy clipping, 0.1 s of latency." },
     { Param::ClipAuto, "Finds the clipping level by itself, separately for both halves of the wave." },
     { Param::ClipThreshold, "Level above which samples count as clipped when Auto Threshold is off." },
-    { Param::ClipSeverity, "How far below the clipping level samples are still rebuilt. Raise it for soft or converter clipping." },
+    { Param::ClipSeverity, "Flat peaks: how far below the clipping level samples are still rebuilt. Rounded peaks: how far the loudest samples are spread again." },
     { Param::ClipStrength, "Share of the rebuilt peaks that is used." },
     { Param::ClipTransient, "Shorter memory for the model: better on attacks, slightly worse on held notes." },
     { Param::ClipHarmonic, "Order of the model: higher follows more harmonics and costs more." },

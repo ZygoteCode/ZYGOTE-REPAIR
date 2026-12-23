@@ -608,12 +608,11 @@ void DeHum::detect (const ParamSet& p) noexcept
     // The pauses alone decide only while nothing else shows a hum: their short pieces blur the frequency a little.
     const bool fromPauses = ! now.present;
     if (fromPauses)
-    {
         now = search (pauses);
-        // The end of a plucked bass note is quiet and steady as well: only the mains frequencies themselves count here.
-        if (mode == 0 && std::min (std::abs (now.hz - 50.0), std::abs (now.hz - 60.0)) > ZR_TUNED (humMains, 0.25))
-            now.present = false;
-    }
+    // A bass note is steady as well, and its end is quiet: G sharp lies 1.9 Hz above 50 Hz, B flat 1.7 Hz below 60 Hz. The
+    // mains never leave their frequency by that much; for a tape that runs at the wrong speed there is Manual.
+    if (mode == 0 && std::min (std::abs (now.hz - 50.0), std::abs (now.hz - 60.0)) > (fromPauses ? 0.25 : ZR_TUNED (humMains, 0.6)))
+        now.present = false;
     if (mode != 0)
     {
         if (now.present)

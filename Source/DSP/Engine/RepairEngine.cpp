@@ -15,7 +15,7 @@ namespace
 
     /** Parameters whose change alters the processing plan or a latency. */
     constexpr Param kStructural[] = {
-        Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipMethod,   Param::ClipLookahead,
+        Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipShape,    Param::ClipMethod,   Param::ClipLookahead,
         Param::ClickMode,      Param::ClickSize,   Param::CrackleMode,      Param::PlosiveLookahead, Param::MouthSize,   Param::BreathMode,
         Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,        Param::PlosiveEngine, Param::WindEngine,
         Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,

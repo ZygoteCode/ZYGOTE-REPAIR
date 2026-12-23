@@ -199,6 +199,17 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     const std::size_t half = (strengths.size() + 1) / 2;
     for (std::size_t k = 0; k < half; ++k)
         r.strength += strengths[k] / (float) half;
+    if (m == ModuleId::DeClip)
+    {
+        std::vector<float> loud;
+        loud.reserve ((std::size_t) (n - skip));
+        for (int t = skip; t < n; ++t)
+            loud.push_back (std::abs (in[0][(std::size_t) t]));
+        const float floor = 0.001f * *std::max_element (loud.begin(), loud.end()) + 1.0e-6f;
+        std::erase_if (loud, [floor] (float v) { return v < floor; });
+        if (loud.size() > (std::size_t) (0.5 * fs))
+            r.spread = (float) (gainToDb (middle (loud, 0.9995)) - gainToDb (middle (loud, 0.98)));
+    }
     if (m == ModuleId::DeNoise)
         r.value = e.voice.voiceDb - e.voice.noiseDb;
     else if (m == ModuleId::DeEss)
@@ -225,6 +236,13 @@ Suggestion decide (ModuleId m, const DefectReading& r)
     switch (m)
     {
         case ModuleId::DeClip:
+            if (r.busy < 0.002f)
+            {
+                s.found = text ("Rounded peaks: the loudest samples lie within %.1f dB", r.spread);
+                set (Param::ClipShape, 1);
+                s.reason = "In a voice they spread over 5 to 8 dB. The curve of the saturation is undone, without latency.";
+                break;
+            }
             s.found = text ("Clipped at %.1f dB, %.0f %% of the time", r.value, 100.0 * r.busy);
             set (Param::ClipMethod, clear ? 3 : 1);
             s.reason = clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.";
@@ -319,7 +337,7 @@ float RepairAssistant::severityOf (ModuleId m, const DefectReading& r) noexcept
     };
     switch (m)
     {
-        case ModuleId::DeClip: return grade (r.busy, 0.002f, 0.03f, 0.12f, 0.22f);
+        case ModuleId::DeClip: return r.busy >= 0.002f ? grade (r.busy, 0.002f, 0.03f, 0.12f, 0.22f) : grade (-r.spread, -3.9f, -3.2f, -2.2f, -1.2f);
         case ModuleId::DeCrackle: return grade (r.perMinute, 680.0f, 860.0f, 1600.0f, 2300.0f);
         // Many that stand out, and audible ones: a dry voice has sharp edges of its own.
         case ModuleId::DeClick: return std::min (grade (r.strong, 12.0f, 30.0f, 70.0f, 180.0f), grade (r.removedDb, -52.0f, -47.0f, -42.0f, -33.0f));
@@ -432,6 +450,12 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
             Examination e;
             if ((m != ModuleId::DeBleed || side != nullptr) && examine (engine, m, now, side, fs, base, e, &stop))
             {
+                if (m == ModuleId::DeClip && report.before[(std::size_t) m].busy >= 0.002f)
+                {
+                    // Rebuilt peaks stay a little lower than the lost ones: that is not a saturation.
+                    e.reading.spread = 100.0f;
+                    e.reading.severity = severityOf (m, e.reading);
+                }
                 report.after[(std::size_t) m] = e.reading;
                 if (k == 0)
                     report.voiceAfter = e.voice;

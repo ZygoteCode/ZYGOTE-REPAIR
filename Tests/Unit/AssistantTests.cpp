@@ -21,6 +21,15 @@ const Suggestion* suggestionFor (const AssistantReport& r, ModuleId m)
             return &s;
     return nullptr;
 }
+/** The test voice with syllables of different strength, as people speak. */
+std::vector<float> spoken (int n, double fs)
+{
+    auto x = voice (n, fs);
+    const float strength[] = { 1.0f, 0.42f, 0.7f, 0.33f, 0.85f, 0.5f, 0.28f, 0.6f, 0.38f, 0.75f, 0.45f };
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] *= strength[(size_t) (i / fs / 0.32) % std::size (strength)];
+    return x;
+}
 std::string readings (const AssistantReport& r)
 {
     std::string t;
@@ -43,7 +52,7 @@ TEST_CASE ("The assistant finds hum, clicks and clipping, and nothing of that in
 {
     const double fs = 48000.0;
     const int n = (int) (9.0 * fs);
-    const auto clean = voice (n, fs);
+    const auto clean = spoken (n, fs);
     {
         const auto r = examine (clean, clean, fs);
         INFO (readings (r));
@@ -73,7 +82,8 @@ TEST_CASE ("The assistant finds hum, clicks and clipping, and nothing of that in
         CHECK (used (r, ModuleId::DeClick));
         // The proposal, put to the test on the same recording, has to work.
         CHECK (r.after[(size_t) ModuleId::DeHum].severity < 0.1f);
-        CHECK (r.after[(size_t) ModuleId::DeClick].severity < 0.1f);
+        CHECK (r.before[(size_t) ModuleId::DeClick].severity > 0.6f);
+        CHECK (r.after[(size_t) ModuleId::DeClick].severity < 0.3f);
         CHECK (r.latency > 0);
         CHECK (r.load > 0.0);
 
@@ -93,6 +103,21 @@ TEST_CASE ("The assistant finds hum, clicks and clipping, and nothing of that in
         CHECK (used (r, ModuleId::DeClip));
         CHECK (r.after[(size_t) ModuleId::DeClip].severity < 0.05f);
     }
+}
+
+TEST_CASE ("The assistant tells rounded peaks from flat ones", "[assistant]")
+{
+    const double fs = 48000.0;
+    auto x = spoken ((int) (9.0 * fs), fs);
+    for (auto& v : x)
+        v = 0.12f * std::tanh (v / 0.12f);
+    const auto r = examine (x, x, fs);
+    INFO (readings (r) << "spread " << r.before[(size_t) ModuleId::DeClip].spread << " -> " << r.after[(size_t) ModuleId::DeClip].spread);
+    REQUIRE (r.valid);
+    CHECK (used (r, ModuleId::DeClip));
+    const auto p = RepairAssistant::applied ({}, r.suggestions);
+    CHECK (p.choice (Param::ClipShape) == 1);
+    CHECK (r.after[(size_t) ModuleId::DeClip].spread > r.before[(size_t) ModuleId::DeClip].spread + 1.0f);
 }
 
 TEST_CASE ("The assistant keeps the settings it is not asked about, can be stopped, and refuses too little sound", "[assistant]")

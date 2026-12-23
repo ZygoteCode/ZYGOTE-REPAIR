@@ -19,7 +19,10 @@ namespace zygote::repair
       again with every new piece of signal; so a few milliseconds of look-ahead are enough.
     - Sparse: consistent sparse decomposition (analysis SPADE) of overlapping frames, worked off in small steps.
     - Hybrid: the sparse solver begins at the autoregressive solution; both are then compared in the spectrum, and what
-      they disagree on is taken out of their mean. */
+      they disagree on is taken out of their mean.
+
+    Rounded peaks (tape, tubes, soft limiters) have no edge to find. There the curve itself is undone, sample by sample and
+    without latency; see Curve. */
 class DeClip final : public TimeModule
 {
 public:
@@ -54,6 +57,22 @@ private:
         std::vector<float> frame, target, uRe, uIm, aRe, aIm;
         std::vector<signed char> kind; // 0 reliable, +1 / -1 clipped
     };
+    /** Undoes a saturation y = T tanh (x / T) of unknown height T. The loudest samples of a voice always spread in much the same
+        way: between the level that one sample in 2000 exceeds and the level that one in 50 exceeds lie 5 to 8 dB. A
+        saturation squeezes them together; T is the height at which its inverse gives them their usual distance back. */
+    struct Curve
+    {
+        static constexpr int kBins = 400;
+        static constexpr float kPerDb = 5.0f; // bins per dB, from +20 dBFS down
+        std::array<float, kBins> histogram {};
+        int count = 0;
+        float spread = 0.0f;               // dB, as measured
+        float height = 0.0f, inverse = 0.0f; // 1 / T: wanted, and in use
+        void push (float v) noexcept;
+        void solve (double forget, double least, double wantedDb) noexcept;
+    };
+    void straighten (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
+
     /** Pointer to a stored sample; everything from there to the newest sample follows contiguously. */
     [[nodiscard]] float* at (std::vector<float>& line, std::int64_t time) const noexcept
     {
@@ -95,6 +114,8 @@ private:
     int fusionSize = 2048, fusionHop = 512, fusionFill = 0;
     std::vector<float> fusionWindow, firstRe, firstIm, secondRe, secondIm, disagreement;
     std::array<Channel, kMaxChannels> channel;
+    bool rounded = false;
+    std::array<Curve, kMaxChannels> curve;
     double activity = 0.0;
     double overshoot = 0.0;
     int repairedSamples = 0;

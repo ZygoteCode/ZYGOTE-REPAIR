@@ -142,6 +142,7 @@ void DeClip::reset() noexcept
         c.busy = false;
         c.iteration = 0;
     }
+    curve = {};
     clock = lineSize; // times are positive
     fill = frameFill = fusionFill = 0;
     activity = overshoot = 0.0;
@@ -151,6 +152,13 @@ void DeClip::reset() noexcept
 int DeClip::configure (const ParamSet& p, Quality, int) noexcept
 {
     const double rate = std::max (1.0, fs / 48000.0);
+    rounded = p.choice (Param::ClipShape) == 1;
+    if (rounded)
+    {
+        latency = 0;
+        reset();
+        return 0;
+    }
     method = p.choice (Param::ClipMethod);
     const int length = p.choice (Param::ClipLookahead);
     if (method == 0)
@@ -464,6 +472,124 @@ void DeClip::fuse (Channel& c, std::int64_t end) noexcept
         c.fused[(std::size_t) ((start + i) % lineSize)] += 0.5f * wTime[(std::size_t) i] * fusionWindow[(std::size_t) i];
 }
 
+// ---- rounded peaks ----------------------------------------------------------------------------------------
+
+void DeClip::Curve::push (float v) noexcept
+{
+    const float a = std::abs (v);
+    if (a > 1.0e-5f)
+        histogram[(std::size_t) std::clamp ((int) ((20.0f - 6.0205999f * fastLog2 (a)) * kPerDb), 0, kBins - 1)] += 1.0f;
+}
+
+void DeClip::Curve::solve (double forget, double least, double wantedDb) noexcept
+{
+    double above = 0.0;
+    int top = 0;
+    while (top < kBins && (above += histogram[(std::size_t) top]) < 2.0)
+        ++top;
+    double active = 0.0;
+    for (int i = top; i < std::min (kBins, top + (int) (60.0f * kPerDb)); ++i)
+        active += histogram[(std::size_t) i];
+    // Level that a share of the active samples exceeds, in dB; linear inside a bin.
+    const auto level = [&] (double share) {
+        double sum = 0.0;
+        for (int i = 0; i < kBins; ++i)
+        {
+            const double h = histogram[(std::size_t) i];
+            if (sum + h >= share * active)
+                return 20.0 - (i + (h > 0.0 ? (share * active - sum) / h : 0.0)) / kPerDb;
+            sum += h;
+        }
+        return -60.0;
+    };
+    height = 0.0f;
+    if (active > least)
+    {
+        const double high = level (0.0005), usual = level (0.02), ratio = dbToGain (wantedDb);
+        spread = (float) (high - usual);
+        const double y1 = dbToGain (high), y2 = dbToGain (usual);
+        if (y1 < ratio * y2)
+        {
+            // f falls from infinity to y1 / y2 while T rises.
+            const auto f = [&] (double t) { return std::atanh (y1 / t) / std::atanh (y2 / t); };
+            double lo = y1 * 1.0005, hi = y1 * 50.0;
+            if (f (lo) > ratio)
+                for (int i = 0; i < 40; ++i)
+                {
+                    const double m = std::sqrt (lo * hi);
+                    (f (m) > ratio ? lo : hi) = m;
+                }
+            else
+                hi = lo;
+            height = (float) (1.0 / hi);
+        }
+    }
+    for (auto& h : histogram)
+        h *= (float) forget;
+}
+
+void DeClip::straighten (float* const* x, int channels, int n, const ModuleContext& context) noexcept
+{
+    const auto& p = *context.params;
+    const float strength = (float) p.unit (Param::ClipStrength), gain = (float) dbToGain (p.get (Param::ClipOutput));
+    const double wanted = ZR_TUNED (clipSpread, 5.7) + 3.0 * (p.unit (Param::ClipSeverity) - 0.5);
+    constexpr int kStep = 256;
+    const float move = (float) (1.0 - std::exp (-1.0 / (0.05 * fs)));
+    const int curves = context.linked ? 1 : channels;
+    double top = 0.0;
+    int bent = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        for (int c = 0; c < channels; ++c)
+        {
+            auto& k = curve[(std::size_t) (curves == 1 ? 0 : c)];
+            const float y = x[c][i];
+            k.push (y);
+            float d = 0.0f;
+            const float u = std::min (std::abs (y) * k.inverse, 0.995f);
+            if (u > 0.05f)
+            {
+                d = y * (0.5f * std::log ((1.0f + u) / (1.0f - u)) / u - 1.0f);
+                bent += u > 0.6f;
+                top = std::max (top, (double) std::abs (d / y));
+            }
+            else if (u > 0.0f)
+                d = y * u * u * (1.0f / 3.0f);
+            x[c][i] = (y + strength * d) * gain;
+            if (context.detector[(std::size_t) c] != nullptr)
+                context.detector[(std::size_t) c][i] = d;
+            if (u > 0.6f)
+            {
+                // The part of a peak that was bent by more than a decibel and a half.
+                const std::int64_t t = context.inputTime + i;
+                if (event.start < 0)
+                    event.start = t;
+                event.end = t + 1;
+                event.peak = std::max (event.peak, 1.0f + std::abs (d / y));
+                event.channels |= 1 << c;
+            }
+        }
+        for (int c = 0; c < curves; ++c)
+        {
+            auto& k = curve[(std::size_t) c];
+            k.inverse += move * (k.height - k.inverse);
+            if (++k.count >= kStep)
+            {
+                k.count = 0;
+                const double inputs = curves == 1 ? channels : 1;
+                k.solve (std::exp (-kStep / (ZR_TUNED (clipMemory, 12.0) * fs)), 0.4 * fs * inputs, wanted);
+            }
+        }
+    }
+    note (context, context.inputTime, context.inputTime + n, 0);
+    const double a = std::exp (-n / (0.5 * fs));
+    activity = a * activity + (1.0 - a) * std::min (1.0, 4.0 * bent / (n * channels));
+    overshoot = std::max (overshoot * a, 20.0 * std::log10 (1.0 + top));
+    meter.reductionDb.store ((float) overshoot, std::memory_order_relaxed);
+    meter.activity.store ((float) activity, std::memory_order_relaxed);
+    meter.value.store (curve[0].inverse > 1.0e-4f ? (float) -20.0f * std::log10 (curve[0].inverse) : -120.0f, std::memory_order_relaxed);
+}
+
 // ---- processing -------------------------------------------------------------------------------------------
 
 /** Collects repaired samples into events of the defect graph: a gap of 20 ms or a length of 0.3 s closes one. */
@@ -488,6 +614,8 @@ void DeClip::note (const ModuleContext& context, std::int64_t from, std::int64_t
 void DeClip::process (float* const* x, int channels, int n, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
+    if (rounded)
+        return straighten (x, channels, n, context);
     automatic = p.on (Param::ClipAuto);
     manual = (float) dbToGain (p.get (Param::ClipThreshold));
     const double severity = p.unit (Param::ClipSeverity);

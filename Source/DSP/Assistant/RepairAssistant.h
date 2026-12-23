@@ -24,6 +24,7 @@ struct DefectReading
     float strong = 0.0f;       // events per minute that stand far above the threshold
     float strength = 0.0f;     // mean severity of the stronger half of the events, 0..1
     float eventDb = -120.0f;   // level of the recording inside the events, against the voice
+    float spread = 100.0f;     // clip: distance between the loudest samples, dB; small when a saturation has pressed them together
     float value = 0.0f;        // hum: Hz, reverb: decay in seconds, clip: level in dBFS, noise: dB below the voice, S: dB too strong
 };
 using DefectReadings = std::array<DefectReading, kNumModules>;

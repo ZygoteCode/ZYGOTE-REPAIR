@@ -86,6 +86,18 @@ media semplice. In questa modalità la soluzione autoregressiva guarda avanti 51
 
 **Regolare.** Cubica di Hermite sui due bordi.
 
+**Picchi arrotondati: la curva si legge dai livelli [originale].** Nastro, valvole e limitatori morbidi non lasciano un bordo da trovare:
+$y=T\tanh(x/T)$ con $T$ ignoto. Ma i campioni più forti di una voce si distribuiscono sempre in modo simile. Sia $q_\alpha$ il livello
+superato da una quota $\alpha$ dei campioni attivi: fra $q_{0{,}0005}$ e $q_{0{,}02}$ ci sono da 5 a 8 dB nelle voci pulite, 1,7 con una
+saturazione di 9 dB, 0,1 con una di 16 dB. $T$ è l'altezza alla quale l'inversa restituisce la distanza abituale $D$:
+
+$$ \frac{\operatorname{artanh}(q_{0{,}0005}/T)}{\operatorname{artanh}(q_{0{,}02}/T)}=10^{D/20},\qquad \hat x=T\operatorname{artanh}(y/T). $$
+
+L'equazione ha una sola incognita e un lato monotono: si risolve per bisezione su un istogramma con memoria di 12 s. Se la distanza misurata
+è già quella giusta, $T=\infty$ e non cambia nulla. Nessuna latenza. Su dodici voci: errore +10 dB e PESQ +0,75 con saturazione di
+9 dB, +12 dB e +1,2 con 12 dB; funziona anche con curve diverse dalla tangente iperbolica (arcotangente +6, ginocchio morbido +9), non
+con una che finisce piatta.
+
 ## 2. De-Click e De-Crackle
 
 **Rilevazione.** Residuo del modello autoregressivo in avanti e all'indietro, filtro adattato, scala robusta.

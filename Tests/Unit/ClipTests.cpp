@@ -230,3 +230,43 @@ TEST_CASE ("De-Clip processes without allocating, also when the method changes",
     }
     CHECK (made == 0);
 }
+
+TEST_CASE ("Rounded peaks: a saturation is undone from the levels alone, a clean voice stays", "[declip][rounded]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (14.0 * fs), from = (int) (5.0 * fs);
+    const auto clean = voice (n, fs);
+    const auto settings = with ({ { Param::ClipOn, 1 }, { Param::ClipShape, 1 } });
+    float top = 0.0f;
+    for (const float v : clean)
+        top = std::max (top, std::abs (v));
+    for (const double drive : { 6.0, 10.0 })
+    {
+        const float height = top * (float) std::pow (10.0, -drive / 20.0);
+        auto bent = clean;
+        for (auto& v : bent)
+            v = height * std::tanh (v / height);
+        const auto y = render (settings, bent, bent, fs);
+        CHECK (y.latency == 0);
+        // The level of the whole is free: the best common gain is taken out of both.
+        const auto distance = [&] (const std::vector<float>& a) {
+            double xy = 0.0, yy = 0.0;
+            for (int i = from; i < n; ++i)
+            {
+                xy += (double) a[(size_t) i] * clean[(size_t) i];
+                yy += (double) a[(size_t) i] * a[(size_t) i];
+            }
+            auto scaled = a;
+            for (auto& v : scaled)
+                v = (float) (v * xy / yy);
+            return snrDb (clean, scaled, from, n);
+        };
+        INFO ("drive " << drive << " dB: " << distance (bent) << " dB before, " << distance (y.left) << " dB after");
+        CHECK (distance (y.left) > distance (bent) + 5.0);
+    }
+    // Zeros, a single click and silence give the statistics nothing to work with.
+    std::vector<float> odd ((size_t) n, 0.0f);
+    odd[1000] = 0.9f;
+    const auto y = render (settings, odd, odd, fs);
+    CHECK (y.left == odd);
+}

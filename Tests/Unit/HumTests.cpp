@@ -65,3 +65,22 @@ TEST_CASE ("De-Hum leaves a voice without hum untouched and does not allocate", 
     }
     CHECK (count == 0);
 }
+
+TEST_CASE ("De-Hum leaves plucked bass notes beside the mains frequencies alone", "[dehum]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs);
+    const auto speech = voice (n, fs);
+    for (const double note : { 49.0, 51.91, 58.27, 61.74 }) // G, G sharp, B flat, B
+    {
+        auto x = speech;
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / fs, u = std::fmod (t, 3.0), w = 2.0 * 3.14159265358979323846 * note * t;
+            x[(size_t) i] += (float) (0.1 * (std::sin (w) + 0.5 * std::sin (2.0 * w) + 0.33 * std::sin (3.0 * w)) * (1.0 - std::exp (-u / 0.02)) * std::exp (-u / 2.0));
+        }
+        const auto y = render (with ({ { Param::HumOn, 1 } }), x, x, fs);
+        INFO (note << " Hz: change " << -snrDb (x, y.left, 0, n) << " dB");
+        CHECK (snrDb (x, y.left, 0, n) > 100.0);
+    }
+}
