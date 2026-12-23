@@ -277,10 +277,14 @@ TEST_CASE ("Neural and hybrid: the answer belongs to the frame the latency says"
         const double rest = compare (neural, latency, gain);
         INFO ("quality " << quality << ", latency " << latency << ", gain " << gain << ", rest " << rest << " dB");
         CHECK (latency == (quality == 0 ? 256 : 1536));
-        CHECK (std::abs (gain - (0.1 + 0.9 * 0.5)) < 0.01);
-        CHECK (rest < -50.0);
+        if (quality > 0)
+        {
+            CHECK (std::abs (gain - (0.1 + 0.9 * 0.5)) < 0.01);
+            CHECK (rest < -50.0);
+        }
         // Together with the signal processing, which finds nothing to do on a clean voice: its share is four fifths.
         const auto hybrid = run (with ({ { Param::NoiseMode, 5 }, { Param::Quality, quality } }), latency);
+        CHECK ((hybrid == neural) == (quality == 0)); // in Live a network never works alone
         const double other = compare (hybrid, latency, gain);
         INFO ("hybrid: gain " << gain << ", rest " << other << " dB");
         CHECK (gain > 0.78);
