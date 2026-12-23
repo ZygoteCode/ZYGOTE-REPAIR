@@ -142,21 +142,13 @@ public:
         }
     }
 
-    /** Spectrum of the mean of the first `channels` inputs through another window of the same size, for the frame at hand: only
-        inside onFrame. */
-    void listen (const std::vector<float>& other, int channels, float* re, float* im) noexcept
+    /** Spectrum of an input through another window of the same size, for the frame at hand: only inside onFrame. */
+    void listen (const std::vector<float>& other, int input, float* re, float* im) noexcept
     {
         const int size = window->size, first = size - pos;
-        const float scale = 1.0f / (float) channels;
-        std::fill (frame.begin(), frame.begin() + size, 0.0f);
-        for (int c = 0; c < channels; ++c)
-        {
-            const float* r = ring[(std::size_t) c].data();
-            for (int i = 0; i < size; ++i)
-                frame[(std::size_t) i] += r[i < first ? pos + i : i - first];
-        }
+        const float* r = ring[(std::size_t) input].data();
         for (int i = 0; i < size; ++i)
-            frame[(std::size_t) i] *= scale * other[(std::size_t) i];
+            frame[(std::size_t) i] = r[i < first ? pos + i : i - first] * other[(std::size_t) i];
         fft->forward (frame.data(), re, im);
     }
 

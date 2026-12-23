@@ -395,3 +395,37 @@ TEST_CASE ("De-Bleed: the reference first, then the network; without a side-chai
     INFO ("network after the reference against half of the reference: " << 10.0 * std::log10 (difference / whole) << " dB");
     CHECK (difference < 1.0e-4 * whole);
 }
+
+TEST_CASE ("Two microphones in one file: channels that are not linked have a network each", "[neural][engine][channels]")
+{
+    // A network with random weights answers every input differently: any leak between the channels would show.
+    const auto m = std::make_shared<NetworkModel> (*constantNetwork (0.5f));
+    std::uint32_t seed = 7;
+    const auto fill = [&seed] (Matrix& w, float size) {
+        const auto r = gaussian ((int) w.w.size(), ++seed, 40.0f);
+        for (size_t i = 0; i < w.w.size(); ++i)
+            w.w[i] = (std::int8_t) std::clamp (r[i], -127.0f, 127.0f);
+        std::fill (w.scale.begin(), w.scale.end(), size / 40.0f);
+    };
+    fill (m->enter.w, 0.2f);
+    fill (m->gains.w, 0.4f);
+    for (auto& g : m->core)
+    {
+        fill (g.input, 0.1f);
+        fill (g.hidden, 0.05f);
+    }
+    const double fs = 48000.0;
+    const int n = (int) (3.0 * fs);
+    const auto a = voice (n, fs), b = voice (n, fs, 190.0);
+    const auto run = [&] (const std::vector<float>& l, const std::vector<float>& r, double channels) {
+        RepairEngine e;
+        e.prepare (fs, 512);
+        e.setNetwork (ModuleId::DeNoise, m);
+        return render (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseChannels, channels } }), l, r, fs, 512, &e);
+    };
+    const auto left = run (a, a, 0), right = run (b, b, 0), apart = run (a, b, 1), linked = run (a, b, 0);
+    CHECK (apart.left == left.left);
+    CHECK (apart.right == right.right);
+    CHECK_FALSE (linked.left == left.left);
+    CHECK (rmsDb (left.left, 48000, n) < rmsDb (a, 48000, n) - 1.0);
+}

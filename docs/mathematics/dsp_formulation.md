@@ -359,6 +359,16 @@ di durata nota (0,2-1,65 s) errore medio 2 %, dispersione di un fattore 1,3, cor
 **9.3 Guadagno.** Log-spettrale contro la potenza tarda; per stereo si può aggiungere la parte diffusa (ciò che i canali non
 condividono). Armoniche della voce e attacchi protetti. *Early Reflections* accorcia $D$ da circa 79 a 34 ms.
 
+**9.4 La rete sopra la predizione (Hybrid) [originale nella forma].** Predizione e rete sanno fare cose diverse. La prima toglie ciò che segue linearmente dal passato **con la sua fase**,
+quindi senza toccare il suono diretto, ma non arriva alla parte diffusa; la seconda riconosce la coda dove la predizione non può nulla, ma in un bin occupato da entrambi può solo
+abbassare tutto. Fare la media delle due risposte spreca entrambe. Qui si moltiplicano. Con $X$ frame ricevuto, $N$ risposta della rete (che ascolta $X$, com'è abituata) e $Z$ ciò che la
+predizione lascia di $X$:
+
+$$ R=\frac{Z\,X^*}{|X|^2},\quad |R|\le1,\qquad \hat S=N\,\bigl(1-m+m\,R\bigr),\qquad m=0{,}7\ (\text{1 in Live}). $$
+
+$|R|\le1$ perché una sottrazione che alza la potenza di un bin è già rifiutata al punto 9.1. Il banco di stanze continua a lavorare con impostazioni neutre: la predizione ha bisogno
+della sua stima del suono diretto. @@REVERB@@
+
 ## 10. Mouth De-Click
 
 Un click di bocca è un'esplosione di pochi millisecondi sopra 1 kHz che **si riprende tutta la sua salita [originale]**: dopo,

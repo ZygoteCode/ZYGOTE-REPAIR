@@ -246,8 +246,9 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
     }
     for (auto& ring : referenceRing)
         ring.prepare (bins, 5 * NetworkModel::kAhead + 1);
-    listenRe.assign ((std::size_t) bins, 0.0f);
-    listenIm.assign ((std::size_t) bins, 0.0f);
+    for (auto* set : { &listenRe, &listenIm, &turnedRe, &turnedIm })
+        for (auto& v : *set)
+            v.assign ((std::size_t) bins, 0.0f);
     curveIn.assign ((std::size_t) bins, 0.0f);
     curveOut.assign ((std::size_t) bins, 0.0f);
     for (auto& v : laneBuffer)
@@ -970,12 +971,21 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
             std::copy (bank.inRe[i].begin(), bank.inRe[i].begin() + bins, bank.outRe[i].begin());
             std::copy (bank.inIm[i].begin(), bank.inIm[i].begin() + bins, bank.outIm[i].begin());
         }
-        if (s.listens && ++listenPhase[(std::size_t) s.bank] == 4)
+        const bool hear = s.listens && ++listenPhase[(std::size_t) s.bank] == 4;
+        if (hear)
         {
             listenPhase[(std::size_t) s.bank] = 0;
-            bank.listen (windows[(std::size_t) Quality::Balanced].analysis, channels, listenRe.data(), listenIm.data()); // of the same size
-            frame.listenRe = listenRe.data();
-            frame.listenIm = listenIm.data();
+            for (int c = 0; c < channels; ++c)
+                bank.listen (windows[(std::size_t) Quality::Balanced].analysis, c, listenRe[(std::size_t) c].data(), listenIm[(std::size_t) c].data()); // of the same size
+            if (channels == 2)
+                for (int k = 0; k < bins; ++k)
+                {
+                    const auto i = (std::size_t) k;
+                    turnedRe[0][i] = 0.5f * (listenRe[0][i] + listenRe[1][i]);
+                    turnedIm[0][i] = 0.5f * (listenIm[0][i] + listenIm[1][i]);
+                    turnedRe[1][i] = 0.5f * (listenRe[0][i] - listenRe[1][i]);
+                    turnedIm[1][i] = 0.5f * (listenIm[0][i] - listenIm[1][i]);
+                }
         }
         auto& reference = referenceRing[(std::size_t) s.bank];
         if (needsSide)
@@ -1029,12 +1039,20 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
             frame.re = re;
             frame.im = im;
             context.linked = mode == ChannelMode::Linked;
+            if (hear)
+                for (std::size_t c = 0; c < (std::size_t) channels; ++c)
+                {
+                    frame.listenRe[c] = (encode ? turnedRe : listenRe)[c].data();
+                    frame.listenIm[c] = (encode ? turnedIm : listenIm)[c].data();
+                }
             if (mode == ChannelMode::MidOnly || mode == ChannelMode::SideOnly)
             {
                 const auto only = (std::size_t) (mode == ChannelMode::MidOnly ? 0 : 1);
                 frame.channels = 1;
                 frame.re[0] = re[only];
                 frame.im[0] = im[only];
+                frame.listenRe[0] = frame.listenRe[only];
+                frame.listenIm[0] = frame.listenIm[only];
             }
             frame.wantDetector = listen == Listen::Detector;
             if (needsSide)

@@ -206,7 +206,7 @@ private:
     std::array<std::vector<float>, kMaxChannels> copyRe, copyIm;
     std::array<SpectrumRing, kMaxBanks> referenceRing;
     std::array<int, kMaxBanks> listenPhase {}; // Live: frames since the networks listened
-    std::vector<float> listenRe, listenIm;
+    std::array<std::vector<float>, kMaxChannels> listenRe, listenIm, turnedRe, turnedIm; // left and right; middle and side
     std::vector<float> curveIn, curveOut;
 
     std::array<BandSplit, kMaxChannels> split;

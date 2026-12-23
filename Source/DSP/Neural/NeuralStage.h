@@ -14,7 +14,7 @@ namespace zygote::repair
 {
 /** A network at work inside a spectral module (docs/architecture/neural_inference.md).
 
-    It listens to the mean of the channels and answers once per 256 samples (at 48 kHz): a gain for each of 40 bands, and for
+    It listens to the mean of the channels, or to each of them when they are not linked (two microphones in one file), and answers once per 256 samples (at 48 kHz): a gain for each of 40 bands, and for
     every bin below 6 kHz a complex filter over the last five frames. Both are applied to each channel, so the stereo image
     stays. In Balanced and Studio the answer belongs to the frame two steps before the newest one, 10.7 ms of look-ahead; in
     Live to the newest frame. Everything runs on the audio thread; nothing is allocated after prepare(). */
@@ -24,8 +24,8 @@ public:
     void prepare (int maxBinsIn);
     /** Replaces the weights (null: none). Allocates; never while process() may run. */
     void setModel (std::shared_ptr<const NetworkModel> m);
-    [[nodiscard]] bool ready() const noexcept { return net.ready(); }
-    [[nodiscard]] const NetworkModel* model() const noexcept { return net.get(); }
+    [[nodiscard]] bool ready() const noexcept { return net[0].ready(); }
+    [[nodiscard]] const NetworkModel* model() const noexcept { return net[0].get(); }
     void configure (const SpectralLayout& l) noexcept;
     void reset() noexcept;
 
@@ -39,10 +39,10 @@ public:
     /** The frame that process() answered as it had come in. */
     [[nodiscard]] const float* originalRe (int channel) const noexcept { return frameRe (channel, delay); }
     [[nodiscard]] const float* originalIm (int channel) const noexcept { return frameIm (channel, delay); }
-    /** Band gains of the answer, per bin. */
-    [[nodiscard]] const float* gains() const noexcept { return gain.data(); }
-    /** Probability that a voice sounds in the answered frame. */
-    [[nodiscard]] float presence() const noexcept { return net.presence(); }
+    /** Probability that a voice sounds in the answered frame, in one of the channels at least. */
+    [[nodiscard]] float presence() const noexcept { return apart ? std::max (net[0].presence(), net[1].presence()) : net[0].presence(); }
+    /** The channels were answered one by one. */
+    [[nodiscard]] bool isApart() const noexcept { return apart; }
     [[nodiscard]] int lag() const noexcept { return delay; }
     /** The same in samples. */
     [[nodiscard]] int lagSamples() const noexcept { return delay * layout.hop; }
@@ -54,12 +54,13 @@ private:
     [[nodiscard]] const float* frameIm (int channel, int back) const noexcept { return pastIm[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
 
     SpectralLayout layout;
-    NetworkFeatures features;
-    NetworkState net;
+    std::array<NetworkFeatures, kMaxChannels> features; // the second set works only while the channels are apart
+    std::array<NetworkState, kMaxChannels> net;
     int maxBins = 0, at = 0, delay = 0, spacing = 1;
-    bool answered = false;
-    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm;
-    std::vector<float> midRe, midIm, gain;
+    bool apart = false;
+    std::array<bool, kMaxChannels> answered { false, false };
+    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, gain;
+    std::vector<float> midRe, midIm;
 };
 
 /** The networks were trained on voices: they take anything else away. With other content the signal processing works instead. */
@@ -147,6 +148,7 @@ private:
     void finish (SpectralFrame& frame, int bins) noexcept;
 
     std::array<std::vector<float>, kMaxChannels> netRe, netIm;
-    std::vector<float> leftPower, fullPower, running; // power after and before the DSP, averaged over neighbours and the last frames
+    std::array<std::vector<float>, kMaxChannels> leftPower, fullPower; // power after and before the DSP, averaged over neighbours and the last frames
+    std::vector<float> running;
 };
 } // namespace zygote::repair

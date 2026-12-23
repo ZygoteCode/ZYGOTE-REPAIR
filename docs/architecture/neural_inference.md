@@ -57,6 +57,9 @@ quindi il gruppo le dà ogni 256 campioni un secondo spettro dello stesso segnal
 complesso vale solo per la sua finestra). Il centro di quella finestra è 8 ms più vecchio dei campioni in uscita: tardi per l'inizio di un suono. Per questo in Live il DSP lavora
 sempre accanto, con la regola di *Hybrid*. Su 24 registrazioni: insieme +5,4 dB e PESQ +0,66; rete sola +4,9 e +0,66 (peggiore −2,3 dB); DSP solo +4,9 e +0,52.
 
+**Due microfoni in un file.** Con i canali *Linked* la rete ascolta la media e risponde per entrambi: l'immagine stereo resta ferma. In *Dual Mono* e *Mid/Side* ogni canale ha
+la propria memoria e la propria risposta, identica bit per bit a quella che avrebbe da solo: è il caso di due persone, ciascuna sul suo canale. Costa una rete in più.
+
 **Contenuto.** Le reti conoscono solo voci, parlate e cantate. Con *Content* su Music o Mixed lavora il DSP al loro posto, con la sua latenza, e il pannello lo dice.
 
 **Chi decide, bin per bin.** Il DSP dice da solo quanto è sicuro: dove toglie molto ha riconosciuto rumore stazionario, e lì la rete sa
