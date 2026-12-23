@@ -69,8 +69,10 @@ Mean gain with voices, noises and rooms the networks never heard (24 noisy recor
 | De-Bleed with a side-chain: error / PESQ / ESTOI | +17.4 dB / +2.34 / +0.275 | +18.2 dB / +2.63 / +0.275 |
 | De-Bleed without one (*Neural*, not the default) | -0.1 dB / -0.03 / -0.030 | +7.2 dB / +0.92 / +0.104 |
 
-All modules:
-[module results](docs/validation/module_results.md).
+All modules, with latency and load: [module results](docs/validation/module_results.md). Seven defects in one recording, seven modules, factory settings:
++8.0 dB, PESQ +0.95 ([combinations](docs/validation/combination_results.md)).
+
+![Spectrogram with the defects that were found](docs/images/spectrogram.png)
 
 ## What is different
 
@@ -106,7 +108,7 @@ The Hybrid engine of De-Clip needs a tenth of a second. The exact figure of the 
 
 ## Presets
 
-Factory presets in ten categories (the set is being completed). Each belongs to a situation with recordings of its own: its settings were searched on
+386 factory presets for 130 situations in ten categories. Each belongs to a situation with recordings of its own: its settings were searched on
 some of them and checked on others with different voices, noises and rooms
 ([figures](docs/validation/preset_results.md)). A preset that did not help was not written.
 
@@ -159,6 +161,7 @@ Mathematics of every module: [docs/mathematics](docs/mathematics/dsp_formulation
 [inference](docs/architecture/neural_inference.md). Networks: [training](docs/machine_learning/training_strategy.md),
 [export](docs/machine_learning/onnx_pipeline.md), [data and licences](docs/datasets/dataset_registry.md). Validation:
 [method](docs/validation/benchmark_strategy.md), [modules](docs/validation/module_results.md),
+[combinations](docs/validation/combination_results.md), [assistant](docs/validation/assistant_results.md), [unusual voices](docs/validation/voice_results.md),
 [presets](docs/validation/preset_results.md), [listening tests](docs/validation/listening_tests.md). The documents are in Italian.
 
 ## Licence

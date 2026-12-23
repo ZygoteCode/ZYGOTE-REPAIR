@@ -95,6 +95,7 @@ def main():
         print("%-42s %-16s error %+6.2f (worst %+5.1f)  PESQ %+.3f  ESTOI %+.3f" % (s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2]), flush=True)
     if sets is SETS and not more:
         names = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "mouth": "Mouth De-Click", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb", "breath": "De-Breath", "ess": "De-Ess"}
+        words = {"clip": "taglio", "click": "click", "crackle": "crackle", "hum": "ronzio", "wind": "vento", "plosive": "esplosive", "mouth": "bocca", "bleed": "rientri", "noise": "rumore", "reverb": "stanza", "breath": "respiri", "ess": "S forti"}
         say = lambda v: "**tutti e sette**" if v == "all" else " + ".join(names[k] for k in v.split("+"))
         d = ["# Più difetti insieme: misure", "", f"Ogni scena porta tutti i difetti della sua combinazione, {count} voci mai usate per tarare o addestrare, moduli alle impostazioni di fabbrica (`Analysis/Python/combinations.py`).",
              "Una catena deve fare almeno quanto il migliore dei suoi moduli da solo. Errore: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore.", "",
@@ -102,7 +103,7 @@ def main():
         last = None
         for q, v, e, w, a, b in table:
             whole = v == "all" or v == q
-            d.append("| %s | %s | %s | %+.2f | %+.3f |" % ("" if q == last else (q if len(q) < 30 else "rumore, respiri, S, esplosive, bocca, click, ronzio"), f"**{say(v).strip('*')}**" if whole else say(v), "%+.1f (%+.1f)" % (e, w), a, b))
+            d.append("| %s | %s | %s | %+.2f | %+.3f |" % ("" if q == last else ", ".join(words[k] for k in q.split("+")), f"**{say(v).strip('*')}**" if whole else say(v), "%+.1f (%+.1f)" % (e, w), a, b))
             last = q
         (ROOT / "docs" / "validation" / "combination_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
 

@@ -41,5 +41,17 @@ l'uscita audio coincide entro 52-70 dB, molto sotto la differenza fra due reti q
 
 ## GPU
 
-Nel plug-in le reti girano sul processore. Una RTX non è mai necessaria e il callback non aspetta mai una GPU: per frame da 5 ms il
-viaggio di andata e ritorno costerebbe più del calcolo.
+Nel plug-in le reti girano sul processore. Una RTX non è mai necessaria e il callback non aspetta mai una GPU. Non è una rinuncia: misurato sulla RTX 2060 di questo progetto
+(`python -m zygote_ml.speed`, rete del rumore, un frame dura 5,33 ms):
+
+| Dove | Come | ms per frame | peggiore su cento | del tempo reale |
+|---|---|---|---|---|
+| RTX 2060, 32 bit | frame per frame | 3,07 | 6,62 | 58 % |
+| RTX 2060, 16 bit | frame per frame | 6,58 | 13,4 | 123 % |
+| RTX 2060, 32 o 16 bit | tutto l'audio insieme | 0,016-0,018 | – | 0,3 % |
+| un core, PyTorch a 32 bit | frame per frame | 1,93 | 2,41 | 36 % |
+| un core, ONNX Runtime | tutto l'audio insieme | 0,089 | – | 1,7 % |
+| **un core, plug-in, 8 bit** | frame per frame, con ingresso e filtro complesso | circa 0,25 | – | 4-5 % |
+
+La scheda è duecento volte più veloce quando riceve tutto insieme, e più lenta di un core quando deve rispondere ogni 5 ms: il viaggio di andata e ritorno costa più del calcolo, e un frame su cento
+arriverebbe tardi. Una rete da 1,49 M di pesi occupa 43 MB di memoria video.

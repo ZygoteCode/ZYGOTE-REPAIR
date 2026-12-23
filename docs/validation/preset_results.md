@@ -1,6 +1,6 @@
 # Preset di fabbrica: misure
 
-308 preset. Per ogni situazione le impostazioni sono cercate su quattro registrazioni e misurate su altre quattro, con voci, rumori e stanze diversi
+386 preset. Per ogni situazione le impostazioni sono cercate su quattro registrazioni e misurate su altre quattro, con voci, rumori e stanze diversi
 (`Analysis/Python/presets.py`). Errore: quanto si riduce la distanza dalla voce pulita (dB, positivo è meglio); PESQ ed ESTOI: variazione rispetto all'ingresso.
 Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni bene a tutti. Un preset che non aiuta non viene scritto.
 
@@ -20,9 +20,21 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Laptop Microphone | De-Noise, De-Reverb | +4.0 (+3.3) | +0.95 | +0.142 | 43 | 14.4 |
 | Laptop Microphone - Gentle | De-Noise, De-Reverb | +3.9 (+3.3) | +0.85 | +0.141 | 43 | 15.1 |
 | Laptop Microphone - Strong | De-Noise, De-Reverb | +4.0 (+3.2) | +0.90 | +0.141 | 43 | 19.7 |
+| USB Microphone | De-Noise, De-Plosive | +18.4 (+12.7) | +1.16 | +0.005 | 43 | 10.6 |
+| USB Microphone - Gentle | De-Noise, De-Plosive | +17.4 (+12.1) | +1.05 | +0.005 | 43 | 10.2 |
+| USB Microphone - Strong | De-Noise, De-Plosive | +18.5 (+12.8) | +1.17 | +0.005 | 43 | 10.1 |
+| Dynamic Microphone | De-Plosive, De-Noise | +17.7 (+15.4) | +1.61 | +0.016 | 43 | 12.7 |
+| Dynamic Microphone - Gentle | De-Plosive, De-Noise | +15.8 (+13.8) | +1.49 | +0.015 | 43 | 12.6 |
+| Dynamic Microphone - Strong | De-Plosive, De-Noise | +17.7 (+15.4) | +1.58 | +0.016 | 43 | 12.3 |
 | Condenser Microphone | De-Noise, Mouth De-Click, De-Breath, De-Ess | +2.2 (+0.9) | +0.52 | +0.007 | 56 | 9.7 |
 | Condenser Microphone - Gentle | De-Noise, Mouth De-Click, De-Breath, De-Ess | +2.6 (+0.2) | +0.49 | +0.009 | 56 | 10.3 |
 | Condenser Microphone - Strong | De-Noise, Mouth De-Click, De-Breath, De-Ess | +1.7 (+1.0) | +0.43 | +0.002 | 56 | 10.6 |
+| Broadcast Voice | De-Plosive, De-Noise, De-Breath, De-Ess | +14.5 (+10.4) | +1.10 | +0.026 | 56 | 13.4 |
+| Broadcast Voice - Gentle | De-Plosive, De-Noise, De-Breath, De-Ess | +13.6 (+9.3) | +1.04 | +0.026 | 56 | 14.2 |
+| Broadcast Voice - Strong | De-Plosive, De-Noise, De-Breath, De-Ess | +14.3 (+10.1) | +1.01 | +0.025 | 56 | 13.7 |
+| Podcast Voice | De-Plosive, De-Noise, De-Reverb, De-Breath | +7.5 (+5.9) | +1.24 | +0.155 | 53 | 23.0 |
+| Podcast Voice - Gentle | De-Plosive, De-Noise, De-Reverb, De-Breath | +7.5 (+6.0) | +1.15 | +0.149 | 53 | 23.1 |
+| Podcast Voice - Strong | De-Plosive, De-Noise, De-Reverb, De-Breath | +7.4 (+5.8) | +1.24 | +0.156 | 53 | 23.1 |
 | Audiobook Voice | De-Noise, Mouth De-Click, De-Breath | +3.4 (+2.9) | +0.55 | +0.009 | 51 | 8.4 |
 | Audiobook Voice - Gentle | De-Noise, Mouth De-Click, De-Breath | +3.6 (+3.0) | +0.45 | +0.010 | 51 | 9.1 |
 | Audiobook Voice - Strong | De-Noise, Mouth De-Click, De-Breath | +2.8 (+2.6) | +0.54 | +0.006 | 51 | 8.7 |
@@ -38,12 +50,18 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Video Call Voice | De-Noise, De-Reverb | +2.8 (+1.7) | +0.26 | +0.050 | 5 | 23.3 |
 | Video Call Voice - Gentle | De-Noise, De-Reverb | +2.7 (+1.7) | +0.28 | +0.048 | 5 | 24.1 |
 | Video Call Voice - Strong | De-Noise, De-Reverb | +2.8 (+1.8) | +0.23 | +0.050 | 5 | 24.1 |
+| Outdoor Voice | De-Wind, De-Noise | +4.8 (-1.2) | +0.41 | -0.012 | 32 | 7.2 |
+| Outdoor Voice - Gentle | De-Wind, De-Noise | +5.6 (+0.3) | +0.51 | -0.005 | 32 | 7.4 |
+| Outdoor Voice - Strong | De-Wind, De-Noise | +4.1 (-2.2) | +0.07 | -0.019 | 32 | 7.7 |
 | Whisper Recording | De-Noise | +6.0 (+4.8) | +0.70 | +0.006 | 32 | 8.4 |
 | Whisper Recording - Gentle | De-Noise | +5.5 (+4.6) | +0.64 | +0.006 | 32 | 8.2 |
 | Whisper Recording - Strong | De-Noise | +6.2 (+4.7) | +0.76 | +0.006 | 32 | 8.9 |
 | Spoken Word | De-Noise, De-Reverb, De-Breath | +4.4 (+3.1) | +1.03 | +0.149 | 51 | 13.6 |
 | Spoken Word - Gentle | De-Noise, De-Reverb, De-Breath | +4.4 (+3.2) | +0.92 | +0.144 | 51 | 13.3 |
 | Spoken Word - Strong | De-Noise, De-Reverb, De-Breath | +4.4 (+3.1) | +1.05 | +0.149 | 51 | 13.2 |
+| Male Voice | De-Hum, De-Plosive, De-Noise | +17.6 (+13.7) | +1.21 | +0.012 | 43 | 13.1 |
+| Male Voice - Gentle | De-Hum, De-Plosive, De-Noise | +15.5 (+12.9) | +1.07 | +0.012 | 43 | 13.3 |
+| Male Voice - Strong | De-Hum, De-Plosive, De-Noise | +17.6 (+13.7) | +1.20 | +0.012 | 43 | 12.9 |
 | Female Voice | De-Noise, De-Ess | +1.8 (+0.5) | +0.18 | -0.006 | 37 | 7.5 |
 | Female Voice - Gentle | De-Noise, De-Ess | +1.8 (+0.5) | +0.28 | -0.004 | 37 | 6.9 |
 | Female Voice - Strong | De-Noise, De-Ess | +1.7 (+0.4) | +0.07 | -0.010 | 37 | 7.5 |
@@ -56,6 +74,9 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Intimate Voice | De-Noise, Mouth De-Click, De-Breath | +1.5 (+0.5) | +0.79 | +0.035 | 51 | 10.1 |
 | Intimate Voice - Gentle | De-Noise, Mouth De-Click, De-Breath | +1.6 (+0.7) | +0.57 | +0.031 | 51 | 9.4 |
 | Intimate Voice - Strong | De-Noise, Mouth De-Click, De-Breath | +1.2 (+0.3) | +0.93 | +0.036 | 51 | 10.0 |
+| Aggressive Voice | De-Clip, De-Plosive, De-Ess | +10.4 (+9.1) | +1.34 | +0.025 | 37 | 8.0 |
+| Aggressive Voice - Gentle | De-Clip, De-Plosive, De-Ess | +9.2 (+7.1) | +1.21 | +0.026 | 37 | 8.7 |
+| Aggressive Voice - Strong | De-Clip, De-Plosive, De-Ess | +11.0 (+9.9) | +1.33 | +0.022 | 37 | 8.7 |
 | Soft Voice | De-Noise | +6.1 (+5.7) | +0.82 | +0.009 | 32 | 6.5 |
 | Soft Voice - Gentle | De-Noise | +5.4 (+5.1) | +0.72 | +0.009 | 32 | 6.6 |
 | Soft Voice - Strong | De-Noise | +6.4 (+5.9) | +0.81 | +0.009 | 32 | 6.6 |
@@ -79,6 +100,12 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Computer Noise | De-Noise | +4.4 (+3.4) | +0.94 | +0.013 | 32 | 9.0 |
 | Computer Noise - Gentle | De-Noise | +4.2 (+3.3) | +0.82 | +0.013 | 32 | 8.6 |
 | Computer Noise - Strong | De-Noise | +4.5 (+3.5) | +0.97 | +0.013 | 32 | 8.8 |
+| Street Noise | De-Wind, De-Noise | +7.5 (+5.7) | +1.14 | +0.006 | 43 | 16.5 |
+| Street Noise - Gentle | De-Wind, De-Noise | +7.0 (+5.3) | +0.98 | +0.007 | 43 | 15.4 |
+| Street Noise - Strong | De-Wind, De-Noise | +7.6 (+5.7) | +1.18 | +0.004 | 43 | 14.7 |
+| Traffic Noise | De-Wind, De-Noise | +13.9 (+10.7) | +1.07 | +0.012 | 43 | 16.5 |
+| Traffic Noise - Gentle | De-Wind, De-Noise | +13.5 (+10.6) | +1.09 | +0.012 | 43 | 17.1 |
+| Traffic Noise - Strong | De-Wind, De-Noise | +14.0 (+10.6) | +1.03 | +0.012 | 43 | 17.1 |
 | Room Noise | De-Noise | +3.3 (+2.7) | +0.60 | +0.003 | 32 | 6.6 |
 | Room Noise - Gentle | De-Noise | +3.0 (+2.5) | +0.53 | +0.003 | 32 | 6.5 |
 | Room Noise - Strong | De-Noise | +3.4 (+2.7) | +0.61 | +0.003 | 32 | 7.0 |
@@ -91,6 +118,12 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Background Crowd | De-Noise | +3.6 (+2.1) | +0.53 | +0.077 | 32 | 7.7 |
 | Background Crowd - Gentle | De-Noise | +3.3 (+2.1) | +0.46 | +0.070 | 32 | 7.3 |
 | Background Crowd - Strong | De-Noise | +3.7 (+2.1) | +0.53 | +0.079 | 32 | 7.5 |
+| Outdoor Noise | De-Wind, De-Noise | +6.5 (+3.9) | +0.92 | +0.019 | 43 | 12.8 |
+| Outdoor Noise - Gentle | De-Wind, De-Noise | +6.4 (+4.2) | +0.83 | +0.019 | 43 | 13.3 |
+| Outdoor Noise - Strong | De-Wind, De-Noise | +6.5 (+3.9) | +0.93 | +0.018 | 43 | 13.7 |
+| Windy Recording | De-Wind, De-Noise | +12.9 (+10.9) | +1.17 | +0.043 | 43 | 14.0 |
+| Windy Recording - Gentle | De-Wind, De-Noise | +10.7 (+9.5) | +0.98 | +0.041 | 43 | 15.9 |
+| Windy Recording - Strong | De-Wind, De-Noise | +13.5 (+11.2) | +1.21 | +0.043 | 43 | 14.6 |
 | Hum 50 Hz | De-Hum | +9.1 (+1.8) | +0.54 | -0.005 | 0 | 1.1 |
 | Hum 50 Hz - Gentle | De-Hum | +8.9 (+2.0) | +0.52 | -0.004 | 0 | 1.1 |
 | Hum 50 Hz - Strong | De-Hum | +9.8 (+1.7) | +0.56 | -0.005 | 0 | 1.5 |
@@ -112,6 +145,9 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Low SNR Recording | De-Noise | +7.8 (+6.8) | +1.01 | +0.136 | 32 | 5.6 |
 | Low SNR Recording - Gentle | De-Noise | +6.9 (+6.0) | +0.61 | +0.125 | 32 | 5.6 |
 | Low SNR Recording - Strong | De-Noise | +8.0 (+7.0) | +1.14 | +0.138 | 32 | 6.1 |
+| Extreme Noise | De-Wind, De-Noise | +9.0 (+6.9) | +0.65 | +0.100 | 32 | 7.0 |
+| Extreme Noise - Gentle | De-Wind, De-Noise | +8.6 (+7.7) | +0.47 | +0.105 | 32 | 6.3 |
+| Extreme Noise - Strong | De-Wind, De-Noise | +8.3 (+6.1) | +0.49 | +0.077 | 32 | 6.5 |
 
 ## De-Reverb
 
@@ -144,6 +180,9 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 | Church | De-Reverb | +4.6 (+3.6) | +0.91 | +0.204 | 32 | 12.6 |
 | Church - Gentle | De-Reverb | +4.5 (+3.6) | +0.84 | +0.198 | 32 | 12.4 |
 | Church - Strong | De-Reverb | +4.6 (+3.6) | +0.91 | +0.205 | 32 | 12.8 |
+| Outdoor Reflections | De-Reverb, De-Wind, De-Noise | +4.7 (+3.0) | +1.02 | +0.082 | 53 | 29.7 |
+| Outdoor Reflections - Gentle | De-Reverb, De-Wind, De-Noise | +4.7 (+3.0) | +0.88 | +0.081 | 53 | 27.0 |
+| Outdoor Reflections - Strong | De-Reverb, De-Wind, De-Noise | +4.7 (+3.0) | +1.01 | +0.081 | 53 | 26.8 |
 | Long Reverb | De-Reverb | +4.5 (+3.3) | +1.01 | +0.184 | 32 | 12.6 |
 | Long Reverb - Gentle | De-Reverb | +4.5 (+3.3) | +0.90 | +0.181 | 32 | 12.9 |
 | Long Reverb - Strong | De-Reverb | +4.5 (+3.3) | +1.02 | +0.185 | 32 | 11.6 |
@@ -303,38 +342,82 @@ Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni be
 
 | Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms | Carico % |
 |---|---|---|---|---|---|---|
-| Drum Bleed | De-Bleed | +17.7 (+14.1) | +2.16 | +0.134 | 21 | 5.8 |
-| Drum Bleed - Gentle | De-Bleed | +18.1 (+14.8) | +2.14 | +0.139 | 21 | 5.6 |
-| Drum Bleed - Strong | De-Bleed | +17.2 (+13.6) | +2.16 | +0.130 | 21 | 6.1 |
-| Snare Bleed | De-Bleed | +17.0 (+12.8) | +2.09 | +0.086 | 21 | 5.5 |
-| Snare Bleed - Gentle | De-Bleed | +16.4 (+12.5) | +2.06 | +0.087 | 21 | 6.0 |
-| Snare Bleed - Strong | De-Bleed | +17.2 (+13.0) | +2.11 | +0.084 | 21 | 5.4 |
-| Cymbal Bleed | De-Bleed | +16.8 (+5.8) | +2.64 | +0.037 | 21 | 7.0 |
-| Cymbal Bleed - Gentle | De-Bleed | +16.6 (+5.8) | +2.64 | +0.038 | 21 | 7.2 |
-| Cymbal Bleed - Strong | De-Bleed | +16.8 (+5.8) | +2.64 | +0.037 | 21 | 7.3 |
-| Vocal Bleed | De-Bleed | +15.6 (+13.3) | +2.04 | +0.146 | 21 | 4.3 |
-| Vocal Bleed - Gentle | De-Bleed | +16.3 (+14.2) | +2.00 | +0.147 | 21 | 4.4 |
-| Vocal Bleed - Strong | De-Bleed | +14.8 (+12.3) | +2.04 | +0.144 | 21 | 4.5 |
-| Guitar Bleed | De-Bleed | +23.7 (+18.0) | +2.72 | +0.271 | 21 | 4.7 |
-| Guitar Bleed - Gentle | De-Bleed | +24.4 (+19.0) | +2.70 | +0.271 | 21 | 4.7 |
-| Guitar Bleed - Strong | De-Bleed | +23.0 (+16.9) | +2.72 | +0.270 | 21 | 5.5 |
-| Room Microphone Bleed | De-Bleed | +2.6 (+1.4) | +0.22 | +0.154 | 21 | 4.3 |
-| Room Microphone Bleed - Gentle | De-Bleed | +2.5 (+1.4) | +0.22 | +0.156 | 21 | 4.3 |
-| Room Microphone Bleed - Strong | De-Bleed | +2.6 (+1.4) | +0.23 | +0.153 | 21 | 4.7 |
-| Instrument Bleed | De-Bleed | +19.9 (+17.5) | +2.40 | +0.295 | 21 | 4.4 |
-| Instrument Bleed - Gentle | De-Bleed | +20.6 (+17.3) | +2.39 | +0.296 | 21 | 4.5 |
-| Instrument Bleed - Strong | De-Bleed | +19.2 (+17.6) | +2.41 | +0.294 | 21 | 4.5 |
-| Dialogue Bleed | De-Bleed, De-Noise | +15.6 (+11.5) | +2.10 | +0.190 | 32 | 11.7 |
-| Dialogue Bleed - Gentle | De-Bleed, De-Noise | +16.5 (+12.8) | +2.11 | +0.194 | 32 | 11.4 |
-| Dialogue Bleed - Strong | De-Bleed, De-Noise | +14.8 (+10.4) | +2.03 | +0.186 | 32 | 11.5 |
+| Drum Bleed | De-Bleed | +18.9 (+15.2) | +2.53 | +0.132 | 32 | 8.6 |
+| Drum Bleed - Gentle | De-Bleed | +19.6 (+16.1) | +2.53 | +0.138 | 32 | 10.6 |
+| Drum Bleed - Strong | De-Bleed | +18.2 (+14.6) | +2.47 | +0.128 | 32 | 8.6 |
+| Snare Bleed | De-Bleed | +18.6 (+11.4) | +2.07 | +0.087 | 32 | 9.5 |
+| Snare Bleed - Gentle | De-Bleed | +18.6 (+10.5) | +2.06 | +0.088 | 32 | 9.9 |
+| Snare Bleed - Strong | De-Bleed | +18.3 (+11.8) | +2.03 | +0.086 | 32 | 9.2 |
+| Cymbal Bleed | De-Bleed | +24.7 (+21.5) | +2.70 | +0.036 | 32 | 11.2 |
+| Cymbal Bleed - Gentle | De-Bleed | +24.2 (+18.5) | +2.80 | +0.037 | 32 | 9.7 |
+| Cymbal Bleed - Strong | De-Bleed | +24.5 (+22.3) | +2.63 | +0.036 | 32 | 10.8 |
+| Vocal Bleed | De-Bleed | +15.6 (+13.0) | +2.23 | +0.153 | 32 | 8.9 |
+| Vocal Bleed - Gentle | De-Bleed | +16.5 (+14.3) | +2.17 | +0.154 | 32 | 8.4 |
+| Vocal Bleed - Strong | De-Bleed | +14.7 (+11.9) | +2.21 | +0.150 | 32 | 8.5 |
+| Guitar Bleed | De-Bleed | +22.4 (+17.7) | +2.82 | +0.272 | 32 | 10.7 |
+| Guitar Bleed - Gentle | De-Bleed | +23.0 (+18.8) | +2.78 | +0.273 | 32 | 11.3 |
+| Guitar Bleed - Strong | De-Bleed | +21.7 (+16.6) | +2.84 | +0.271 | 32 | 11.3 |
+| Room Microphone Bleed | De-Bleed | +3.8 (+2.2) | +0.40 | +0.210 | 32 | 9.9 |
+| Room Microphone Bleed - Gentle | De-Bleed | +3.8 (+2.2) | +0.40 | +0.211 | 32 | 10.3 |
+| Room Microphone Bleed - Strong | De-Bleed | +3.7 (+2.2) | +0.38 | +0.205 | 32 | 9.3 |
+| Instrument Bleed | De-Bleed | +18.1 (+16.6) | +2.52 | +0.290 | 32 | 10.3 |
+| Instrument Bleed - Gentle | De-Bleed | +18.9 (+16.9) | +2.51 | +0.291 | 32 | 11.1 |
+| Instrument Bleed - Strong | De-Bleed | +17.2 (+16.6) | +2.50 | +0.289 | 32 | 10.1 |
+| Dialogue Bleed | De-Bleed, De-Noise | +15.5 (+11.4) | +2.08 | +0.190 | 43 | 18.3 |
+| Dialogue Bleed - Gentle | De-Bleed, De-Noise | +16.4 (+12.7) | +2.12 | +0.195 | 43 | 18.2 |
+| Dialogue Bleed - Strong | De-Bleed, De-Noise | +14.7 (+10.3) | +2.04 | +0.185 | 43 | 13.6 |
+
+## Wind & Plosive
+
+| Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms | Carico % |
+|---|---|---|---|---|---|---|
+| Light Wind | De-Wind | +10.5 (+6.1) | +1.06 | +0.011 | 32 | 8.2 |
+| Light Wind - Gentle | De-Wind | +9.5 (+5.7) | +0.97 | +0.011 | 32 | 8.8 |
+| Light Wind - Strong | De-Wind | +10.7 (+6.2) | +1.09 | +0.011 | 32 | 7.8 |
+| Heavy Wind | De-Wind | +12.4 (+11.1) | +1.29 | +0.116 | 32 | 6.2 |
+| Heavy Wind - Gentle | De-Wind | +10.1 (+9.2) | +0.82 | +0.104 | 32 | 6.1 |
+| Heavy Wind - Strong | De-Wind | +12.9 (+11.4) | +1.45 | +0.119 | 32 | 6.2 |
+| Low-Frequency Wind | De-Wind | +15.8 (+11.5) | +1.55 | +0.012 | 32 | 6.6 |
+| Low-Frequency Wind - Gentle | De-Wind | +13.2 (+10.3) | +1.34 | +0.012 | 32 | 6.5 |
+| Low-Frequency Wind - Strong | De-Wind | +16.6 (+11.8) | +1.61 | +0.012 | 32 | 6.1 |
+| Outdoor Dialogue | De-Wind, De-Noise | +11.8 (+9.9) | +1.23 | +0.013 | 43 | 16.1 |
+| Outdoor Dialogue - Gentle | De-Wind, De-Noise | +11.2 (+9.7) | +1.18 | +0.014 | 43 | 15.6 |
+| Outdoor Dialogue - Strong | De-Wind, De-Noise | +11.9 (+9.8) | +1.15 | +0.012 | 43 | 14.7 |
+| Microphone Wind | De-Wind, De-Plosive | +16.4 (+12.8) | +1.52 | +0.044 | 32 | 7.9 |
+| Microphone Wind - Gentle | De-Wind, De-Plosive | +12.9 (+11.3) | +1.05 | +0.041 | 32 | 7.5 |
+| Microphone Wind - Strong | De-Wind, De-Plosive | +17.4 (+13.1) | +1.69 | +0.046 | 32 | 7.3 |
+| Soft Plosives | De-Plosive | +16.3 (+11.3) | +1.20 | +0.030 | 32 | 6.7 |
+| Soft Plosives - Gentle | De-Plosive | +14.5 (+11.1) | +1.11 | +0.028 | 32 | 7.0 |
+| Soft Plosives - Strong | De-Plosive | +16.4 (+11.3) | +1.21 | +0.030 | 32 | 6.2 |
+| Heavy Plosives | De-Plosive | +22.2 (+18.6) | +1.56 | +0.025 | 32 | 6.9 |
+| Heavy Plosives - Gentle | De-Plosive | +16.3 (+14.6) | +0.98 | +0.021 | 32 | 7.3 |
+| Heavy Plosives - Strong | De-Plosive | +22.3 (+18.9) | +1.56 | +0.025 | 32 | 6.9 |
+| P and B Repair | De-Plosive | +18.4 (+17.3) | +1.70 | +0.036 | 32 | 7.4 |
+| P and B Repair - Gentle | De-Plosive | +15.7 (+15.2) | +1.50 | +0.033 | 32 | 7.1 |
+| P and B Repair - Strong | De-Plosive | +18.4 (+17.3) | +1.70 | +0.037 | 32 | 7.4 |
+| Vocal Pop | De-Plosive | +24.0 (+22.7) | +1.09 | +0.023 | 32 | 7.1 |
+| Vocal Pop - Gentle | De-Plosive | +18.1 (+17.6) | +0.70 | +0.015 | 32 | 7.0 |
+| Vocal Pop - Strong | De-Plosive | +24.3 (+22.7) | +1.10 | +0.023 | 32 | 7.3 |
+| Extreme Plosive Repair | De-Plosive | +19.1 (+17.3) | +1.71 | +0.027 | 32 | 6.7 |
+| Extreme Plosive Repair - Gentle | De-Plosive | +14.7 (+13.1) | +1.31 | +0.025 | 32 | 6.6 |
+| Extreme Plosive Repair - Strong | De-Plosive | +19.1 (+17.3) | +1.71 | +0.027 | 32 | 5.8 |
 
 ## Combined
 
 | Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms | Carico % |
 |---|---|---|---|---|---|---|
+| Full Podcast Repair | De-Plosive, De-Noise, De-Reverb, Mouth De-Click, De-Breath, De-Ess | +4.6 (+2.9) | +0.89 | +0.102 | 74 | 37.8 |
+| Full Podcast Repair - Gentle | De-Plosive, De-Noise, De-Reverb, Mouth De-Click, De-Breath, De-Ess | +4.7 (+3.0) | +0.85 | +0.102 | 74 | 36.8 |
+| Full Podcast Repair - Strong | De-Plosive, De-Noise, De-Reverb, Mouth De-Click, De-Breath, De-Ess | +4.6 (+2.8) | +0.89 | +0.099 | 74 | 33.5 |
+| Full Voiceover Repair | De-Plosive, De-Noise, Mouth De-Click, De-Breath, De-Ess | +11.1 (+7.5) | +1.04 | +0.012 | 63 | 13.2 |
+| Full Voiceover Repair - Gentle | De-Plosive, De-Noise, Mouth De-Click, De-Breath, De-Ess | +10.5 (+7.3) | +0.97 | +0.020 | 63 | 13.1 |
+| Full Voiceover Repair - Strong | De-Plosive, De-Noise, Mouth De-Click, De-Breath, De-Ess | +11.5 (+7.9) | +1.00 | +0.006 | 63 | 13.4 |
 | Full Audiobook Repair | De-Hum, De-Noise, Mouth De-Click, De-Breath | +2.3 (+1.3) | +0.47 | +0.015 | 51 | 11.3 |
 | Full Audiobook Repair - Gentle | De-Hum, De-Noise, Mouth De-Click, De-Breath | +2.5 (+1.4) | +0.40 | +0.014 | 51 | 11.8 |
 | Full Audiobook Repair - Strong | De-Hum, De-Noise, Mouth De-Click, De-Breath | +2.1 (+0.5) | +0.50 | +0.013 | 51 | 11.1 |
+| Outdoor Interview Repair | De-Wind, De-Plosive, De-Noise | +13.5 (+12.5) | +1.60 | +0.035 | 53 | 16.8 |
+| Outdoor Interview Repair - Gentle | De-Wind, De-Plosive, De-Noise | +12.8 (+11.8) | +1.50 | +0.037 | 53 | 16.7 |
+| Outdoor Interview Repair - Strong | De-Wind, De-Plosive, De-Noise | +13.6 (+12.8) | +1.57 | +0.035 | 53 | 16.4 |
 | Home Studio Repair | De-Hum, De-Noise, De-Reverb, De-Ess | +4.0 (+2.9) | +1.11 | +0.102 | 48 | 18.4 |
 | Home Studio Repair - Gentle | De-Hum, De-Noise, De-Reverb, De-Ess | +3.9 (+2.6) | +0.98 | +0.099 | 48 | 18.3 |
 | Home Studio Repair - Strong | De-Hum, De-Noise, De-Reverb, De-Ess | +4.0 (+3.0) | +1.10 | +0.100 | 48 | 21.1 |
