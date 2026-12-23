@@ -15,7 +15,7 @@ import torch
 from . import nets
 from .evaluate import SKIP, answer
 from .features import Front
-from .mixer import CACHE, FS, Mixer, convolve, loudness
+from .mixer import CACHE, FS, Mixer, convolve, loudness, without_rumble
 
 SECONDS, COUNT = 8, 8
 
@@ -28,6 +28,7 @@ def kinds(m):
     true = torch.ones(b, 1, dtype=torch.bool, device=m.device)
 
     def mixed(s, lo=5, hi=15):
+        s = without_rumble(s)  # as the targets of the training: whoever takes the rumble of a studio away has not lost any voice
         return m.level(s + noise(s, lo, hi), s)
 
     def two():

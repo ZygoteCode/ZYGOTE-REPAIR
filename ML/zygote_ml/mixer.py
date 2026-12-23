@@ -242,7 +242,8 @@ class Mixer:
             self.turn += 24
 
     # ---- material
-    def voice(self, b, n, singing=0.15, pairs=0.08):
+    def voice(self, b, n, singing=0.25, pairs=0.08):
+        """A quarter sings: held notes that fade are what a network takes for noise first, and this is a plug-in for music."""
         x = self.spoken(b, n, singing)
         # Laughing, coughing, sighing; where the room is to go they are fewer, because some of them were recorded in one.
         many = 0.25 if self.task != "reverb" else 0.1

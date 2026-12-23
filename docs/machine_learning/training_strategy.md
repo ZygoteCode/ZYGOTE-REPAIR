@@ -54,7 +54,8 @@ La 0.1 ha insegnato che gli errori si scoprono dopo le ore di scheda. Per la 0.2
 | De-Clip: scene suonate più in fretta o più piano, e gli angoli del taglio si smussavano | | le registrazioni tagliate restano com'erano; dove mancano gli acuti, mancavano alla voce prima del taglio |
 | Hybrid di De-Noise e De-Wind usava accanto alle reti nuove le quote della 0.1 | 7,0 dB contro gli 8,5 della rete da sola (16 registrazioni, pilota) | quote proprie per le reti nuove: 8,3 |
 | un trabocco a 16 bit nelle pendenze di un ottimizzatore scriveva valori non numerici nei pesi dell'altro | in prova: tutte le matrici perse in un solo passo | `steps.py`: un passo traboccato da qualunque parte non cambia nulla; gli altri passi sono identici bit per bit a prima |
-| lasciare stare una registrazione già buona si impara tardi | tre registrazioni con il rumore a −35 dB: errore fra −28 e −33 dopo un quarto d'ora, −34 o −35 dopo 150 minuti | la rete dice di ogni banda quanta parte passa intatta: −34 o −35 dopo un quarto d'ora ([dsp_formulation 12.1](../mathematics/dsp_formulation.md)) |
+| una registrazione già buona esce un po' cambiata, per quanto si addestri | otto registrazioni di studio con il fondo a −52 dB: errore a −35 dB (0.1), −34 (primo pilota, 150 minuti) | la rete dice di ogni banda quanta parte passa intatta: −45 dopo 26 minuti ([dsp_formulation 12.1](../mathematics/dsp_formulation.md)) |
+| le situazioni difficili si misuravano su voci con il loro rimbombo | chi lo toglieva sembrava perdere voce: −18 dB su registrazioni pulite | `stress.py` usa le voci come stanno nei bersagli |
 | clip di addestramento "sorelle" di quelle di prova: stesso autore, titolo quasi uguale | 1 192 clip | tolte: avrebbero abbellito le nostre cifre |
 
 **Il modello dell'orecchio era tarato troppo piano.** La perdita comprende un modello semplice dell'udito, scritto da zero sulla descrizione di ITU-T P.862 (`ear.py`). Con il livello sbagliato il rumore residuo nelle pause finiva sotto la soglia di udibilità, e nessuno imparava a toglierlo. Ora le due voci
@@ -80,7 +81,7 @@ Conseguenza da dichiarare: una parte del guadagno in PESQ ed ESTOI viene dal fat
 
 **L'orologio conta tutto**, anche caricamento e validazione: un addestramento finisce quando ha promesso. Se il computer è occupato i passi sono meno, i minuti no.
 
-**`stress.py`** cerca le situazioni in cui una rete fa danni e la media non lo dice: sussurro, voce robotica, canto, due persone, risate, respiri, telefono, voce bassissima, registrazione pulita. Una rete nuova entra solo se non perde più voce della precedente.
+**`stress.py`** cerca le situazioni in cui una rete fa danni e la media non lo dice: sussurro, voce robotica, canto, due persone, risate, versi di persone mai sentite, respiri, telefono, voce bassissima, registrazione pulita. Una rete nuova entra solo se non perde più voce della precedente.
 
 ## Prove brevi
 
@@ -107,6 +108,19 @@ Ogni prova: 3000 passi da zero (circa 14 minuti), sempre la stessa scaletta, 64 
 Contro la base a pari passi: +1,23 ± 0,29 dB, PESQ +0,086 ± 0,025, ESTOI +0,0191 ± 0,0035. In un quarto d'ora la rete nuova si fa capire meglio di quella della 0.1 dopo quasi quattro ore. L'immagine dell'altezza non porta niente di misurabile e resta fuori.
 
 **Dove sbagliano tutte.** Tre delle 64 scene contengono risate, pianti o versi lunghi di chi parla (21 clip di prova): lì la 0.1 lascia un errore a −3, −11 e −8 dB, la ricetta nuova a −5, −13 e −14. Le registrazioni buone normali restano buone. Rimedio prima dell'addestramento: 214 persone in più che ridono, piangono e sospirano ([dataset_registry](../datasets/dataset_registry.md)).
+
+## Pilota
+
+La ricetta definitiva con i dati definitivi, 6000 passi, sulle stesse 80 scene (23 dicembre 2026):
+
+| Rete | Minuti | errore | PESQ | ESTOI |
+|---|---|---|---|---|
+| rete della 0.1 | 230 | +4,92 dB | +0,445 | +0,0285 |
+| primo pilota della 0.2 | 150 | +5,82 dB | +0,573 | +0,0442 |
+| **secondo pilota** | **26** | +5,69 dB | +0,547 | **+0,0490** |
+
+Fra i due piloti la differenza sta dentro l'incertezza (−0,14 ± 0,18 dB, −0,026 ± 0,031, +0,0049 ± 0,0044): la stessa qualità in un sesto del tempo. Raddoppiando il tempo da 13 a 26 minuti, sulle 24 registrazioni del confronto nel motore del plug-in: +0,9 dB, PESQ +0,20,
+ESTOI +0,014, dati nuovi compresi.
 
 ## Quanto dura
 

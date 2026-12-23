@@ -525,8 +525,7 @@ con $P$ la potenza corrente del bin. La fase di $\tau$ è lo scarto di frequenza
 
 ### 12.1 Quota intatta [originale nella forma]
 
-**Il problema.** Un filtro i cui coefficienti escono da una rete non è mai esattamente "prendi il frame com'è". Impararlo costa tempo: su tre registrazioni già buone (rumore 35 dB sotto la voce) una rete lasciava dopo un quarto d'ora di addestramento un errore fra −28 e −33 dB, e solo dopo 150 minuti
-arrivava al livello del rumore che c'era.
+**Il problema.** Un filtro i cui coefficienti escono da una rete non è mai esattamente "prendi il frame com'è". Ogni frame di una registrazione già buona esce un po' cambiato.
 
 **Il rimedio.** La rete dice in più, per ognuna delle 40 bande, quanta parte passa com'è arrivata:
 
@@ -535,8 +534,17 @@ $$ Z=r\,B+(1-r)\,Y,\qquad B=w\,X+(1-w)\,S . $$
 $Y$ è la risposta di prima (filtro e guadagni), $X$ la registrazione, $S$ la seconda versione per le reti che ne sentono due, $w$ la quota fra le due che la rete dà già. L'errore del filtro si moltiplica per $1-r$: con $r=0{,}9$ scende di 20 dB, e dove $r\to1$ la registrazione passa intatta.
 La riduzione massima scelta dall'utente continua a valere. Costa 40 numeri per frame.
 
-**Quanto rende.** Prova del 23 dicembre 2026, 3000 passi, 64 scene mai sentite, contro la stessa ricetta con l'immagine dell'altezza al suo posto: errore +0,51 ± 0,15 dB, PESQ e ESTOI uguali (+0,004 ± 0,012 e −0,0004 ± 0,0016). Quelle registrazioni arrivano al livello del loro rumore (−34 e −35 dB) già dopo un quarto
-d'ora. Non aiuta dove la rete scambia per rumore ciò che non conosce: una risata lunga o un pianto restano a −5 dB.
+**Quanto rende.** Otto registrazioni di studio con il loro fondo a −52 dB, che non chiedono nessuna riparazione. Errore che la rete vi lascia:
+
+| Rete | Minuti di addestramento | Errore |
+|---|---|---|
+| 0.1 | 230 | −35 dB |
+| primo pilota della 0.2, senza quota | 150 | −34 dB |
+| ricetta nuova senza quota | 13 | −35 dB |
+| **ricetta nuova con la quota** | 13 | **−41 dB** |
+| **la stessa, pilota** | 26 | **−45 dB** |
+
+Su 64 scene di ogni genere, a pari passi: errore +0,51 ± 0,15 dB, PESQ e ESTOI uguali (+0,004 ± 0,012 e −0,0004 ± 0,0016). Non aiuta dove la rete scambia per rumore ciò che non conosce: una risata lunga può restare a −5 dB.
 
 ## 13. Limiti dichiarati
 
