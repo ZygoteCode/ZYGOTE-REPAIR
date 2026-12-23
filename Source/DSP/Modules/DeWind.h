@@ -29,6 +29,8 @@ public:
     void processFrame (SpectralFrame& frame) noexcept override;
 
 private:
+    /** The DSP. */
+    void repair (SpectralFrame& frame) noexcept;
     static constexpr int kMaxLag = 16;
     struct Channel
     {

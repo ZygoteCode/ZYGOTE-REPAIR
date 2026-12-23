@@ -1,5 +1,7 @@
 #include "DSP/Neural/NeuralStage.h"
 
+#include "DSP/Core/FastMath.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -113,9 +115,66 @@ void NeuralStage::process (SpectralFrame& frame, float limit) noexcept
     }
 }
 
+void NetworkModule::prepareNetwork (int maxBinsIn)
+{
+    stage.prepare (maxBinsIn);
+    for (auto* group : { &netRe, &netIm })
+        for (auto& v : *group)
+            v.assign ((std::size_t) maxBinsIn, 0.0f);
+    for (auto* v : { &leftPower, &fullPower })
+        v->assign ((std::size_t) maxBinsIn, 0.0f);
+    running.assign ((std::size_t) (2 * maxBinsIn + 2), 0.0f);
+}
+
 void NetworkModule::answer (SpectralFrame& frame, int bins, double reductionDb) noexcept
 {
     stage.process (frame, (float) std::pow (10.0, -reductionDb / 20.0));
+    finish (frame, bins);
+}
+
+void NetworkModule::combine (SpectralFrame& frame, int bins, const Shares& shares) noexcept
+{
+    // How much the DSP left, around every bin: three neighbours on each side, and the frames before with half the weight.
+    constexpr int kSide = 3;
+    float* after = running.data();
+    float* before = after + bins + 1;
+    after[0] = before[0] = 0.0f;
+    for (int k = 0; k < bins; ++k)
+    {
+        float a = 0.0f, b = 0.0f;
+        for (int c = 0; c < frame.channels; ++c)
+        {
+            const float yr = frame.re[(std::size_t) c][k], yi = frame.im[(std::size_t) c][k], xr = stage.originalRe (c)[k], xi = stage.originalIm (c)[k];
+            a += yr * yr + yi * yi;
+            b += xr * xr + xi * xi;
+        }
+        after[k + 1] = after[k] + a;
+        before[k + 1] = before[k] + b;
+    }
+    const float scale = 3.0103f / shares.range;
+    for (int k = 0; k < bins; ++k)
+    {
+        const auto i = (std::size_t) k;
+        const int lo = std::max (0, k - kSide), hi = std::min (bins, k + kSide + 1);
+        // Differences of running running lose digits far below a loud bin; both suffer in the same way and never fall below zero.
+        leftPower[i] = 0.5f * leftPower[i] + 0.5f * std::max (0.0f, after[hi] - after[lo]);
+        fullPower[i] = 0.5f * fullPower[i] + 0.5f * std::max (0.0f, before[hi] - before[lo]);
+        const float left = fastLog2 ((leftPower[i] + 1.0e-20f) / (fullPower[i] + 1.0e-20f)) * scale + 1.0f;
+        const float w = shares.unsure + (shares.sure - shares.unsure) * std::clamp (left, 0.0f, 1.0f);
+        for (int c = 0; c < frame.channels; ++c)
+        {
+            float& re = frame.re[(std::size_t) c][k];
+            float& im = frame.im[(std::size_t) c][k];
+            re = w * re + (1.0f - w) * netRe[(std::size_t) c][i];
+            im = w * im + (1.0f - w) * netIm[(std::size_t) c][i];
+        }
+    }
+    finish (frame, bins);
+}
+
+/** Meters, and the difference to the original when that is wanted. */
+void NetworkModule::finish (SpectralFrame& frame, int bins) noexcept
+{
     double before = 1.0e-20, after = 1.0e-20;
     for (int c = 0; c < frame.channels; ++c)
     {

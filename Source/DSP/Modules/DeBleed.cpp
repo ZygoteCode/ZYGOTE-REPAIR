@@ -19,7 +19,7 @@ namespace
 
 void DeBleed::prepare (double, int maxBinsIn)
 {
-    stage.prepare (maxBinsIn);
+    prepareNetwork (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)

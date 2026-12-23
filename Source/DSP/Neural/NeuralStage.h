@@ -4,6 +4,9 @@
 #include "DSP/Neural/Features.h"
 #include "DSP/Neural/Network.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -41,6 +44,8 @@ public:
     /** Probability that a voice sounds in the answered frame. */
     [[nodiscard]] float presence() const noexcept { return net.presence(); }
     [[nodiscard]] int lag() const noexcept { return delay; }
+    /** The same in samples. */
+    [[nodiscard]] int lagSamples() const noexcept { return delay * layout.hop; }
 
 private:
     static constexpr int kHistory = 20; // frames: four steps of four frames, and the newest
@@ -65,9 +70,49 @@ public:
     [[nodiscard]] bool hasNetwork() const noexcept override { return stage.ready(); }
 
 protected:
+    /** In prepare(). */
+    void prepareNetwork (int maxBinsIn);
     /** The answer of the network replaces the frame, limited to `reductionDb`; meters, and the detector output if wanted. */
     void answer (SpectralFrame& frame, int bins, double reductionDb) noexcept;
 
+    /** Share of the DSP in the common answer: `unsure` where it takes away `range` dB or more, `sure` where it takes nothing. */
+    struct Shares
+    {
+        float unsure = 0.2f, sure = 0.8f, range = 4.0f;
+    };
+    /** Hybrid: network and DSP answer the same frame, and their errors have little in common. Where the DSP takes away next to
+        nothing the voice stands clear of the defect, and its answer is the safer one; where it takes away much, the network
+        knows better what belongs to a voice. repair (frame) is the DSP of the module. */
+    template <typename Dsp>
+    void beside (SpectralFrame& frame, int bins, double reductionDb, const Shares& shares, Dsp&& repair) noexcept
+    {
+        const bool detector = frame.wantDetector;
+        const auto time = frame.time;
+        frame.wantDetector = false;
+        stage.process (frame, (float) std::pow (10.0, -reductionDb / 20.0));
+        for (int c = 0; c < frame.channels; ++c)
+        {
+            float* re = frame.re[(std::size_t) c];
+            float* im = frame.im[(std::size_t) c];
+            std::copy (re, re + bins, netRe[(std::size_t) c].begin());
+            std::copy (im, im + bins, netIm[(std::size_t) c].begin());
+            std::copy (stage.originalRe (c), stage.originalRe (c) + bins, re);
+            std::copy (stage.originalIm (c), stage.originalIm (c) + bins, im);
+        }
+        frame.time = time - stage.lagSamples();
+        repair (frame);
+        frame.time = time;
+        frame.wantDetector = detector;
+        combine (frame, bins, shares);
+    }
+
     NeuralStage stage;
+
+private:
+    void combine (SpectralFrame& frame, int bins, const Shares& shares) noexcept;
+    void finish (SpectralFrame& frame, int bins) noexcept;
+
+    std::array<std::vector<float>, kMaxChannels> netRe, netIm;
+    std::vector<float> leftPower, fullPower, running; // power after and before the DSP, averaged over neighbours and the last frames
 };
 } // namespace zygote::repair

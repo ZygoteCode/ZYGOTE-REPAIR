@@ -24,7 +24,7 @@ namespace
 
 void DeReverb::prepare (double, int maxBinsIn)
 {
-    stage.prepare (maxBinsIn);
+    prepareNetwork (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
@@ -309,8 +309,19 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame) noexcept
 void DeReverb::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
-    if (p.choice (Param::ReverbEngine) > 0 && stage.ready())
-        return answer (frame, bins, p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3));
+    const int engine = p.choice (Param::ReverbEngine);
+    const double reduction = p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3);
+    if (engine == 0 || ! stage.ready())
+        repair (frame);
+    else if (engine == 1)
+        answer (frame, bins, reduction);
+    else
+        beside (frame, bins, reduction, { (float) ZR_TUNED (hyRoomUnsure, 0.2), (float) ZR_TUNED (hyRoomSure, 0.8), (float) ZR_TUNED (hyRoomRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
+}
+
+void DeReverb::repair (SpectralFrame& frame) noexcept
+{
+    const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
     const int channels = frame.channels, mode = p.choice (Param::ReverbMode);
     const int detections = channels == 2 && ! frame.context->linked ? 2 : 1;

@@ -38,6 +38,8 @@ public:
     [[nodiscard]] const std::vector<float>& lastGain() const noexcept { return state[0].gain; }
 
 private:
+    /** The DSP. */
+    void repair (SpectralFrame& frame) noexcept;
     struct Channel
     {
         std::vector<float> lambda, blockSum, smoothPower, currentMin, floorMin, cleanPrev, gain, learnSum, learned, lasting; // lasting: how long a peak of the estimate has been standing, 0..1

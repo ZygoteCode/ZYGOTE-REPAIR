@@ -22,7 +22,7 @@ namespace
 
 void DeNoise::prepare (double sampleRate, int maxBinsIn)
 {
-    stage.prepare (maxBinsIn);
+    prepareNetwork (maxBinsIn);
     fs = sampleRate;
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
@@ -419,9 +419,20 @@ void DeNoise::computeGain (Channel& c, const float* pw, const SpectralFrame& fra
 
 void DeNoise::processFrame (SpectralFrame& frame) noexcept
 {
+    const auto& p = *frame.context->params;
+    const int mode = p.choice (Param::NoiseMode);
+    const double reduction = p.get (Param::NoiseReduction);
+    if (mode < Neural || ! stage.ready())
+        repair (frame);
+    else if (mode == Neural)
+        answer (frame, bins, reduction);
+    else
+        beside (frame, bins, reduction, { (float) ZR_TUNED (hyNoiseUnsure, 0.2), (float) ZR_TUNED (hyNoiseSure, 0.8), (float) ZR_TUNED (hyNoiseRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
+}
+
+void DeNoise::repair (SpectralFrame& frame) noexcept
+{
     const ParamSet& p = *frame.context->params;
-    if (p.choice (Param::NoiseMode) >= Neural && stage.ready())
-        return answer (frame, bins, p.get (Param::NoiseReduction));
     const int detections = frame.channels == 2 && ! frame.context->linked ? 2 : 1;
 
     // Range weights (half an octave of transition).

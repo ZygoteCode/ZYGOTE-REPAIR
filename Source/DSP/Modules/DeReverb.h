@@ -31,6 +31,8 @@ public:
     [[nodiscard]] float decayTime (int band) const noexcept { return state[0].time[(std::size_t) band]; }
 
 private:
+    /** The DSP. */
+    void repair (SpectralFrame& frame) noexcept;
     static constexpr int kMaxDelay = 16;  // steps of 5.3 ms
     static constexpr int kMinima = 8;
     struct Channel

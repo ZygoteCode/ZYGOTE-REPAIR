@@ -18,7 +18,7 @@ constexpr double kPower[SpectralDePlosive::kSlopes] = { 4.0, 6.0 }; // 12 and 18
 void SpectralDePlosive::prepare (double, int maxBinsIn)
 {
     maxBins = maxBinsIn;
-    stage.prepare (maxBins);
+    prepareNetwork (maxBins);
     shape.assign ((std::size_t) (kShapes * maxBins), 0.0f);
     for (auto* v : { &power, &burst, &gain, &clean, &alone })
         v->assign ((std::size_t) maxBins, 0.0f);

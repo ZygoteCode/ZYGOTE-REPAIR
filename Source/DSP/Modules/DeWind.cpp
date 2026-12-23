@@ -14,7 +14,7 @@ constexpr int kRatioWindow = 512; // values, 10.7 ms apart
 
 void DeWind::prepare (double, int maxBinsIn)
 {
-    stage.prepare (maxBinsIn);
+    prepareNetwork (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
@@ -294,8 +294,18 @@ void DeWind::computeGain (Channel& c, const SpectralFrame& frame) noexcept
 void DeWind::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
-    if (p.choice (Param::WindEngine) > 0 && stage.ready())
-        return answer (frame, bins, p.get (Param::WindReduction));
+    const int engine = p.choice (Param::WindEngine);
+    if (engine == 0 || ! stage.ready())
+        repair (frame);
+    else if (engine == 1)
+        answer (frame, bins, p.get (Param::WindReduction));
+    else
+        beside (frame, bins, p.get (Param::WindReduction), { (float) ZR_TUNED (hyWindUnsure, 0.2), (float) ZR_TUNED (hyWindSure, 0.8), (float) ZR_TUNED (hyWindRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
+}
+
+void DeWind::repair (SpectralFrame& frame) noexcept
+{
+    const auto& p = *frame.context->params;
     const auto& voice = frame.context->voice->at (frame.time);
     if (p.get (Param::WindFocus) != focus)
     {
