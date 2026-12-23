@@ -383,8 +383,8 @@ CC0). Su parlanti e respiri mai visti:
 | Rilevatore | AUC respiro contro consonante | Consonanti prese per respiri |
 |---|---|---|
 | Criterio a regole (resta come *DSP*) | 0,785 | - |
-| Z-BreathNet, senza futuro | 0,993 | 1,9 % |
-| Z-BreathNet, con 21 ms di futuro | 0,995 | 1,0 % |
+| Z-BreathNet, senza futuro | 0,992 | 1,8 % |
+| Z-BreathNet, con 21 ms di futuro | 0,998 | 0,9 % |
 
 Nel modulo completo, voci e respiri mai visti, riduzione 18 dB: abbassati di oltre 3 dB 16 respiri su 16 in voci asciutte, 16 su 16 in una stanza da 0,4 s, 10 su 16 in
 una da 1 s.
@@ -395,7 +395,7 @@ le vocali sussurrate sono deboli per natura.
 
 **Stanze.** Dopo ogni parola la coda di una stanza somiglia a un respiro. La prima versione, addestrata su voci asciutte, ne trovava 27-75 falsi al minuto in
 stanze da 0,3 a 2 s. Ora sei voci su dieci dell'addestramento stanno in una stanza (sintetica o MOTUS) e la coda che segue una parola è un esempio negativo difficile. In stanze da
-0,4 e 1 s il resto del segnale cambia di −63 e −52 dB invece di −34 e −30, e i respiri veri trovati restano gli stessi o di più.
+0,4 e 1 s il resto del segnale cambia ora di −63 e −59 dB invece di −34 e −30, e i respiri veri trovati restano gli stessi.
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
