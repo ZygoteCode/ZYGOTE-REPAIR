@@ -314,7 +314,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     const double reduction = p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3);
     if (engine == 0 || ! stage.ready() || ! networksKnow (p))
         repair (frame);
-    else if (engine == 1)
+    else if (engine == 1 && networkAlone (layout))
     {
         answer (frame, bins, reduction);
         meter.value.store (0.0f, std::memory_order_relaxed); // a network has no decay time

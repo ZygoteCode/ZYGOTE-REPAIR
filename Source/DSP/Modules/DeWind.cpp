@@ -300,7 +300,7 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
     const int engine = p.choice (Param::WindEngine);
     if (engine == 0 || ! stage.ready() || ! networksKnow (p))
         repair (frame);
-    else if (engine == 1)
+    else if (engine == 1 && networkAlone (layout))
     {
         answer (frame, bins, p.get (Param::WindReduction));
         meter.value.store (0.0f, std::memory_order_relaxed); // a network does not tell the level of the wind

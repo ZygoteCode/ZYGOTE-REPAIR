@@ -424,7 +424,7 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
     const double reduction = p.get (Param::NoiseReduction);
     if (mode < Neural || ! stage.ready() || ! networksKnow (p))
         repair (frame);
-    else if (mode == Neural)
+    else if (mode == Neural && networkAlone (layout))
     {
         answer (frame, bins, reduction);
         meter.value.store (frame.context->voice->at (frame.time).noiseDb, std::memory_order_relaxed);

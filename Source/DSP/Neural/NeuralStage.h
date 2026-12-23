@@ -65,6 +65,10 @@ private:
 /** The networks were trained on voices: they take anything else away. With other content the signal processing works instead. */
 [[nodiscard]] inline bool networksKnow (const ParamSet& p) noexcept { return p.choice (Param::Content) == 0; }
 
+/** In Live the answer of a network comes 8 ms late, too late for the beginning of a sound: the signal processing always works beside
+    it. (Measured on 24 recordings: +5.4 dB together, +4.9 dB each alone.) */
+[[nodiscard]] inline bool networkAlone (const SpectralLayout& l) noexcept { return l.quality != Quality::Live; }
+
 /** Base of the spectral modules that have a network. */
 class NetworkModule : public SpectralModule
 {

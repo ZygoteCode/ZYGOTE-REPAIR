@@ -52,6 +52,11 @@ rete il contrario. Nelle modalità *Hybrid* i due risultati si combinano nello s
 addestramento, *Neural* porta il PESQ a +1,17, *Hybrid* a +1,03, il DSP a +0,63: per questo *Neural* è la scelta di fabbrica. *Hybrid* è la mano prudente: ciò che non è né voce né
 rumore stazionario (risate, effetti, musica di fondo) scende al massimo di pochi dB, perché lì il DSP non toglie nulla e il suo voto conta di più.
 
+**In Live.** La finestra asimmetrica che permette 5 ms di latenza mostra alla rete uno spettro che non ha mai visto: da sola peggiorava una scena su otto di 7 dB. In Live
+quindi il gruppo le dà ogni 256 campioni un secondo spettro dello stesso segnale, attraverso la finestra dell'addestramento, e della risposta si usano solo i guadagni (il filtro
+complesso vale solo per la sua finestra). Il centro di quella finestra è 8 ms più vecchio dei campioni in uscita: tardi per l'inizio di un suono. Per questo in Live il DSP lavora
+sempre accanto, con la regola di *Hybrid*. Su 24 registrazioni: insieme +5,4 dB e PESQ +0,66; rete sola +4,9 e +0,66 (peggiore −2,3 dB); DSP solo +4,9 e +0,52.
+
 **Contenuto.** Le reti conoscono solo voci, parlate e cantate. Con *Content* su Music o Mixed lavora il DSP al loro posto, con la sua latenza, e il pannello lo dice.
 
 **Chi decide, bin per bin.** Il DSP dice da solo quanto è sicuro: dove toglie molto ha riconosciuto rumore stazionario, e lì la rete sa
