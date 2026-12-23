@@ -62,7 +62,7 @@ void DeWind::reset() noexcept
         std::fill (c.gain.begin(), c.gain.end(), 1.0f);
         c.slope = 3.0f;
         c.turbulent = c.scene = c.presence = c.level = 0.0f;
-        c.low = 0.0f;
+        c.low = c.usual = 0.0f;
         c.ratio.reset();
         c.since = -1;
     }
@@ -170,7 +170,9 @@ void DeWind::analyse (Channel& c, const float* re, const float* im, const Spectr
         const float g = layout.coefficient (ZR_TUNED (windGust, 0.03091));
         c.low = now + g * (c.low - now);
         const float base = fastLog2 (c.low);
-        if (waited == 0)
+        // A digital silence has no shape: its zeros would fill the window and hide the wind for seconds.
+        c.usual = std::max (c.usual * layout.coefficient (10.0), c.low);
+        if (waited == 0 && now > 1.0e-5f * c.usual && now > 1.0e-3f * c.low)
         {
             for (int k = 0; k < top; ++k)
                 work[(std::size_t) k] = fastLog2 (c.average[(std::size_t) k]) - base;

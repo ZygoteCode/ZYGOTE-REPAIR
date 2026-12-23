@@ -73,7 +73,7 @@ void VoiceAnalyzer::reset() noexcept
     floorPower.fill (1.0e-12);
     for (auto& s : subMin)
         s.fill (1.0e30);
-    subIndex = subCount = warm = voicedFrames = 0;
+    subIndex = subCount = warm = voicedFrames = gatedFrames = 0;
     speechLevel = -22.0; // assumed until a voice has been heard
     speechHold = 0.0;
     cohXX = cohYY = cohXY = 0.0;
@@ -120,8 +120,22 @@ void VoiceAnalyzer::analyse() noexcept
     for (int k = 0; k < bins; ++k)
         power[(std::size_t) k] = (re[(std::size_t) k] * re[(std::size_t) k] + im[(std::size_t) k] * im[(std::size_t) k]) * norm * 2.0f;
 
+    // A cut or a gate is no floor: the noise that was there comes back with the next word. Digital silence never counts, a
+    // level far below the known floor only when it lasts for three seconds.
+    bool gone = false;
+    {
+        double whole = 0.0, known = 0.0;
+        for (int k = 1; k < bins; ++k)
+            whole += power[(std::size_t) k];
+        for (const double p : floorPower)
+            known += p;
+        const bool under = warm > 60 && whole < 1.0e-3 * known;
+        gatedFrames = under ? gatedFrames + 1 : 0;
+        gone = whole < 1.0e-12 || (under && gatedFrames < (int) (3.0 * fs / hop));
+    }
+
     // Band powers and floors.
-    ++warm;
+    warm += gone ? 0 : 1;
     double total = 0.0, floorTotal = 0.0;
     std::array<double, kBands> clean {};
     for (int b = 0; b < kBands; ++b)
@@ -131,6 +145,14 @@ void VoiceAnalyzer::analyse() noexcept
         for (int k = bandBins[(std::size_t) b]; k < std::min (hi, bins); ++k)
             s += power[(std::size_t) k];
         s += 1.0e-13;
+        if (gone)
+        {
+            f.bandDb[(std::size_t) b] = fastPowerToDb ((float) s);
+            f.bandFloorDb[(std::size_t) b] = fastPowerToDb ((float) floorPower[(std::size_t) b]);
+            total += s;
+            floorTotal += floorPower[(std::size_t) b];
+            continue;
+        }
         // Average with a finite memory: a recursive one would remember a voice for a third of a second after its end.
         auto& past = recent[(std::size_t) b];
         past[(std::size_t) (warm & (kAverage - 1))] = s;
@@ -150,7 +172,7 @@ void VoiceAnalyzer::analyse() noexcept
         floorTotal += floorPower[(std::size_t) b];
         clean[(std::size_t) b] = std::max (0.0, s - 1.6 * floorPower[(std::size_t) b]);
     }
-    if (++subCount >= subLength)
+    if (! gone && ++subCount >= subLength)
     {
         subCount = 0;
         // A stretch voiced from end to end shows no floor: a held note would pass for it. The floor may then rise by a

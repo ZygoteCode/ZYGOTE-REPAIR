@@ -58,6 +58,9 @@ void DeHum::reset() noexcept
         c.model = c.slope = c.sum = Lines {};
         c.harmonic.fill (Harmonic {});
         std::fill (c.history.begin(), c.history.end(), Lines {});
+        c.inPower = c.humPower = 0.0f;
+        c.present = 1.0f;
+        c.zeros = 0;
     }
     fill = stepIndex = stepsSince = readings = readingPos = 0;
     phase = age = offset = 0.0;
@@ -148,6 +151,7 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
     harmonics = std::clamp ((int) std::lround (p.get (Param::HumHarmonics)), 1, kMaxHarmonics);
     const int length = (int) taps.size();
     double removed = 0.0, input = 1.0e-20;
+    const float follow = (float) (1.0 - std::exp (-1.0 / (0.010 * fs))), leave = (float) (1.0 - std::exp (-1.0 / (0.0004 * fs))), come = (float) (1.0 - std::exp (-1.0 / (0.002 * fs)));
 
     for (int i = 0; i < n; ++i)
     {
@@ -192,7 +196,15 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
             alignas (16) float lane[4], sub[4];
             _mm_store_ps (lane, full);
             _mm_store_ps (sub, out);
-            const float hum = lane[0] + lane[1] + lane[2] + lane[3], take = sub[0] + sub[1] + sub[2] + sub[3];
+            const float hum = lane[0] + lane[1] + lane[2] + lane[3];
+            float take = sub[0] + sub[1] + sub[2] + sub[3];
+            // A recording that contains the hum is never much quieter than the hum.
+            ch.zeros = std::abs (v) < 1.0e-6f ? ch.zeros + 1 : 0;
+            ch.inPower += follow * (v * v - ch.inPower);
+            ch.humPower += follow * (hum * hum - ch.humPower);
+            const bool gone = ch.zeros > 8 || ch.inPower < 0.1f * ch.humPower;
+            ch.present += gone ? -leave * ch.present : come * (1.0f - ch.present);
+            take *= ch.present;
             x[c][i] = v - take;
             if (context.detector[(std::size_t) c] != nullptr)
                 context.detector[(std::size_t) c][i] = hum;
@@ -230,11 +242,14 @@ void DeHum::endStep (int channels, const ParamSet& p) noexcept
         auto& ch = channel[(std::size_t) c];
         auto& store = ch.history[(std::size_t) stepIndex];
         const float g = 2.0f / (float) step;
-        for (int h = 0; h < kMaxHarmonics; ++h)
-        {
-            store.re[(std::size_t) h] = ch.sum.re[(std::size_t) h] * g;
-            store.im[(std::size_t) h] = ch.sum.im[(std::size_t) h] * g;
-        }
+        if (ch.present > 0.5f)
+            for (int h = 0; h < kMaxHarmonics; ++h)
+            {
+                store.re[(std::size_t) h] = ch.sum.re[(std::size_t) h] * g;
+                store.im[(std::size_t) h] = ch.sum.im[(std::size_t) h] * g;
+            }
+        else
+            store = ch.model; // silence says nothing about the hum: what is known stays
         ch.sum = Lines {};
     }
     if (++stepsSince >= std::max (4, span / 8) && age * fs >= span * step)

@@ -257,3 +257,48 @@ TEST_CASE ("Controls that are dimmed have no effect", "[engine][controls]")
         }
     CHECK (dimmed > 60);
 }
+
+TEST_CASE ("A cut to digital silence stays silent, and the repair goes on after it", "[engine][silence]")
+{
+    // Edited recordings and gates: the noise, the hum and the bleed are gone at once. A model that goes on writes them into
+    // the silence, and one that learns from the silence fails for seconds afterwards.
+    const double fs = 48000.0;
+    const int n = (int) (9.0 * fs), from = (int) (5.0 * fs), to = (int) (6.0 * fs);
+    const auto speech = voice (n, fs), other = voice (n, fs, 210.0), hiss = gaussian (n, 3, 0.004f);
+    auto x = speech;
+    float low = 0.0f;
+    const auto rumble = gaussian (n, 9, 1.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / fs;
+        low += 0.003f * (rumble[(size_t) i] - low); // wind
+        x[(size_t) i] += hiss[(size_t) i] + 1.2f * low + 0.3f * other[(size_t) i]
+                         + (float) (0.03 * std::sin (2.0 * 3.14159265358979 * 50.0 * t) + 0.02 * std::sin (2.0 * 3.14159265358979 * 150.0 * t + 1.0));
+        if (i % 11000 == 5500)
+            x[(size_t) i] += 0.5f;
+    }
+    std::fill (x.begin() + from, x.begin() + to, 0.0f);
+    for (int m = 0; m < kNumModules; ++m)
+    {
+        const auto id = (ModuleId) m;
+        const auto y = render (with ({ { commonParam (id, Common::On), 1 } }), x, x, fs, 512, nullptr, &other);
+        INFO (moduleName (id) << ": level in the cut " << rmsDb (y.left, from + 2500, to - 500) << " dB, right after its beginning " << rmsDb (y.left, from, from + 2500) << " dB");
+        CHECK (rmsDb (y.left, from + 2500, to - 500) < -100.0);
+        CHECK (rmsDb (y.left, from, from + 2500) < -25.0);
+    }
+    // The hum is known before the cut and must be gone right after it.
+    const auto left = [&] (Param on, double hz) {
+        const auto y = render (with ({ { on, 1 } }), x, x, fs, 512, nullptr, &other);
+        double re = 0.0, im = 0.0;
+        for (int i = to + 2400; i < to + 2400 + 24000; ++i)
+        {
+            const double w = 2.0 * 3.14159265358979 * hz * i / fs;
+            re += y.left[(size_t) i] * std::cos (w);
+            im += y.left[(size_t) i] * std::sin (w);
+        }
+        return 20.0 * std::log10 (std::sqrt (re * re + im * im) / 12000.0 + 1e-9);
+    };
+    const double hum = left (Param::HumOn, 50.0), before = left (Param::GainMatch, 50.0);
+    INFO ("50 Hz in the half second after the cut: " << before << " dB without, " << hum << " dB with De-Hum");
+    CHECK (hum < before - 10.0); // the rumble has some of its own there
+}

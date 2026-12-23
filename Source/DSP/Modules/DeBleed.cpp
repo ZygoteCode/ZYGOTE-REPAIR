@@ -109,7 +109,41 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
     const float quantile = (float) ZR_TUNED (bleedRestQuantile, 0.3);
     const float n2 = (float) norm, settle = layout.coefficient (0.030);
     for (int c = 0; c < channels; ++c)
-        path.predict (c, estimateRe[(std::size_t) c].data(), estimateIm[(std::size_t) c].data());
+    {
+        auto& er = estimateRe[(std::size_t) c];
+        auto& ei = estimateIm[(std::size_t) c];
+        path.predict (c, er.data(), ei.data());
+        // What the microphone does not contain cannot be taken out of it: behind a gate or a cut the path still predicts the
+        // bleed. Around every bin the prediction may hold at most twice the power that is there.
+        float* here = work.data();
+        float* there = weight.data(); // filled again below before it is used
+        for (int k = 0; k < bins; ++k)
+        {
+            const auto i = (std::size_t) k;
+            here[k] = frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k];
+            there[k] = er[i] * er[i] + ei[i] * ei[i];
+        }
+        constexpr int kSide = 5;
+        float a = 0.0f, b = 0.0f;
+        for (int k = -kSide; k < bins; ++k)
+        {
+            if (k + kSide < bins)
+            {
+                a += here[k + kSide];
+                b += there[k + kSide];
+            }
+            if (k - kSide - 1 >= 0)
+            {
+                a -= here[k - kSide - 1];
+                b -= there[k - kSide - 1];
+            }
+            if (k < 0)
+                continue;
+            const float limit = std::sqrt (std::clamp (2.0f * std::max (a, 0.0f) / (std::max (b, 0.0f) + 1.0e-20f), 0.0f, 1.0f));
+            er[(std::size_t) k] *= limit;
+            ei[(std::size_t) k] *= limit;
+        }
+    }
     if (path.updates())
     {
         // Every frame counts with the inverse power of what the path does not explain: silence of the wanted source decides.

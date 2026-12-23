@@ -54,6 +54,9 @@ private:
         std::vector<Lines> history;    // demodulated steps
         std::vector<Readings> reading; // one set per harmonic
         std::array<Harmonic, kMaxHarmonics> harmonic {};
+        // Is the hum still there? A gate or a cut takes it away at once; the model would then put it into the silence.
+        float inPower = 0.0f, humPower = 0.0f, present = 1.0f;
+        int zeros = 0;
     };
 
     [[nodiscard]] Fit refine (const Readings& r, int count, double dynamic, double floor, double re, double im, int passes) const noexcept;

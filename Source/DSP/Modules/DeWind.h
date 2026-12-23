@@ -41,7 +41,7 @@ private:
         std::vector<float> tonal, wind, gain, clean;
         SlidingQuantile ratio;                 // log2 of every bin against the level below 60 Hz, over the last seconds
         std::vector<float> now;                // power of the frame
-        float low = 0.0f;                      // power below 60 Hz
+        float low = 0.0f, usual = 0.0f;        // power below 60 Hz, now and in the last seconds
         float slope = 3.0f;                    // log2 power per octave, tracked
         float turbulent = 0.0f;                // share of the low frequencies without phase memory, over half a second
         float scene = 0.0f;                    // evidence of the last moments
