@@ -16,9 +16,9 @@ from zr.render import ROOT, Job, networks, render
 
 RUNS = [
     ("clip", "De-Clip", [("Autoregressive", {}), ("Hybrid", {"clipMethod": 3})]), ("click", "De-Click", [("", {})]), ("crackle", "De-Crackle", [("", {})]), ("hum", "De-Hum", [("", {})]),
-    ("wind", "De-Wind", [("DSP", {}), ("Hybrid", {"windEngine": 2})]), ("plosive", "De-Plosive", [("Spectral", {}), ("Filter", {"plosiveEngine": 1}), ("Neural", {"plosiveEngine": 2})]),
-    ("bleed", "De-Bleed", [("Reference", {}), ("Neural, no side-chain", {"bleedModel": 3})]), ("noise", "De-Noise", [("DSP", {"noiseReduction": 24}), ("Hybrid", {"noiseReduction": 24, "noiseMode": 5})]),
-    ("reverb", "De-Reverb", [("DSP", {}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("", {})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
+    ("wind", "De-Wind", [("DSP", {}), ("Neural", {"windEngine": 1}), ("Hybrid", {"windEngine": 2})]), ("plosive", "De-Plosive", [("Spectral", {}), ("Filter", {"plosiveEngine": 1}), ("Neural", {"plosiveEngine": 2})]),
+    ("bleed", "De-Bleed", [("Reference", {}), ("Neural, no side-chain", {"bleedModel": 3})]), ("noise", "De-Noise", [("DSP", {"noiseReduction": 24, "noiseMode": 1}), ("Neural", {"noiseReduction": 24, "noiseMode": 4}), ("Hybrid", {"noiseReduction": 24, "noiseMode": 5})]),
+    ("reverb", "De-Reverb", [("DSP", {}), ("Neural", {"reverbEngine": 1}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("", {})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
 ]
 NETS = networks()
 

@@ -266,9 +266,15 @@ juce::String statusText (ModuleId module, const repair::RepairEngine::Telemetry&
     {
         case ModuleId::DeClip: return v > -100.0f ? "Clipping level " + juce::String (v, 1) + " dB" : juce::String ("No clipping found");
         case ModuleId::DeHum: return v > 0.0f ? "Hum at " + juce::String (v, 2) + " Hz" : juce::String ("No hum found");
-        case ModuleId::DeWind: return t.activity[i] > 0.3f ? "Wind " + juce::String (juce::roundToInt (v)) + " dB" : juce::String ("No wind found");
+        case ModuleId::DeWind:
+            if (v < 0.0f)
+                return t.activity[i] > 0.3f ? "Wind " + juce::String (juce::roundToInt (v)) + " dB" : juce::String ("No wind found");
+            break;
         case ModuleId::DeNoise: return "Noise " + juce::String (juce::roundToInt (v)) + " dB";
-        case ModuleId::DeReverb: return "Decay " + juce::String (v, 2) + " s";
+        case ModuleId::DeReverb:
+            if (v > 0.0f)
+                return "Decay " + juce::String (v, 2) + " s";
+            break;
         case ModuleId::DeBleed: return v > 0.0f ? juce::String (juce::roundToInt (v)) + " spectra learned" : juce::String();
         default: break;
     }

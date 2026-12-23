@@ -425,7 +425,10 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
     if (mode < Neural || ! stage.ready())
         repair (frame);
     else if (mode == Neural)
+    {
         answer (frame, bins, reduction);
+        meter.value.store (frame.context->voice->at (frame.time).noiseDb, std::memory_order_relaxed);
+    }
     else
         beside (frame, bins, reduction, { (float) ZR_TUNED (hyNoiseUnsure, 0.2), (float) ZR_TUNED (hyNoiseSure, 0.8), (float) ZR_TUNED (hyNoiseRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
 }

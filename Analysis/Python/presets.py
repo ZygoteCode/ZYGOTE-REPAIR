@@ -40,10 +40,10 @@ GRID = {
     "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((50, 12), (60, 18), (75, 26))],
     "mouth": [dict(mouthSensitivity=s) for s in (40, 50, 65)],
     "breath": [dict(breathReduction=r) for r in (8, 12, 18, 26)],
-    "ess": [dict(essTarget=t) for t in (-9, -12, -15)],
+    "ess": [dict(essTarget=t) for t in (-6, -9, -12, -15)],
     "clip": [dict(clipMethod="Autoregressive"), dict(clipMethod="Hybrid")],
 }
-ENGINE = {"noise": ("noiseMode", ("Voice", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive")}
+ENGINE = {"noise": ("noiseMode", ("Voice", "Neural", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Neural", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Neural", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive")}
 # How the gentle and the strong version follow from the best one.
 LESS = {"noiseReduction": 0.62, "reverbAmount": 0.7, "reverbTail": 0.65, "windReduction": 0.65, "breathReduction": 0.6, "bleedLeakage": 0.65, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.6}
 MORE = {"noiseReduction": 1.4, "reverbAmount": 1.3, "reverbTail": 1.4, "windReduction": 1.4, "breathReduction": 1.6, "bleedLeakage": 1.45, "bleedStrength": 1.25, "essRange": 1.4}
@@ -207,9 +207,7 @@ def parse():
 
 
 def score(a):
-    m, t, y = a
-    k = int(0.5 * FS)
-    m, t, y = (np.asarray(v, np.float64)[k:] for v in (m, t, y))
+    m, t, y = (np.asarray(v, np.float64) for v in a)  # the engine has heard the recording once before: nothing is skipped
     e = lambda v: 10 * np.log10(np.sum((v * np.dot(v, t) / (np.dot(v, v) + 1e-12) - t) ** 2) + 1e-12)
     try:
         q = ME.pesq_wb(t, y, FS) - ME.pesq_wb(t, m, FS)
@@ -250,7 +248,7 @@ def build(p, bench, seed):
     for m in p["modules"]:
         options = [dict(base, **{k: v for k, v in g.items() if k not in p["fixed"]}) for g in GRID[m]]
         if m in ENGINE and ENGINE[m][2] in NETS and ENGINE[m][0] not in p["fixed"]:
-            options += [dict(o, **{ENGINE[m][0]: ENGINE[m][1][1]}) for o in options]
+            options += [dict(o, **{ENGINE[m][0]: mode}) for mode in ENGINE[m][1][1:] for o in options]
         r, _ = bench.run(options, search)
         base = options[int(np.argmax([worth(q) for q in r]))]
 

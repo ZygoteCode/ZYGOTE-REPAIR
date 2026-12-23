@@ -301,7 +301,10 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
     if (engine == 0 || ! stage.ready())
         repair (frame);
     else if (engine == 1)
+    {
         answer (frame, bins, p.get (Param::WindReduction));
+        meter.value.store (0.0f, std::memory_order_relaxed); // a network does not tell the level of the wind
+    }
     else
         beside (frame, bins, p.get (Param::WindReduction), { (float) ZR_TUNED (hyWindUnsure, 0.2), (float) ZR_TUNED (hyWindSure, 0.8), (float) ZR_TUNED (hyWindRange, 4.0) }, [this] (SpectralFrame& f) { repair (f); });
 }

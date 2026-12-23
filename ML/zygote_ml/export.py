@@ -75,9 +75,12 @@ def pack(name, count=40):
     x = Mixer(task, "valid", torch.device("cpu"), 77).make(1, FS)[0]
     with torch.no_grad():
         f, low, g, p, q, a = frames(net, x)
+    # What the finished network was measured to do in the plug-in; without a measurement the plug-in says so.
+    measured = RUNS / name / "benchmark.txt"
+    benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-{'L' if voice else 'S'}", "task": task, "version": 1, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
                     "precision": "matrices int8 per row, the rest float16", "data": run["data"], "rooms": run["rooms"], "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
-                    "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project"}, separators=(",", ":")).encode()
+                    "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
     out = bytearray(b"ZRN1" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode())
     c = net.config
     out += struct.pack("<4i", int(voice), c["groups"], c["layers"], c.get("channels", 0))
