@@ -498,7 +498,7 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
         repair (frame);
         return;
     }
-    afterFamily (frame, bins, [&] {
+    afterFamily (frame, bins, kNoisePrior, [&] {
         // To the network of version 0.1 a whisper is close to noise. The signal processing does not care about pitch: it takes over as soon as the
         // shared analysis knows that somebody whispers. The networks after it know whispers better than the signal processing does (+6.2 dB against
         // +2.9), and the analysis sometimes hears whispering in loud noise, which cost 2.7 dB there.

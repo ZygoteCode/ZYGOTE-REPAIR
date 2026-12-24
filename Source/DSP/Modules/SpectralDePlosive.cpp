@@ -411,7 +411,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
         share = 0.0f;
 
     if (joined)
-        joinBefore (frame, layout.bins);
+        joinBefore (frame, layout.bins, 1.0f / kNoisePrior);
     for (int c = 0; c < frame.channels; ++c)
     {
         const float* xr = joined ? earlierRe (c) : stage.originalRe (c);

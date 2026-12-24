@@ -54,6 +54,17 @@ la rete ha imparato, come se la voce fosse più alta di un terzo di semitono, e 
 A 96 e 192 kHz l'ultima banda faceva la media fino a 48 e 96 kHz, e il fruscio che un convertitore sposta negli ultrasuoni passava per rumore acuto. Le reti della 0.2 ascoltano solo fino a 24 kHz, come nell'addestramento;
 ciò che sta sopra riceve il guadagno dell'ultima banda. Prima 0,08 dB (96 kHz) e 0,12 dB (192 kHz) in meno rispetto a 48 kHz, ora 0,01.
 
+Le reti finite della 0.2 rispetto alle stesse 24 registrazioni a 48 kHz (errore, PESQ, ESTOI):
+
+| | 44,1 kHz | 96 kHz |
+|---|---|---|
+| De-Noise | +0,03 ± 0,03 dB, -0,008, +0,0005 | 0,00 dB, -0,002, 0,0000 |
+| De-Noise, Live | -0,03 ± 0,05 dB, +0,013, +0,0003 | 0,00 dB, 0,000, 0,0000 |
+| De-Reverb | +0,02 ± 0,02 dB, +0,006, +0,0003 | 0,00 dB, +0,001, 0,0000 |
+| De-Wind, vento registrato | +0,02 ± 0,01 dB, +0,002, +0,0004 | 0,00 dB, 0,000, 0,0000 |
+| De-Plosive | -0,33 ± 0,24 dB, +0,001, 0,0000 | -0,06 ± 0,06 dB, 0,000, 0,0000 |
+| De-Bleed | +0,06 ± 0,07 dB, -0,015, +0,0002 | -0,01 ± 0,01 dB, -0,002, 0,0000 |
+
 La latenza di una rete in Balanced scende da 34,8 a 32,7 ms. Le sessioni della 0.1 (*Networks: Version 0.1*) tengono la trasformata di allora: 265 confronti a 44,1, 48, 88,2 e 96 kHz fra i due motori, tutti uguali bit per bit.
 
 **A turno (dalla 0.2).** In Balanced e Studio una rete pensa una volta per due frame, e lavora quindi un frame sì e uno no. Se più reti dello stesso stadio partissero insieme, tutto il lavoro cadrebbe nello stesso callback: con cinque reti,

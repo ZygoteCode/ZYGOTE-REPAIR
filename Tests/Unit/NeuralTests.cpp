@@ -765,7 +765,7 @@ TEST_CASE ("Networks of one family hear the same recording, and the smaller answ
         const auto joined = run (chain (100.0, 9.0), both);
         CHECK (joined.latency == alone + one);
         CHECK (joined.rest < -50.0); // both answers belong to the same moment
-        const double r = std::pow (noiseLeft / windLeft, 2.0), w = r * r / (1.0 + r * r);
+        const double r = std::pow (noiseLeft / windLeft, 2.0), w = r * r / (10.0 + r * r); // De-Noise weighs ten times as much
         CHECK (std::abs (joined.gain - (noiseLeft + w * (windLeft - noiseLeft))) < 0.004);
         // The other way round the answer is the same.
         CHECK (std::abs (run (chain (100.0, 4.0), both).gain - joined.gain) < 0.004);

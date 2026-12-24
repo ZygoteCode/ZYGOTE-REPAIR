@@ -382,7 +382,7 @@ bool NetworkModule::takeBefore (SpectralFrame& frame, int bins) noexcept
     return waiting > stage.lag();
 }
 
-void NetworkModule::joinBefore (SpectralFrame& frame, int bins) noexcept
+void NetworkModule::joinBefore (SpectralFrame& frame, int bins, float prior) noexcept
 {
     const float keep = stage.coefficient (0.0104), fresh = 1.0f - keep;
     const bool apart = stage.isApart();
@@ -411,7 +411,7 @@ void NetworkModule::joinBefore (SpectralFrame& frame, int bins) noexcept
             const float* li = earlierIm (c);
             for (int k = 0; k < bins; ++k)
             {
-                const float m = mine[k] + 1.0e-20f, o = other[k] + 1.0e-20f, r = m / o, w = r * r / (1.0f + r * r); // share of the answer before
+                const float m = mine[k] + 1.0e-20f, o = other[k] + 1.0e-20f, r = m / o, w = r * r / (prior + r * r); // share of the answer before
                 re[k] += w * (lr[k] - re[k]);
                 im[k] += w * (li[k] - im[k]);
             }

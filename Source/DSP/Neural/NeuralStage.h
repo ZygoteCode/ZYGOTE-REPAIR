@@ -141,9 +141,9 @@ protected:
         the first of them leaves is no recording any more, and the next one takes the traces for something: with wind and noise together PESQ +1.09
         after each other, +1.31 for De-Noise alone. So the next network hears the recording as the one before had heard it, and of the two answers the
         smaller one counts: +1.35. (Defects of different kinds, a room and noise, are better off one after the other.)
-        work(): the module with its network, on the frame. */
+        work(): the module with its network, on the frame. prior: see joinBefore(). */
     template <typename Work>
-    void afterFamily (SpectralFrame& frame, int bins, Work&& work) noexcept
+    void afterFamily (SpectralFrame& frame, int bins, float prior, Work&& work) noexcept
     {
         const bool joined = takeBefore (frame, bins);
         handsOn = stage.knowsAllVoices();
@@ -155,7 +155,7 @@ protected:
         const bool detector = std::exchange (frame.wantDetector, false);
         work();
         frame.wantDetector = detector;
-        joinBefore (frame, bins);
+        joinBefore (frame, bins, prior);
         finish (frame, bins, { earlierRe (0), earlierRe (1) }, { earlierIm (0), earlierIm (1) });
     }
     /** If a network of the family has worked on this frame, its answer waits, and the recording as it had heard it takes the place of the frame. False if
@@ -165,8 +165,11 @@ protected:
     [[nodiscard]] const float* earlierRe (int channel) noexcept { return answers.re (channel, stage.lag()); }
     [[nodiscard]] const float* earlierIm (int channel) noexcept { return answers.im (channel, stage.lag()); }
     /** Where one of the two answers leaves clearly less it counts almost alone, where they agree their mean. Judged by the power of every bin over ten
-        milliseconds: in a single frame, before any overlap, a bin fluctuates, and the smaller of two would always be too small. */
-    void joinBefore (SpectralFrame& frame, int bins) noexcept;
+        milliseconds: in a single frame, before any overlap, a bin fluctuates, and the smaller of two would always be too small.
+        prior: how much more the answer of this module weighs than the one before where both leave the same. The network of De-Noise has heard every kind of
+        noise for four hours; in a street or outdoors that of De-Wind only adds to its errors where it is not clearly ahead. */
+    void joinBefore (SpectralFrame& frame, int bins, float prior) noexcept;
+    static constexpr float kNoisePrior = 10.0f;
     /** The answer of the network replaces the frame, limited to `reductionDb`; meters, and the detector output if wanted. */
     void answer (SpectralFrame& frame, int bins, double reductionDb) noexcept;
 

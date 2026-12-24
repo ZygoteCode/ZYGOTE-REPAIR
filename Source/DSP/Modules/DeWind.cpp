@@ -304,7 +304,7 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
         repair (frame);
         return;
     }
-    afterFamily (frame, bins, [&] {
+    afterFamily (frame, bins, 1.0f / kNoisePrior, [&] { // only De-Noise can have worked before
         if (engine == 1 && networkAlone (layout))
         {
             answer (frame, bins, p.get (Param::WindReduction));
