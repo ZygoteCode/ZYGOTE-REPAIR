@@ -50,6 +50,7 @@ public:
             std::fill (v->begin(), v->end(), 0.0f);
         std::fill (values.begin(), values.end() - 1, 0.0f);
         lowest.fill (0.0f);
+        plain.fill (0.0f);
         picture.reset();
         pitches.fill (0.0f);
         lowPower.fill (0.0f);
@@ -174,6 +175,8 @@ public:
                 }
                 const float u = k > 0 ? re[k - 1] : 0.0f, v = k > 0 ? im[k - 1] : 0.0f, a2 = -(x * u + y * v), b2 = -(y * u - x * v);
                 const float g1 = 1.0f / std::sqrt (std::sqrt (a1 * a1 + b1 * b1) * p + 1.0e-12f), g2 = 1.0f / std::sqrt (std::sqrt (a2 * a2 + b2 * b2) * p + 1.0e-12f);
+                plain[i] = lowest[i];
+                plain[i + kLow] = lowest[i + kLow];
                 lowest[i] = a1 * g1;
                 lowest[i + kLow] = b1 * g1;
                 lowest[i + 3 * (std::size_t) kLow] = std::clamp (a2 * g2, -8.0f, 8.0f);
@@ -221,6 +224,8 @@ public:
     /** 128 values each: real part, imaginary part, level (with turns: the turn since the step before, the level, the turn against the bin
         below), with heights the height, and the two parts of every further signal. */
     [[nodiscard]] const float* low() const noexcept { return lowest.data(); }
+    /** 128 real and 128 imaginary parts, also with turns: for a network of version 0.1 that answers beside one that hears them. */
+    [[nodiscard]] const float* plainLow() const noexcept { return turns ? plain.data() : lowest.data(); }
     /** The same frame of another signal that belongs to the recording, against the levels of the recording. After push(). */
     void addFurther (int index, const float* re, const float* im) noexcept
     {
@@ -268,6 +273,7 @@ private:
     std::array<std::array<float, (std::size_t) kBands>, (std::size_t) (kEdge + 1)> snapshots {};
     std::array<float, (std::size_t) kCount> values {};
     std::array<float, (std::size_t) (9 * kLow)> lowest {};
+    std::array<float, (std::size_t) (2 * kLow)> plain {};
     using Low = std::array<float, (std::size_t) kLow>;
     Low lowPower {}, root {}, calm {}, lowFloor {}, lastRe {}, lastIm {}, unitRe {}, unitIm {};
     std::array<std::array<Low, 2>, (std::size_t) (kEdge + 1)> lowSnapshots {};

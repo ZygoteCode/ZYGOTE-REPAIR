@@ -718,6 +718,80 @@ TEST_CASE ("In Studio a second network answers along, for the same moment", "[ne
         }
 }
 
+namespace
+{
+/** A network of the kind of version 0.1 that really listens to the lowest bins: its filter keeps of every bin as much as its real part was above zero. */
+std::shared_ptr<const NetworkModel> listeningNetwork()
+{
+    auto m = std::make_shared<NetworkModel> (*constantNetwork (0.5f));
+    m->kind = NetworkModel::Kind::Voice;
+    m->channels = 1;
+    constexpr int units = NetworkModel::kUnits, filters = 2 * NetworkModel::kOrder, answered = 2 * NetworkModel::kAhead;
+    const auto dense = [] (Dense& d, int rows, int cols, float bias) {
+        d.w.size (rows, cols);
+        d.bias.assign ((size_t) rows, bias);
+    };
+    const auto halve = [] (Convolution& c, int in, int out, int frames, bool back) {
+        c.in = in, c.out = out, c.frames = frames, c.width = 4, c.stride = 2, c.pad = 1, c.transposed = back;
+        c.w.assign ((size_t) (in * out * frames * 4), 0.0f);
+        c.bias.assign ((size_t) out, 0.0f);
+    };
+    halve (m->c1, 2, 1, 2, false);
+    halve (m->c2, 1, 1, 1, false);
+    halve (m->c3, 1, 1, 1, false);
+    halve (m->expand, filters + 1, filters, 1, true);
+    halve (m->last, filters + 1, filters, 1, true);
+    m->c1.w[4 + 1] = 1.0f; // from the real part in the present frame
+    for (const int t : { 1, 2 })
+        m->last.w[(size_t) ((filters * filters + answered) * 4 + t)] = 1.0f; // straight to the filter of the answered frame
+    dense (m->low, units, 16, 0.0f);
+    dense (m->narrow, 2 * units, units, 0.0f);
+    dense (m->coefficients, filters * 32, 2 * units, 0.0f);
+    dense (m->alpha, 1, 2 * units, 30.0f);
+    m->fine = { m->core[0], m->core[0] };
+    return m;
+}
+}
+
+TEST_CASE ("In Studio the second network hears the recording as it was trained to, whatever the first one listens to", "[neural][engine][grid]")
+{
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    const auto first = std::make_shared<NetworkModel> (*passingNetwork (false, 0, 2, false));
+    first->grid.phases = 1; // it hears how far the bins turn, not where they stand
+    first->grid.channels = 5;
+    const auto run = [&] (std::shared_ptr<const NetworkModel> main, std::shared_ptr<const NetworkModel> other) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 40 }, { Param::Quality, 2 } }));
+        engine.prepare (48000.0, 256);
+        engine.setNetwork (ModuleId::DeNoise, std::move (main));
+        if (other != nullptr)
+            engine.setNetwork (ModuleId::DeNoise, std::move (other), (int) kPartner);
+        engine.applyNow();
+        engine.reset();
+        CHECK (engine.latency() == 1536);
+        auto left = clean, right = clean;
+        for (int at = 0; at + 256 <= n; at += 256)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 256);
+        }
+        return left;
+    };
+    const auto one = run (first, nullptr), two = run (listeningNetwork(), nullptr), both = run (first, listeningNetwork());
+    double error = 0.0, power = 1.0e-20, apart = 0.0;
+    for (int i = 12000; i < 47000; ++i)
+    {
+        const double a = one[(size_t) i], b = two[(size_t) i];
+        error += std::pow (both[(size_t) i] - 0.5 * (a + b), 2.0);
+        apart += std::pow (a - b, 2.0);
+        power += a * a;
+    }
+    INFO ("against the mean of the two: " << 10.0 * std::log10 (error / power + 1.0e-20) << " dB; the two themselves differ by " << 10.0 * std::log10 (apart / power) << " dB");
+    CHECK (10.0 * std::log10 (apart / power) > -15.0);
+    CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
+}
+
 TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive result, later", "[neural][engine][declip]")
 {
     const double fs = GENERATE (48000.0, 44100.0);

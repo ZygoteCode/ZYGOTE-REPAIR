@@ -172,7 +172,7 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                     features[d].bands().spread (net[d].untouched(), rest[d].data());
                 if (partner != nullptr)
                 {
-                    (*partner)[d].run (features[d].get(), features[d].low());
+                    (*partner)[d].run (features[d].get(), features[d].plainLow()); // it was trained with real and imaginary parts
                     features[d].bands().spread ((*partner)[d].bandGains(), partnerGain[d].data());
                 }
                 answered[d] = true;
