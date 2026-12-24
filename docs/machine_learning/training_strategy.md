@@ -20,7 +20,7 @@ La 0.1 aveva una rete per compito, uguale per tutte le qualità. La 0.2 ne ha un
 | Balanced | larghezza 96, cinque blocchi (dal terzo solo sotto 6 kHz), un passo ogni 10,7 ms per due frame | 10,7 ms | 1,6 miliardi, 1,9 milioni di pesi |
 | Studio | la Balanced più cinque blocchi che guardano avanti | 64 ms | 2,9 miliardi, 2,5 milioni di pesi |
 
-La struttura per Studio è pronta, ma le due reti addestrate non sono entrate nella 0.2: più avanti si legge perché. Studio usa quelle di Balanced.
+Reti per Studio ne hanno De-Noise e De-Reverb, dalla 0.2.1; gli altri moduli in Studio usano quelle di Balanced.
 
 ## Due strade nel piano tempo-frequenza
 
@@ -189,6 +189,16 @@ Risate e tosse da sole: ne perde il 52 % invece del 67 %. Meglio, non risolto.
 **Le due reti per Studio sono rimaste fuori.** Partivano dai pesi di quelle di Balanced, con cinque blocchi in più che guardano 64 ms avanti. Il passo pieno per il primo terzo del tempo ha disfatto ciò che era già imparato: De-Noise partiva da
 0,225 di validazione, dopo mille passi stava a 0,252, e quaranta minuti sono bastati solo a tornare a 0,228. Nel plug-in valgono quanto quelle di Balanced, con 53 ms di latenza e due terzi di calcolo in più. La media delle due, De-Noise: +0,1 dB. La prossima volta:
 passo cinque volte più piccolo sui blocchi che sanno già, pieno solo su quelli nuovi. Chi parte da un'altra rete per un compito **diverso** (vento, rientri, clipping, bocca) con il passo pieno impara bene.
+
+**La seconda volta (0.2.1).** I blocchi presi da Balanced imparano a un decimo del passo, i cinque nuovi al passo pieno, e ogni giro misura prima da che cosa parte. 24 dicembre 2026, dalle 12:03 alle 14:04, 120 minuti; prima è la validazione di Balanced:
+
+| Rete | Minuti | Passi | Validazione: prima, dopo | 24 registrazioni: errore dB / PESQ / ESTOI | Balanced |
+|---|---|---|---|---|---|
+| De-Noise, Studio | 10 + 70 | 23480 | 0,2242, 0,2069 | +9,2 / +1,51 / +0,086 | +8,9 / +1,45 / +0,082 |
+| De-Reverb, Studio | 20 (la notte) + 40 | 17240 | 0,0400, 0,0299 | +4,7 / +1,31 / +0,121 | +4,6 / +1,23 / +0,116 |
+
+Le registrazioni sono misurate nel plug-in, dove le reti di Studio rispondono due volte per frame ([neural_inference](../architecture/neural_inference.md)). Differenza da Balanced, registrazione per registrazione: De-Noise +0,22 ± 0,05 dB, PESQ +0,061 ± 0,015, ESTOI +0,0038 ± 0,0010; De-Reverb +0,14 ± 0,04 dB, PESQ +0,075 ± 0,010, ESTOI +0,0046 ± 0,0005. Nelle 16 situazioni difficili di `stress.py` De-Noise
+Studio non perde mai più voce di Balanced.
 
 **Strumenti.** Con *Content: Music* fino alla 0.1 De-Reverb lavorava solo con l'elaborazione del segnale, che alla musica non dava niente. La rete nuova (20 minuti, partita da quella per le voci) è il primo motore del plug-in che toglie una stanza a uno strumento e migliora
 tutte e tre le misure. Resta il compito in cui si guadagna meno: +0,4 dB in media, e cinque registrazioni su 24 ne escono un poco peggio nell'errore, al massimo di 0,8 dB (prima dieci, al massimo di 1,3 dB). In Live non c'è: lì lavora ancora la sola elaborazione del segnale.

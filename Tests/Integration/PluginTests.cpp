@@ -424,14 +424,17 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
         CHECK (again.entries().front().error.isEmpty());
         file.deleteFile();
     }
+    // The engine of the plug-in works with them. Studio has a network of its own, which looks further ahead.
+    for (const auto& [quality, latency] : { std::pair { 0, 256 }, std::pair { 1, 1536 }, std::pair { 2, 4096 } })
     {
-        // The engine of the plug-in works with them.
         ZygoteRepairProcessor p;
         p.setPlayConfigDetails (2, 2, 48000.0, 512);
+        setParam (p, Param::Quality, quality);
         setParam (p, Param::NoiseOn, 1);
         setParam (p, Param::NoiseMode, 4);
         p.prepareToPlay (48000.0, 512);
-        CHECK (p.getLatencySamples() == 1536);
+        INFO ("quality " << quality);
+        CHECK (p.getLatencySamples() == latency);
         const auto voice = zygote::test::voice (96000, 48000.0);
         const auto hiss = zygote::test::gaussian (96000, 3, 0.01f);
         juce::MidiBuffer midi;

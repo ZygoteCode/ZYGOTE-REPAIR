@@ -40,7 +40,8 @@ VST3 installation (Windows 10/11 x64)
 
 Notes
 - Latency depends on the modules in use and is reported to the host: 0 with De-Hum alone, 5 ms for the spectral
-  modules in Live; with one network at work 32 ms in Balanced and Studio, 11 ms more with every further one.
+  modules in Live; with one network at work 32 ms in Balanced, 11 ms more with every further one.
+  In Studio De-Noise and De-Reverb have deeper networks: 85 ms with one of them, 149 ms with both, and up to three times the load.
 - Sessions saved with version 0.1 keep its networks and sound as before.
 - The neural networks run on the processor; no graphics card is needed.
 - The binaries are not code-signed. No Visual C++ redistributable is required.

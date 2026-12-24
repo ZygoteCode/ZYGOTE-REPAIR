@@ -3,7 +3,7 @@
 **Restore What Matters. Preserve What Makes It Real.**
 
 Audio restoration in **one VST3 plug-in**: twelve repair modules that share one analysis, one spectral transform and one
-latency budget, eleven neural networks trained for this project, and an assistant that measures a recording and explains what
+latency budget, thirteen neural networks trained for this project, and an assistant that measures a recording and explains what
 it proposes. C++20, JUCE, free software (AGPL-3.0). Windows 10/11 x64.
 
 ![Overview](docs/images/overview.png)
@@ -41,11 +41,12 @@ that listen for a mouth.
 
 ## Networks and signal processing, side by side
 
-Eleven networks were trained for this version in one night on one RTX 2060, with openly licensed data only: 66 hours of voices in 17 languages (LibriVox, VCTK, TSP, AISHELL-3, VocalSet), the laughs
+Thirteen networks were trained for this project on one RTX 2060, in a night and a morning, with openly licensed data only: 66 hours of voices in 17 languages (LibriVox, VCTK, TSP, AISHELL-3, VocalSet), the laughs
 and sighs of more than two hundred people (EmoGator, FSD50K), 37 hours of noises (FSD50K, the CC0 Freesound part of the DNS Challenge), recorded wind, instruments, and measured rooms of seven collections.
 They run on the processor, inside the common spectral transform: no graphics card, no other program, no internet. Two very small ones find breaths and mouth clicks.
 
-- **Live has networks of its own**, without added latency. *Balanced* and *Studio* share the larger ones, which look 11 ms ahead.
+- **Networks for every quality.** Those of *Live* add no latency. *Balanced* has larger ones, which look 11 ms ahead. *Studio* has its own for De-Noise and De-Reverb, twice as deep: they look 64 ms ahead and answer every frame
+  twice, each time with other neighbours, and the mean counts. The other modules use those of *Balanced* there.
 - **A filter that turns with the voice.** Below 6 kHz a network gives every bin a short filter over five frames. The filter follows the exact frequency of every partial by itself, so the network only has to say how much
   of each frame it wants.
 - **Good is left alone.** A network says of every band how much of it passes as it came.
@@ -80,7 +81,14 @@ Mean gain in *Balanced* with voices, noises and rooms the networks never heard. 
 | De-Clip | 16 | +8.5 dB / +1.28 / +0.076 | +10.8 dB / +1.59 / +0.087 |
 | Mouth De-Click | 16 | -2.1 dB / +0.15 / -0.001 | -0.5 dB / +0.28 / -0.001 |
 
-*Live* has less time to decide, and gets +6.8 dB / +0.99 / +0.058 out of noise where *Balanced* gets +8.9 / +1.45 / +0.082 (24 recordings of the comparison with other products).
+The other qualities, on the 24 recordings each of the comparison with other products:
+
+| Error / PESQ / ESTOI | Live | Balanced | Studio |
+|---|---|---|---|
+| De-Noise | +6.8 dB / +0.99 / +0.058 | +8.9 dB / +1.45 / +0.082 | +9.2 dB / +1.51 / +0.086 |
+| De-Reverb | +3.3 dB / +0.89 / +0.094 | +4.6 dB / +1.23 / +0.116 | +4.7 dB / +1.31 / +0.121 |
+
+For these two *Studio* needs 85 ms of latency and two and a half to three times the load of *Balanced*: it is for mixing and rendering.
 
 All modules, with latency and load: [module results](docs/validation/module_results.md). Seven defects in one recording, seven modules, factory settings:
 +8.9 dB, PESQ +1.18 ([combinations](docs/validation/combination_results.md)).
@@ -109,8 +117,8 @@ All modules, with latency and load: [module results](docs/validation/module_resu
 | At 48 kHz | Live | Balanced | Studio |
 |---|---|---|---|
 | De-Noise, De-Reverb, De-Wind, De-Plosive and De-Bleed together, signal processing alone | 5.3 ms | 21.3 ms | 42.7 ms |
-| the same modules with one network at work | 5.3 ms | 32 ms | 32 ms |
-| every further network | 0 | +10.7 ms | +10.7 ms |
+| the same modules with one network at work | 5.3 ms | 32 ms | 32 ms, De-Noise or De-Reverb 85 ms |
+| every further network | 0 | +10.7 ms | +10.7 ms, De-Noise or De-Reverb +64 ms |
 | De-Click / De-Crackle | 3.4 / 2.6 ms | 7.7 / 4.6 ms | 9.7 / 4.6 ms |
 | De-Clip, with its network / Autoregressive | – / 8 ms | 45 / 8 ms | 45 / 8 ms |
 | De-Ess | 5 ms | 5 ms | 5 ms |

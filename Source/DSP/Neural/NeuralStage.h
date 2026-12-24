@@ -22,7 +22,12 @@ namespace zygote::repair
     frames. Both are applied to each channel, so the stereo image stays. In Balanced the answer belongs to the frame two steps
     before the newest one, 10.7 ms of look-ahead; in Studio it may lie further back; in Live it belongs to the newest frame and
     holds for the three after it. Every quality can have a network of its own. Everything runs on the audio thread; nothing is
-    allocated after prepare() and setModels(). */
+    allocated after prepare() and setModels().
+
+    A network that thinks once for two frames has two ways to pair them. The networks made for Studio go both ways at once: every frame is
+    answered as the first of a step and as the second of another one, each time with other neighbours, and the mean of the two answers counts.
+    The mistakes they do not share are halved: PESQ +0.05 with noise and +0.04 in rooms against one way alone, for twice the load of the
+    network. */
 class NeuralStage
 {
 public:
@@ -66,6 +71,8 @@ public:
     [[nodiscard]] bool knowsAllVoices() const noexcept { return used != nullptr && (*used)[0].get()->kind == NetworkModel::Kind::Grid; }
     /** The channels were answered one by one. */
     [[nodiscard]] bool isApart() const noexcept { return apart; }
+    /** The network that works now thinks about every frame twice. */
+    [[nodiscard]] bool thinksTwice() const noexcept { return again != nullptr; }
     [[nodiscard]] int lag() const noexcept { return delay; }
     /** The same in samples. */
     [[nodiscard]] int lagSamples() const noexcept { return delay * layout.hop; }
@@ -73,6 +80,7 @@ public:
 
 private:
     static constexpr int kHistory = NetworkModel::kMaxDelay + NetworkModel::kMaxTaps / 2 + 1; // in Live four steps of four frames, and the newest
+    static constexpr int kWays = 2; // to pair the frames
 
     using Pair = std::array<NetworkState, kMaxChannels>;
     [[nodiscard]] int place (Quality q, bool music) const noexcept
@@ -101,13 +109,15 @@ private:
     SpectralLayout layout;
     std::array<NetworkFeatures, kMaxChannels> features; // the second set works only while the channels are apart
     std::array<Pair, std::tuple_size_v<NetworkSet>> nets;
-    Pair* used = nullptr;
+    Pair shifted; // the network of Studio once more, for the other way to pair the frames
+    Pair *used = nullptr, *again = nullptr;
     int maxBins = 0, at = 0, delay = 0, spacing = 1;
     bool apart = false, listening = false;
     bool twins = true; // both channels have been the same so far (one voice on a stereo track): one network answers for both
     std::array<bool, kMaxChannels> answered { false, false };
-    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, gain, secondRe, secondIm, share, rest;
-    std::vector<float> midRe, midIm;
+    std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, secondRe, secondIm;
+    std::array<std::array<std::vector<float>, kMaxChannels>, kWays> gain, share, rest; // the last answers, spread over the bins
+    std::vector<float> midRe, midIm, otherRe, otherIm;
 };
 
 

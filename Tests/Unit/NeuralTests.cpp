@@ -1,6 +1,7 @@
 #include "DSP/Core/Kernels.h"
 #include "DSP/Neural/Features.h"
 #include "DSP/Neural/Network.h"
+#include "DSP/Neural/NeuralStage.h"
 #include "Support/AllocationCounter.h"
 #include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
@@ -705,13 +706,101 @@ TEST_CASE ("Networks that think in every second frame take turns, and the chain 
     CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
 }
 
+TEST_CASE ("The networks made for Studio pair the frames both ways, and the mean of the two answers counts", "[neural][grid][studio]")
+{
+    // A network with weights that mean nothing: what it answers depends on everything it hears, and on which frame of a step is asked for.
+    const auto base = std::make_shared<NetworkModel> (*passingNetwork (false, 1, 2, false));
+    {
+        auto& g = base->grid;
+        int seed = 500;
+        const auto fill = [&seed] (std::vector<float>& v, float size) {
+            const auto r = gaussian ((int) v.size(), ++seed, size);
+            for (size_t i = 0; i < v.size(); ++i)
+                v[i] += r[i];
+        };
+        for (size_t p = 0; p < g.entrance.size(); ++p)
+        {
+            for (size_t i = 0; i < g.entrance[p].from.size(); ++i)
+                g.entrance[p].from[i] = (int) ((p * 97 + i * 61) % (size_t) g.inputs());
+            fill (g.entrance[p].w, 0.3f);
+        }
+        for (auto& b : g.block)
+            for (auto* v : { &b.ahead, &b.scale1, &b.scale2, &b.timeIn, &b.timeOn, &b.after, &b.overIn, &b.forward, &b.backward, &b.join })
+                fill (*v, 0.3f);
+        fill (g.lastScale, 1.0f);
+        fill (g.wide, 0.5f);
+        for (auto& p : g.low)
+            fill (p.w, 0.2f);
+        fill (g.gains, 0.3f);
+        for (auto& v : g.level)
+            v = 0.0f;
+    }
+    const std::shared_ptr<const NetworkModel> model = base;
+    constexpr int bins = 513, frames = 60;
+    const auto noise = gaussian (4 * bins * frames, 77, 1.0f);
+    // apart: two channels that are not linked and become different after a while.
+    const auto run = [&] (Quality place, int turn, bool apart) {
+        NetworkSet set;
+        set[(size_t) place] = model;
+        NeuralStage stage;
+        stage.prepare (bins);
+        stage.setModels (set);
+        SpectralLayout l;
+        l.wanted = place;
+        l.turn = turn;
+        stage.configure (l);
+        stage.reset();
+        CHECK (stage.thinksTwice() == (place == Quality::Studio));
+        ModuleContext context;
+        context.linked = ! apart;
+        std::array<std::vector<float>, 4> v;
+        for (auto& x : v)
+            x.resize (bins);
+        std::vector<float> out;
+        out.reserve ((size_t) (4 * bins * frames));
+        const ScopedAllocationCounter counter;
+        for (int t = 0; t < frames; ++t)
+        {
+            for (size_t i = 0; i < 4; ++i)
+            {
+                const size_t from = apart && t < 20 ? i % 2 : i; // re, im of the left channel, then of the right one
+                std::copy_n (noise.data() + ((size_t) t * 4 + from) * bins, bins, v[i].data());
+            }
+            SpectralFrame f;
+            f.context = &context;
+            f.channels = 2;
+            f.re = { v[0].data(), v[2].data() };
+            f.im = { v[1].data(), v[3].data() };
+            stage.process (f, 0.1f);
+            for (const auto& x : v)
+                out.insert (out.end(), x.begin(), x.end());
+        }
+        CHECK (counter.allocations() == 0);
+        return out;
+    };
+    for (const bool apart : { false, true })
+    {
+        const auto both = run (Quality::Studio, 0, apart), one = run (Quality::Balanced, 0, apart), other = run (Quality::Balanced, 1, apart);
+        double differ = 0.0;
+        bool mean = true;
+        for (size_t i = 0; i < both.size(); ++i)
+        {
+            mean = mean && both[i] == 0.5f * (one[i] + other[i]);
+            differ = std::max (differ, (double) std::abs (one[i] - other[i]));
+        }
+        CHECK (mean);
+        CHECK (differ > 0.1); // the two ways do not say the same
+        CHECK (both == run (Quality::Studio, 1, apart)); // whichever of them comes first
+    }
+}
+
 TEST_CASE ("Networks of one family hear the same recording, and the smaller answer counts", "[neural][engine][grid]")
 {
     const int n = 48000;
     const auto clean = voice (n, 48000.0);
     // Networks that lower everything alike, of the kind of today.
-    const auto lowering = [] (int quality, float gain) {
-        const auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, 0, quality == 0 ? 1 : 2, false));
+    const auto lowering = [] (int quality, float gain, int look = 0) {
+        const auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, look, quality == 0 ? 1 : 2, false));
         for (auto& part : m->grid.low)
             for (auto& v : part.b)
                 v *= gain;
@@ -753,15 +842,16 @@ TEST_CASE ("Networks of one family hear the same recording, and the smaller answ
         return Result { xy / xx, 10.0 * std::log10 ((yy - xy * xy / xx) / yy + 1.0e-20), engine.latency() };
     };
     const double windLeft = 0.01 + 0.99 * 0.5, noiseLeft = std::pow (10.0, -48.0 / 20.0) * 0.75 + 0.25;
-    for (const int quality : { 0, 1, 2 })
+    for (const int round : { 0, 1, 2, 3 }) // the last one: De-Noise has a network of its own for Studio, which looks further ahead and answers twice
     {
-        INFO ("quality " << quality);
-        const Networks both { { ModuleId::DeWind, lowering (quality, 0.5f) }, { ModuleId::DeNoise, lowering (quality, 0.25f) } };
+        const int quality = std::min (round, 2), look = round == 3 ? 1 : 0;
+        INFO ("quality " << quality << ", look " << look);
+        const Networks both { { ModuleId::DeWind, lowering (quality, 0.5f) }, { ModuleId::DeNoise, lowering (quality, 0.25f, look) } };
         const auto chain = [&] (double windMix, double noiseOrder) {
             return with ({ { Param::Quality, quality }, { Param::WindOn, 1 }, { Param::WindEngine, 1 }, { Param::WindReduction, 40 }, { commonParam (ModuleId::DeWind, Common::Mix), windMix }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 },
                            { Param::NoiseReduction, 48 }, { commonParam (ModuleId::DeNoise, Common::Order), noiseOrder } });
         };
-        const int alone = quality == 0 ? 256 : 1024 + 512, one = quality == 0 ? 0 : 512;
+        const int alone = quality == 0 ? 256 : 1024 + 512 + look * 1024, one = quality == 0 ? 0 : 512;
         const auto joined = run (chain (100.0, 9.0), both);
         CHECK (joined.latency == alone + one);
         CHECK (joined.rest < -50.0); // both answers belong to the same moment

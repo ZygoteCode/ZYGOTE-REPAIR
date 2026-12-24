@@ -20,13 +20,25 @@ serve: De-Clip soltanto i campioni tagliati, Mouth De-Click soltanto dove la ret
 |---|---|---|
 | Live | addestrata nella catena di Live: finestra lunga che finisce ripida, frame ogni 64 campioni | nessuno |
 | Balanced | una risposta ogni 10,7 ms per due frame | 10,7 ms |
-| Studio | la stessa di Balanced | 10,7 ms |
+| Studio | De-Noise e De-Reverb: quella di Balanced con cinque blocchi in più che guardano avanti, e due risposte per frame | 64 ms |
+| Studio, altri moduli | la stessa di Balanced | 10,7 ms |
 | Musica | solo De-Reverb: strumenti invece di voci | 10,7 ms |
 
-Una qualità senza rete propria usa quella di Balanced. In Live, senza, lavora il DSP. Il motore accetta anche una rete propria per Studio, con cinque blocchi in più che guardano 64 ms avanti: due sono state addestrate, De-Noise e De-Reverb, e nel plug-in
-valevano quanto quelle di Balanced (+8,9 e +4,6 dB) con 53 ms di latenza in più. Sono rimaste fuori: [perché](../machine_learning/training_strategy.md).
+Una qualità senza rete propria usa quella di Balanced. In Live, senza, lavora il DSP. Le due reti di Studio sono arrivate con la 0.2.1; le prime due addestrate non rendevano niente, e
+si sa [perché](../machine_learning/training_strategy.md).
 
-**Una sola rete alla volta.** In prova rispondevano in due: la media di due reti addestrate in modo diverso sbaglia meno di ciascuna, finché sono brave uguali. La rete della 0.1 accanto al secondo pilota rendeva 0,9 dB in più; accanto a
+**Due modi di accoppiare i frame [originale].** Una rete che pensa una volta per due frame li può accoppiare in due modi: 1-2, 3-4, … oppure 2-3, 4-5, … Le reti di Studio li usano tutti e due: lo stesso modello lavora due volte, sfasato di un frame. Ogni frame riceve
+due risposte, una da primo della coppia e una da secondo, con altri vicini e un frame di anticipo di differenza, e conta la media. Ciò che le due sbagliano in modo diverso si dimezza. Il carico della rete raddoppia, il picco no: in ogni frame pensa una sola delle due.
+
+| Scene di taratura: errore dB / PESQ / ESTOI | un modo | tutti e due |
+|---|---|---|
+| De-Noise, Studio | +8,2 / +1,32 / +0,082 | +8,3 / +1,38 / +0,083 |
+| De-Reverb, Studio | +4,1 / +1,08 / +0,137 | +4,2 / +1,12 / +0,139 |
+
+In Balanced varrebbe +0,09 dB e PESQ +0,03 (De-Noise) per il doppio del carico: lì resta un modo solo. Una seconda griglia di finestre spostata di mezzo passo toglie lo stesso errore, ma vuole una seconda trasformata per tutti i moduli e rende meno in PESQ; riusare su quella griglia le risposte già date
+non rende niente.
+
+**Non due reti diverse.** In prova rispondevano in due: la media di due reti addestrate in modo diverso sbaglia meno di ciascuna, finché sono brave uguali. La rete della 0.1 accanto al secondo pilota rendeva 0,9 dB in più; accanto a
 quelle addestrate per intero nulla (De-Noise +8,26 contro +8,25 dB, PESQ +1,26 contro +1,28; De-Reverb +4,04 contro +3,97 dB, PESQ +1,01 contro +1,04; De-Bleed +8,54 contro +8,76 dB), e costava due terzi di calcolo in più. È stata tolta.
 
 **Reti della stessa famiglia [originale].** Raffiche, colpi d'aria e rumore si assomigliano, e la rete di ogni modulo conosce anche gli altri due. In fila, la seconda sentiva ciò che la prima aveva lasciato: non più una

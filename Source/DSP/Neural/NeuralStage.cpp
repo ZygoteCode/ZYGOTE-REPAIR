@@ -14,14 +14,19 @@ void NeuralStage::prepare (int maxBinsIn, bool second)
     for (auto* group : { &secondRe, &secondIm })
         for (auto& v : *group)
             v.assign (second ? (std::size_t) maxBins * kHistory : 0, 0.0f);
-    for (auto& v : share)
-        v.assign (second ? (std::size_t) maxBins : 0, 1.0f);
+    for (auto& way : share)
+        for (auto& v : way)
+            v.assign (second ? (std::size_t) maxBins : 0, 1.0f);
+    for (auto* group : { &gain, &rest })
+        for (auto& way : *group)
+            for (auto& v : way)
+                v.assign ((std::size_t) maxBins, 0.0f);
     for (auto& f : features)
         f.prepare (maxBins);
     for (auto* group : { &pastRe, &pastIm })
         for (auto& v : *group)
             v.assign ((std::size_t) maxBins * kHistory, 0.0f);
-    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1], &rest[0], &rest[1] })
+    for (auto* v : { &midRe, &midIm, &otherRe, &otherIm })
         v->assign ((std::size_t) maxBins, 0.0f);
     reset();
 }
@@ -32,7 +37,12 @@ void NeuralStage::setModels (const NetworkSet& set)
         if (nets[q][0].get() != set[q].get())
             for (auto& n : nets[q])
                 n.prepare (set[q]);
-    used = nullptr; // until configure()
+    const auto& studio = set[(std::size_t) Quality::Studio];
+    const auto twice = studio != nullptr && studio->kind == NetworkModel::Kind::Grid && studio->grid.pace == kWays ? studio : nullptr;
+    if (shifted[0].get() != twice.get())
+        for (auto& n : shifted)
+            n.prepare (twice);
+    used = again = nullptr; // until configure()
 }
 
 void NeuralStage::configure (const SpectralLayout& l) noexcept
@@ -42,6 +52,7 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
     const int p = place (l.wanted, l.music);
     auto* const before = used;
     used = p < 0 ? nullptr : &nets[(std::size_t) p];
+    again = p == (int) Quality::Studio && shifted[0].ready() && ZR_TUNED (nnTwice, 1.0) > 0.5 ? &shifted : nullptr;
     listening = listens (l.wanted, l.music);
     // In Live such a network gets frames of its own, one per step (SpectralFrame::listenRe).
     auto heard = l;
@@ -69,12 +80,18 @@ void NeuralStage::reset() noexcept
     for (auto& pair : nets)
         for (auto& n : pair)
             n.reset (layout.turn);
-    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &rest })
+    for (auto& n : shifted)
+        n.reset (1 - layout.turn);
+    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);
+    for (auto& way : rest)
+        for (auto& v : way)
+            std::fill (v.begin(), v.end(), 0.0f);
     for (auto* group : { &gain, &share })
-        for (auto& g : *group)
-            std::fill (g.begin(), g.end(), 1.0f);
+        for (auto& way : *group)
+            for (auto& g : way)
+                std::fill (g.begin(), g.end(), 1.0f);
     at = 0;
     answered = { false, false };
     apart = false;
@@ -86,9 +103,11 @@ void NeuralStage::part() noexcept
     twins = false;
     features[1] = features[0]; // the sizes are the same: nothing is allocated
     (*used)[1] = (*used)[0];
-    gain[1] = gain[0];
-    share[1] = share[0];
-    rest[1] = rest[0];
+    if (again != nullptr)
+        (*again)[1] = (*again)[0];
+    for (auto* group : { &gain, &share, &rest })
+        for (auto& way : *group)
+            way[1] = way[0];
     answered[1] = answered[0];
 }
 
@@ -96,7 +115,8 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
 {
     if (used == nullptr)
         return;
-    auto& net = *used;
+    const std::array<Pair*, kWays> pairs { used, again };
+    const std::size_t ways = again != nullptr ? kWays : 1;
     const bool two = hasAid() && second != nullptr && ! secondRe[0].empty();
     const int bins = layout.bins;
     at = (at + 1) % kHistory;
@@ -156,12 +176,16 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                     }
                     features[d].addFurther (0, a, b);
                 }
-                net[d].run (features[d].get(), features[d].low(), features[d].pitchPicture());
-                features[d].bands().spread (net[d].bandGains(), gain[d].data());
-                if (two)
-                    features[d].bands().spread (net[d].shares(), share[d].data());
-                if (net[d].get()->sparesBands())
-                    features[d].bands().spread (net[d].untouched(), rest[d].data());
+                for (std::size_t w = 0; w < ways; ++w)
+                {
+                    auto& net = (*pairs[w])[d];
+                    net.run (features[d].get(), features[d].low(), features[d].pitchPicture());
+                    features[d].bands().spread (net.bandGains(), gain[w][d].data());
+                    if (two)
+                        features[d].bands().spread (net.shares(), share[w][d].data());
+                    if (net.get()->sparesBands())
+                        features[d].bands().spread (net.untouched(), rest[w][d].data());
+                }
                 answered[d] = true;
             }
         }
@@ -173,9 +197,22 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
         const bool filtered = ! listening && answered[d];
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
-        apply (net[d], gain[d].data(), two ? share[d].data() : nullptr, filtered, limit, c, delay, yr, yi);
-        if (net[d].get()->sparesBands())
-            spare (rest[d].data(), two ? share[d].data() : nullptr, limit, c, yr, yi);
+        for (std::size_t w = 0; w < ways; ++w)
+        {
+            const auto& net = (*pairs[w])[d];
+            const float* part = two ? share[w][d].data() : nullptr;
+            float* re = w == 0 ? yr : otherRe.data();
+            float* im = w == 0 ? yi : otherIm.data();
+            apply (net, gain[w][d].data(), part, filtered, limit, c, delay, re, im);
+            if (net.get()->sparesBands())
+                spare (rest[w][d].data(), part, limit, c, re, im);
+        }
+        if (ways > 1)
+            for (int k = 0; k < bins; ++k)
+            {
+                yr[k] = 0.5f * (yr[k] + otherRe[(std::size_t) k]);
+                yi[k] = 0.5f * (yi[k] + otherIm[(std::size_t) k]);
+            }
     }
 }
 

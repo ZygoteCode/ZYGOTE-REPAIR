@@ -5,8 +5,8 @@ modules use their signal processing alone. `ZYGOTE_MODELS_DIR` (CMake) takes the
 
 | Files | Module | Task |
 |---|---|---|
-| `noise-live`, `noise-balanced` | De-Noise | voice out of noise |
-| `reverb-live`, `reverb-balanced` | De-Reverb | direct sound out of a room, from the recording and from what the linear prediction made of it |
+| `noise-live`, `noise-balanced`, `noise-studio` | De-Noise | voice out of noise |
+| `reverb-live`, `reverb-balanced`, `reverb-studio` | De-Reverb | direct sound out of a room, from the recording and from what the linear prediction made of it |
 | `music-balanced` | De-Reverb with *Content: Music* | the same for instruments |
 | `wind-live`, `wind-balanced` | De-Wind, De-Plosive | voice out of wind and bursts of breath |
 | `bleed-live`, `bleed-balanced` | De-Bleed | voice out of another source |

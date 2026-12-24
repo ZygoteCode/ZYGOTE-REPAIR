@@ -3,6 +3,21 @@
 All notable changes to ZYGOTE REPAIR. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-24
+
+*Studio* has networks of its own for De-Noise and De-Reverb. *Live* and *Balanced* give the same samples as in 0.2.0.
+
+| Mean gain on the 24 recordings each of 0.2.0: error / PESQ / ESTOI | Balanced | Studio |
+|---|---|---|
+| De-Noise | +8.9 dB / +1.45 / +0.082 | +9.2 dB / +1.51 / +0.086 |
+| De-Reverb, measured rooms | +4.6 dB / +1.23 / +0.116 | +4.7 dB / +1.31 / +0.121 |
+
+- The two networks are twice as deep as those of *Balanced* and look 64 ms ahead.
+- They answer every frame twice, each time with other neighbours, and the mean of the two answers counts.
+- What it costs: 85 ms of latency with one of them at work instead of 32 ms, 149 ms with both, and two and a half to three times the load. *Studio* is for mixing and rendering, *Live* for speaking.
+- The other modules use the networks of *Balanced* in *Studio*, as before.
+- A session that was saved with *Studio* opens with the new networks and their latency. *Balanced* sounds as its De-Noise and De-Reverb did.
+
 ## [0.2.0] - 2026-12-24
 
 All networks are new, there are more of them, and Live has its own.

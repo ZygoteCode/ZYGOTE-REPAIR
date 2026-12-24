@@ -27,7 +27,8 @@ latenza dal thread dei messaggi.
 | | Live | Balanced | Studio |
 |---|---|---|---|
 | stadio spettrale (uno o più moduli fusi) | 256 campioni, 5,3 ms | 1024, 21,3 ms | 2048, 42,7 ms |
-| lo stesso con una rete nel gruppo | 256, 5,3 ms | 1536, 32 ms | 1536, 32 ms |
+| lo stesso con una rete nel gruppo | 256, 5,3 ms | 1536, 32 ms | 1536, 32 ms; De-Noise o De-Reverb 4096, 85,3 ms |
+| De-Noise e De-Reverb insieme | 256, 5,3 ms | 2048, 42,7 ms | 7168, 149 ms |
 | De-Hum | 0 | 0 | 0 |
 | De-Clip, autoregressivo, Lookahead Short / Normal / Long | 192 / 384 / 640 | uguale | uguale |
 | De-Clip con la sua rete, Short / Normal / Long | in Live lavora l'autoregressivo | 1856 / 2176 / 2688, cioè 39 / 45 / 56 ms | uguale |
@@ -70,7 +71,8 @@ Le reti finite della 0.2 rispetto alle stesse 24 registrazioni a 48 kHz (errore,
 La latenza di una rete in Balanced scende da 34,8 a 32,7 ms. Le sessioni della 0.1 (*Networks: Version 0.1*) tengono la trasformata di allora: 265 confronti a 44,1, 48, 88,2 e 96 kHz fra i due motori, tutti uguali bit per bit.
 
 **A turno (dalla 0.2).** In Balanced e Studio una rete pensa una volta per due frame, e lavora quindi un frame sì e uno no. Se più reti dello stesso stadio partissero insieme, tutto il lavoro cadrebbe nello stesso callback: con cinque reti,
-cinque volte il lavoro in un frame e niente nel successivo. La seconda, la quarta e così via cominciano un frame dopo: il picco si dimezza, latenza e carico medio restano quelli. Conta con i buffer piccoli.
+cinque volte il lavoro in un frame e niente nel successivo. La seconda, la quarta e così via cominciano un frame dopo: il picco si dimezza, latenza e carico medio restano quelli. Conta con i buffer piccoli. Le reti proprie di Studio pensano due volte,
+una per frame ([perché](neural_inference.md)): da sole il picco non cambia, insieme si somma.
 
 Il motore riporta zero soltanto quando la latenza è zero davvero: tutti i moduli accesi sono senza anticipo.
 
