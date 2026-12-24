@@ -399,7 +399,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today,
                 set (Param::ClipAuto, 0);
                 set (Param::ClipThreshold, r.value);
             }
-            s.reason = network ? "The missing peaks are rebuilt from the samples around them, and a network that knows voices corrects them. Adds 40 ms of latency."
+            s.reason = network ? "The missing peaks are rebuilt from the samples around them, and a network that knows voices corrects them. Adds 45 ms of latency."
                                : (clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.");
             break;
         case ModuleId::DeCrackle:

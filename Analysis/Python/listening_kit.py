@@ -19,15 +19,15 @@ from zr.render import ROOT, Job, networks, render
 
 OUT = ROOT / "validation" / "generated" / "listening"
 FS = 48000
-MODULES = [
-    ("noise", "Rumore", 2, [("DSP", {"noiseReduction": 24, "noiseMode": 1}), ("Rete", {"noiseReduction": 24, "noiseMode": 4}), ("Insieme", {"noiseReduction": 24, "noiseMode": 5})], "De-Noise"),
-    ("reverb", "Riverbero", 2, [("DSP", {}), ("Rete", {"reverbEngine": 1}), ("Insieme", {"reverbEngine": 2})], "De-Reverb"),
-    ("wind", "Vento", 1, [("DSP", {}), ("Rete", {"windEngine": 1}), ("Insieme", {"windEngine": 2})], "De-Wind"),
-    ("plosive", "Esplosive (P, B, T)", 1, [("Spettro", {}), ("Filtro", {"plosiveEngine": 1}), ("Rete", {"plosiveEngine": 2})], "De-Plosive"),
-    ("bleed", "Altra sorgente nel microfono", 1, [("Con riferimento", {}), ("Rete, senza riferimento", {"bleedModel": 3})], "De-Bleed"),
-    ("clip", "Distorsione da livello", 1, [("Autoregressivo", {}), ("Ibrido", {"clipMethod": 3})], None),
+MODULES = [  # key, title, recordings, versions with every setting that makes them what their name says, module whose network they need
+    ("noise", "Rumore", 2, [("DSP", {"noiseMode": 1, "noiseReduction": 24}), ("Rete", {"noiseMode": 4}), ("Insieme", {"noiseMode": 5})], "De-Noise"),
+    ("reverb", "Riverbero", 2, [("DSP", {"reverbEngine": 0}), ("Rete", {"reverbEngine": 1}), ("Insieme", {"reverbEngine": 2})], "De-Reverb"),
+    ("wind", "Vento", 1, [("DSP", {"windEngine": 0}), ("Rete", {"windEngine": 1}), ("Insieme", {"windEngine": 2})], "De-Wind"),
+    ("plosive", "Esplosive (P, B, T)", 1, [("Spettro", {"plosiveEngine": 0}), ("Filtro", {"plosiveEngine": 1}), ("Rete", {"plosiveEngine": 2})], "De-Plosive"),
+    ("bleed", "Altra sorgente nel microfono", 1, [("Con riferimento", {"bleedModel": 0}), ("Con riferimento e rete", {"bleedModel": 4}), ("Rete, senza riferimento", {"bleedModel": 3})], "De-Bleed"),
+    ("clip", "Distorsione da livello", 1, [("Autoregressivo", {"clipMethod": 1}), ("Ibrido", {"clipMethod": 3}), ("Rete", {"clipMethod": 4})], "De-Clip"),
     ("click", "Click", 1, [("De-Click", {})], None), ("crackle", "Crepitio", 1, [("De-Crackle", {})], None), ("hum", "Ronzio", 1, [("De-Hum", {})], None),
-    ("mouth", "Rumori di bocca", 1, [("Mouth De-Click", {})], None), ("breath", "Respiri", 1, [("De-Breath", {})], None), ("ess", "Sibilanti", 1, [("De-Ess", {})], None),
+    ("mouth", "Rumori di bocca", 1, [("Rilevatore e DSP", {"mouthEngine": 0}), ("Rete", {"mouthEngine": 2})], "Mouth De-Click"), ("breath", "Respiri", 1, [("De-Breath", {})], None), ("ess", "Sibilanti", 1, [("De-Ess", {})], None),
 ]
 
 

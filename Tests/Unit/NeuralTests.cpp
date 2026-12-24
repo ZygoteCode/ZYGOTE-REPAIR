@@ -948,9 +948,10 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
         top = std::max (top, std::abs (v));
     for (auto& v : cut)
         v = std::clamp (v, -0.3f * top, 0.3f * top);
-    const auto run = [&] (int method, int quality, int look, int& latency) {
+    // Beside a network the autoregressive solution looks twice as far ahead, and takes less below the level for cut off.
+    const auto run = [&] (int method, int quality, int look, int lookahead, int& latency) {
         RepairEngine engine;
-        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, quality } }));
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, quality }, { Param::ClipLookahead, lookahead }, { Param::ClipSeverity, 0 } }));
         engine.prepare (fs, 512);
         engine.setNetwork (ModuleId::DeClip, passingNetwork (false, look, 2, true));
         engine.applyNow();
@@ -967,7 +968,7 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
         return left;
     };
     int plain = 0, late = 0, later = 0, live = 0;
-    const auto a = run (1, 1, 0, plain), b = run (4, 1, 0, late), c = run (4, 2, 1, later), d = run (4, 0, 0, live);
+    const auto a = run (1, 1, 0, 2, plain), b = run (4, 1, 0, 1, late), c = run (4, 2, 1, 1, later), d = run (4, 0, 0, 2, live);
     CHECK (late == plain + 3 * window / 2);
     CHECK (later == plain + 5 * window / 2);
     CHECK (live == plain); // no room for the network

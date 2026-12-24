@@ -36,7 +36,7 @@ constexpr Entry kHelp[] = {
 
     // ---- De-Clip
     { Param::ClipShape, "Flat Peaks: cut off at one level (converters, digital overload). Rounded Peaks: pressed together by tape, tubes or a soft limiter; the curve is undone without latency." },
-    { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: best balance. Sparse: long frames, more latency. Hybrid: both check each other, 0.1 s of latency. Neural: a network corrects the autoregressive result, best on voices, 40 ms; in Live, and for music, Autoregressive works in its place." },
+    { Param::ClipMethod, "Smooth: a curve through the neighbours, very light. Autoregressive: good on everything, 8 ms of latency. Sparse: long frames, more latency. Hybrid: both check each other, 0.1 s. Neural: a network corrects the autoregressive result, best on voices, 45 ms; in Live, and for music, Autoregressive works in its place." },
     { Param::ClipAuto, "Finds the clipping level by itself, separately for both halves of the wave." },
     { Param::ClipThreshold, "Level above which samples count as clipped when Auto Threshold is off." },
     { Param::ClipSeverity, "Flat peaks: how far below the clipping level samples are still rebuilt. Rounded peaks: how far the loudest samples are spread again." },

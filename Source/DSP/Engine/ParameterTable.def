@@ -41,7 +41,7 @@ ZR_COMMON (Ess,      "ess",      DeEss,        12)
 
 // ---- Z-DECLIP ---------------------------------------------------------------------------------------
 ZR_CHOICE (ClipShape,         "clipShape",        "Overload",               DeClip, 0, "Flat Peaks|Rounded Peaks")
-ZR_CHOICE (ClipMethod,        "clipMethod",       "Method",                 DeClip, 1, "Smooth|Autoregressive|Sparse|Hybrid|Neural")
+ZR_CHOICE (ClipMethod,        "clipMethod",       "Method",                 DeClip, 4, "Smooth|Autoregressive|Sparse|Hybrid|Neural")
 ZR_BOOL   (ClipAuto,          "clipAuto",         "Auto Threshold",         DeClip, 1)
 ZR_FLOAT  (ClipThreshold,     "clipThreshold",    "Clipping Threshold",     DeClip, -24, 0, -0.5, 0, Db)
 ZR_FLOAT  (ClipSeverity,      "clipSeverity",     "Severity",               DeClip, 0, 100, 50, 0, Percent)

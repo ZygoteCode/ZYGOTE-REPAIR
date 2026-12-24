@@ -329,8 +329,9 @@ int DeClip::configure (const ParamSet& p, Quality q, int) noexcept
     }
     else
     {
-        // Hybrid waits for the sparse frames anyway: the autoregressive solution may look twice as far ahead.
-        reach = (int) std::lround (((method == 3 ? 256 : 128) << length) * rate);
+        // Hybrid waits for the sparse frames anyway, and Neural for the network: the autoregressive solution may look twice as far ahead.
+        // The network makes more of a better solution (+0.4 dB, +0.02 PESQ), although it has learned from the shorter one.
+        reach = (int) std::lround (((method == 3 || method == kNeural ? 256 : 128) << length) * rate);
         hop = (int) std::lround ((length == 0 ? 64 : 128) * (method == 3 ? 2 : 1) * rate);
     }
     latency = solved = reach + hop;
@@ -841,7 +842,9 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     automatic = p.on (Param::ClipAuto);
     manual = (float) dbToGain (p.get (Param::ClipThreshold));
     const double severity = p.unit (Param::ClipSeverity);
-    margin = (float) (1.0 - dbToGain (-(0.02 + 1.5 * severity * severity * severity)));
+    // How far below the level a sample may lie and still count as cut off. The exact level is known only where plateaus are flat to a hundredth of a
+    // decibel: a wide margin gives good samples away there (0.3 dB of error, whatever the method; the older ones keep it as it was).
+    margin = (float) (1.0 - dbToGain (-(0.02 + (method == kNeural ? ZR_TUNED (clipNear, 0.3) : 1.5) * severity * severity * severity)));
     const double rate = std::max (1.0, fs / 48000.0);
     order = (int) std::lround ((24.0 + 80.0 * p.unit (Param::ClipHarmonic)) * std::min (1.5, rate));
     memory = (int) std::lround ((2048.0 - 1792.0 * p.unit (Param::ClipTransient)) * rate);
