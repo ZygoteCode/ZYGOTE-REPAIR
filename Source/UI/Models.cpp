@@ -86,6 +86,9 @@ void ModelsView::rebuild()
             c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
                       << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
     }
+    for (auto& r : rows) // the engine takes the network of Balanced where Studio has none of its own
+        if (auto& studio = r.cells[(std::size_t) Place::Studio]; ! studio.there && r.cells[(std::size_t) Place::Balanced].there)
+            studio.text = "as Balanced";
     const auto add = [this] (ModuleId m, int weights, const char* text) {
         Row r;
         r.name = juce::String (repair::moduleName (m)) + ", detector";
@@ -112,6 +115,8 @@ void ModelsView::rebuild()
 void ModelsView::select (int r, int p)
 {
     row = r;
+    if (p == (int) Place::Studio && ! rows[(std::size_t) r].cells[(std::size_t) p].there)
+        p = (int) Place::Balanced;
     if (rows[(std::size_t) r].cells[(std::size_t) p].there)
         place = p;
     else
@@ -201,7 +206,7 @@ void ModelsView::paint (juce::Graphics& g)
             const auto& c = r.cells[(std::size_t) p];
             const bool used = r.task.isEmpty() || (p == (int) Place::Classic) == shownClassic;
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
-            g.drawFittedText (c.there ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
+            g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
         }
     }
     juce::AttributedString words;
