@@ -166,14 +166,28 @@ class Scene:
         return cut(self.target), slice(lo, hi), None if self.cut is None else (self.cut[:, o + lo: o + hi], cut(self.other))
 
 
+def begun(name, known):
+    """True for a weight that came trained from another network: the ends of the network and its first `known` blocks. The others start at nothing."""
+    kind, *rest = name.split(".")
+    if kind == "ahead":
+        return False
+    return kind not in ("along", "after", "over", "join", "norms") or int(rest[0]) // (2 if kind == "norms" else 1) < known
+
+
 def optimisers(net, a, device):
-    """AdamW for everything; with --muon the matrices of the GRUs and of the layers between them take orthogonal steps (muon.py)."""
+    """AdamW for everything; with --muon the matrices of the GRUs and of the layers between them take orthogonal steps (muon.py). With --known the
+    weights that came trained learn at --calm times the rate: at the full one the networks of Studio lost in a thousand steps what those of
+    Balanced had learned in four hours, and all of their time went into finding it again."""
     matrix = lambda n, p: a.muon and p.ndim == 2 and min(p.shape) >= 32 and n not in ("offset", "shift")
-    rest = [p for n, p in net.named_parameters() if not matrix(n, p)]
-    out = [torch.optim.AdamW(rest, a.lr, (0.9, 0.98), weight_decay=0.01, fused=device.type == "cuda")]
-    if a.muon:
-        out.append(Muon([(n, p) for n, p in net.named_parameters() if matrix(n, p)], a.lr * a.muon))
-        out[-1].param_groups[0]["times"] = a.muon
+    out = []
+    for old in ((True, False) if a.known else (None,)):
+        mine = [(n, p) for n, p in net.named_parameters() if old is None or begun(n, a.known) == old]
+        calm = a.calm if old else 1.0
+        out.append(torch.optim.AdamW([p for n, p in mine if not matrix(n, p)], a.lr, (0.9, 0.98), weight_decay=0.01, fused=device.type == "cuda"))
+        out[-1].param_groups[0]["times"] = calm
+        if a.muon:
+            out.append(Muon([(n, p) for n, p in mine if matrix(n, p)], a.lr * a.muon))
+            out[-1].param_groups[0]["times"] = a.muon * calm
     return out
 
 
@@ -330,6 +344,14 @@ class Trainer:
         tick, busy, first, short = begun or since, 0.0, self.step, 0
         total, count = torch.zeros((), device=self.dev), 0
         norms, cut, most, sizes = collections.deque(maxlen=2000), 0, 1.0, []  # sizes of the slopes, how many were cut down, to which size, and those still on the card
+        if a.known and self.step == 0:  # what it can do before the first step: the training has to beat that, and otherwise that is what stays
+            v = self.check()
+            self.best = v[0]
+            self.save("best.pt")
+            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f})"
+            print(line, flush=True)
+            log.write(line + "\n")
+            since = time.time()
         while self.spent < a.minutes * 60 and self.step < a.steps:
             if guard.stopped() or (a.yield_ and guard.touched()) or (a.until and self.spent >= a.until * 60):
                 self.save()
@@ -424,6 +446,8 @@ def arguments():
     p.add_argument("--again", type=int, default=2, help="how often a set of scenes is read once more")
     p.add_argument("--init", default="")
     p.add_argument("--lr", type=float, default=1.5e-3)
+    p.add_argument("--known", type=int, default=0, help="so many blocks, and both ends of the network, came trained with --init: they learn at --calm times the rate")
+    p.add_argument("--calm", type=float, default=0.1)
     p.add_argument("--muon", type=float, default=0, help="above 0: orthogonal steps for the matrices, at so many times the learning rate")
     p.add_argument("--every", type=int, default=500)
     p.add_argument("--seed", type=int, default=1)

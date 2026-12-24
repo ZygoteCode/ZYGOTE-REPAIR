@@ -30,6 +30,8 @@ NEW = ["--phases", "1", "--rotor", "1", "--tops", "2", "--untouched", "1", "--mu
 SHAPE = [*NEW, "--pace", "2", "--width", "96", "--across", "48", "--frames", "1024"]
 B = [*SHAPE, "--blocks", "5", "--batch", "8", "--tag=-b"]
 S = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "4", "--tag=-s"]  # begins as Balanced and learns to look ahead
+# Studio once more: what came trained learns at a tenth of the rate (train.py, --known). At the full rate it was lost and had to be found again.
+S2 = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "4", "--known", "5", "--calm", "0.1", "--seed", "7"]
 L = [*NEW, "--live", "--blocks", "5", "--batch", "6", "--frames", "1024"]  # four times as many frames of sound: eight scenes do not fit into the card
 # run, task, arguments, minutes, first weights, network of version 0.1 to compare with. The first network of each kind learns from nothing, and every doubling
 # of its time still gives 0.6 dB; those that begin with its weights gain 0.2 dB by a doubling (logs of version 0.1), so the time belongs to the first.
@@ -44,6 +46,9 @@ PLAN = {
     "studio": [("noise-grid-s", "noise", S, 40, "noise-grid-b", "noise-grid-b"),
                ("reverb-grid-s", "reverb", S, 20, "reverb-grid-b", "reverb-grid-b"),
                ("music-grid-b", "music", B, 20, "reverb-grid-b", "")],  # De-Reverb for instruments
+    "look": [("noise-grid-s2a", "noise", [*S2, "--tag=-s2a"], 10, "noise-grid-b", "noise-grid-b"),  # a short round first: does looking ahead bring anything at all?
+             ("noise-grid-s2", "noise", [*S2, "--tag=-s2", "--seed", "8"], 70, "noise-grid-s2a", "noise-grid-b"),
+             ("reverb-grid-s2", "reverb", [*S2, "--tag=-s2", "--lr", "7e-4"], 40, "reverb-grid-s", "reverb-grid-b")],  # the one of the night was no worse than Balanced: it goes on
     "live": [("noise-grid-live", "noise", L, 80, "", "noise-voice-whisper"),
              ("reverb-grid-live", "reverb", [*L, "--batch", "5"], 20, "noise-grid-live", "reverb-voice"),  # it hears two recordings
              ("wind-grid-live", "wind", L, 20, "noise-grid-live", "wind-voice"),
