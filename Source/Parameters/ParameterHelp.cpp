@@ -105,7 +105,7 @@ constexpr Entry kHelp[] = {
     { Param::WindStereo, "Uses the difference between the capsules: two microphones hear the same voice and different wind." },
 
     // ---- De-Bleed
-    { Param::BleedModel, "Reference + Neural: the leaking source feeds the side-chain and is subtracted; then a network cleans the rest, where something did leak. Reference: the subtraction only. Neural: without a side-chain, for a close and dry voice; a room or a telephone sound counts as another source. Learned Profile: learn the bleed while only the bleed is heard. Blind Gate: neither." },
+    { Param::BleedModel, "Reference + Neural: the leaking source feeds the side-chain and is subtracted; then a network cleans the rest, where something did leak. Reference: the subtraction only. Neural: without a side-chain; the voice in front stays, also in a room or on a telephone, what sounds behind it goes. Learned Profile: learn the bleed while only the bleed is heard. Blind Gate: neither." },
     { Param::BleedTarget, "The source you want to keep." },
     { Param::BleedAmount, "Corrects the estimated level of the bleed." },
     { Param::BleedStrength, "How firmly the remaining bleed is lowered. Higher takes a little of the wanted source as well." },
