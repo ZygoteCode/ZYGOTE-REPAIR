@@ -4,6 +4,7 @@
 
 Voices: speakers of the VCTK corpus that no network was trained on. Every example is the first one that comes out of its seed, with the
 factory settings of the modules it names; nothing was chosen by ear."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -27,6 +28,14 @@ def speakers():
         if share(p.parent.name, 14) == 3:
             files.setdefault(p.parent.name, []).append(p)
     return files
+
+
+def wind(n):
+    """Wind recorded outdoors: a CC0 clip of FSD50K that was kept out of every training."""
+    folder = ROOT / "ML" / "cache"
+    at = json.loads((folder / "gusts.final.json").read_text(encoding="utf-8"))["starts"]
+    k = next(i for i in range(len(at) - 1) if at[i + 1] - at[i] >= n)  # the clips of FSD50K come first; those of the other collection last 3 s
+    return np.asarray(np.load(folder / "gusts.final.npy", mmap_mode="r")[at[k]: at[k] + n], np.float64) / 32768
 
 
 def voice(name, files, seconds=8.0, seed=0):
@@ -61,12 +70,12 @@ def main():
         if k == 2:
             return "bare room", room(x, k, 0.8, -1.0), {"reverbOn": 1}, "De-Reverb"
         if k == 3:
-            return "wind", x + under(D.wind(len(x), r)[0], x, 2), {"windOn": 1}, "De-Wind"
+            return "recorded wind", x + under(wind(len(x)), x, 2), {"windOn": 1}, "De-Wind"
         if k == 4:
             return "plosives", x + D.plosives(f, r, 5, (0, 6))[0], {"plosiveOn": 1}, "De-Plosive"
         if k == 5:
             top = 0.28 * np.abs(x).max()
-            return "clipping", np.clip(x, -top, top) * 0.5 / top, {"clipOn": 1}, "De-Clip"
+            return "clipping", np.clip(x, -top, top) * 0.25 / top, {"clipOn": 1}, "De-Clip"  # room for the peaks that come back
         if k == 6:
             return "clicks and crackle", x + D.clicks(len(x), r, 3.0)[0] * D.active_rms(x) / 0.08 + D.crackle(len(x), r)[0] * D.active_rms(x) / 0.08, {"clickOn": 1, "crackleOn": 1}, "De-Click, De-Crackle"
         if k == 7:

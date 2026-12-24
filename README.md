@@ -65,6 +65,8 @@ into the training, and are [checked separately](docs/validation/voice_results.md
 The MODELS view shows where every network comes from and what it was measured to do. A model is used only after its checksum, its structure and
 its own test frames have been verified on your computer.
 
+![Models](docs/images/models.png)
+
 Mean gain in *Balanced* with voices, noises and rooms the networks never heard. Error: how much closer to the clean voice; PESQ (quality, 1 to 4.6) and ESTOI (intelligibility, 0 to 1):
 
 | Error / PESQ / ESTOI | Recordings | Signal processing alone | With the network (default) |

@@ -46,11 +46,11 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 - Nessuna prova d'ascolto con un gruppo di persone e nessuna prova in una DAW reale finora. Il materiale per l'ascolto cieco è pronto ([listening_tests](../validation/listening_tests.md)).
 - **Studio** usa le reti di Balanced: le due addestrate per guardare 64 ms avanti non rendevano di più.
 - De-Noise perde metà di una risata o di una tosse che sta da sola.
-- De-Clip, tagli pesanti (6 dB): sull'intelligibilità un concorrente resta avanti. De-Noise: davanti c'è solo un modello molto più grande che lavora fuori linea sulla scheda video.
+- De-Clip, tagli pesanti (6 dB): sull'intelligibilità un concorrente resta avanti. De-Noise e De-Wind: davanti c'è solo un modello molto più grande che lavora fuori linea sulla scheda video.
 - Mouth De-Click nelle stanze aiuta (PESQ +0,15), ma la metà che all'asciutto.
 - De-Click scambia di rado un colpo di voce fortissimo per un click.
 - Le esplosive sono state misurate solo con turbolenza sintetica di due tipi; il vento anche con registrazioni vere.
-- Senza side-chain De-Bleed non distingue due voci alla stessa distanza.
+- Senza side-chain De-Bleed non distingue due voci alla stessa distanza, e in una registrazione su quattro con una seconda voce vicina non toglie quasi niente: dove la 0.1 toglieva da 1 a 3 dB, ma consumava anche le voci nelle stanze. In media le due sono pari.
 - Togliere una stanza alla musica rende poco (+0,4 dB, PESQ +0,22), e solo in Balanced e Studio. In musica con cassa De-Wind e De-Plosive non vanno usati.
 
 ## Dopo la 0.2.0
@@ -59,3 +59,4 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 2. Prove nelle DAW più usate.
 3. Reti Studio con un passo più piccolo sui blocchi già addestrati, e più tempo.
 4. Risate, tosse e pianto: più scene in cui stanno da soli.
+5. Fischi fissi (bobine, monitor): nelle pause la rete ne toglie da 28 a 42 dB (la 0.1 da 15 a 20), ma sotto la voce il DSP, che conosce ogni bin, fa ancora meglio: unire i due.

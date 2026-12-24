@@ -30,6 +30,8 @@ latenza dal thread dei messaggi.
 | lo stesso con una rete nel gruppo | 256, 5,3 ms | 1536, 32 ms | 1536, 32 ms |
 | De-Hum | 0 | 0 | 0 |
 | De-Clip, autoregressivo, Lookahead Short / Normal / Long | 192 / 384 / 640 | uguale | uguale |
+| De-Clip con la sua rete, Short / Normal / Long | in Live lavora l'autoregressivo | 1856 / 2176 / 2688, cioè 39 / 45 / 56 ms | uguale |
+| Mouth De-Click con la sua rete | in Live lavora il rilevatore piccolo, 10,7 ms | 1536, 32 ms | uguale |
 
 *Live* usa una finestra asimmetrica: analisi lunga (risoluzione), sintesi corta (ritardo). I moduli nel tempo dichiarano la
 propria latenza secondo i parametri; quando stanno dopo uno stadio con latenza ne risparmiano una parte.

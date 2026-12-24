@@ -15,7 +15,7 @@ All networks are new, there are more of them, and Live has its own.
 | De-Plosive | +17.2 dB / +1.28 / +0.024 | +18.0 dB / +1.57 / +0.028 |
 | De-Bleed with a side-chain | +13.2 dB / +2.16 / +0.206 | +15.8 dB / +2.31 / +0.218 |
 | De-Bleed without one (*Neural*) | +1.8 dB / +0.43 / +0.046 | +3.5 dB / +0.63 / +0.078 |
-| De-Clip | +8.1 dB / +1.63 / +0.075 | +10.2 dB / +1.80 / +0.089 |
+| De-Clip (0.1.0: *Hybrid*, its best method) | +8.1 dB / +1.63 / +0.075 | +10.2 dB / +1.80 / +0.089 |
 | Mouth De-Click | -0.6 dB / +0.26 / -0.001 | +0.7 dB / +0.37 / 0.000 |
 | De-Reverb, instruments (*Content: Music*) | 0.0 dB / +0.01 / -0.010 | +0.4 dB / +0.22 / +0.025 |
 | **Live:** De-Noise | +3.7 dB / +0.48 / +0.021 | +6.8 dB / +0.99 / +0.058 |
@@ -40,7 +40,7 @@ All networks are new, there are more of them, and Live has its own.
 ### Repair
 
 - De-Clip has a network, and it is the default: it hears the autoregressive reconstruction and the clipped recording, changes only samples that were cut off and never goes below their level.
-  Latency 45 ms instead of the 107 ms of Hybrid.
+  Latency 45 ms; *Autoregressive*, the default of 0.1, is still there with 8 ms.
 - Mouth De-Click: *Neural Repair*, the default, knows what the voice was like without the click. Latency 32 ms; the small detector (15 ms) is still there.
 - De-Wind, De-Plosive and De-Noise work as one family: in a chain each of them hears the recording as it was, and their answers are joined bin by bin. Wind and noise at once: PESQ +1.35 instead of +1.09.
 - De-Reverb: a network for instruments with *Content: Music* (Balanced and Studio).
