@@ -346,10 +346,11 @@ def join():
     (OUT / "factory.json").write_text(json.dumps({"schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": presets}, indent=1), encoding="utf-8")
     d = ["# Preset di fabbrica: misure", "", f"{len(presets)} preset. Per ogni situazione le impostazioni sono cercate su quattro registrazioni e misurate su altre quattro, con voci, rumori e stanze diversi",
          "(`Analysis/Python/presets.py`). Errore: quanto si riduce la distanza dalla voce pulita (dB, positivo è meglio); PESQ ed ESTOI: variazione rispetto all'ingresso.",
-         "Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni bene a tutti. Un preset che non aiuta non viene scritto.", ""]
+         "Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni bene a tutti. Un preset che non aiuta non viene scritto.",
+         "Il carico di ogni modulo sta in [module_results](module_results.md): quello dei preset si misurava mentre il computer faceva altro.", ""]
     for c in dict.fromkeys(r["category"] for r in rows):
-        d += [f"## {c}", "", "| Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms | Carico % |", "|---|---|---|---|---|---|---|"]
-        d += [f"| {r['name']} | {', '.join(r['modules'])} | {r['error']:+.1f} ({r['worst']:+.1f}) | {r['pesq']:+.2f} | {r['estoi']:+.3f} | {r['latencyMs']:.0f} | {r['load']:.1f} |" for r in rows if r["category"] == c] + [""]
+        d += [f"## {c}", "", "| Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms |", "|---|---|---|---|---|---|"]
+        d += [f"| {r['name']} | {', '.join(r['modules'])} | {r['error']:+.1f} ({r['worst']:+.1f}) | {r['pesq']:+.2f} | {r['estoi']:+.3f} | {r['latencyMs']:.0f} |" for r in rows if r["category"] == c] + [""]
     (ROOT / "docs" / "validation" / "preset_results.md").write_text("\n".join(d), encoding="utf-8")
     print(f"{len(presets)} presets written, {len(left)} left out: {', '.join(left)}")
 
