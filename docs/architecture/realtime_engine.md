@@ -47,6 +47,10 @@ La trasformata accetta ora anche i fattori 3 e 5, e a 44,1 kHz è di 960 campion
 | De-Reverb | -0,22 ± 0,06 dB, -0,059, -0,0025 | -0,06 ± 0,03 dB, -0,020, -0,0008 |
 | De-Bleed | -0,82 ± 0,35 dB, +0,000, +0,0001 | -0,22 ± 0,25 dB, -0,013, +0,0002 |
 
+Restava un errore più nascosto. Le 40 bande di una rete erano calcolate sulle frequenze esatte, ma sotto i 500 Hz una banda è larga un bin o due: con bin di 45,9 Hz invece di 46,9 vi cadevano parziali diverse da quelle
+dell'addestramento. La rete addestrata per quattro ore, più precisa del pilota, ci perdeva in media 0,38 dB e in tre registrazioni con voci basse da 1,2 a 3,1 dB, tutti sotto i 500 Hz. Ora le bande restano sui bin con cui
+la rete ha imparato, come se la voce fosse più alta di un terzo di semitono, e la prima e l'ultima banda contano gli stessi bin: +0,03 ± 0,03 dB, -0,008, +0,0005 rispetto a 48 kHz, su nessuna registrazione peggio di 0,1 dB.
+
 La latenza di una rete in Balanced scende da 34,8 a 32,7 ms. Le sessioni della 0.1 (*Networks: Version 0.1*) tengono la trasformata di allora: 265 confronti a 44,1, 48, 88,2 e 96 kHz fra i due motori, tutti uguali bit per bit.
 
 **A turno (dalla 0.2).** In Balanced e Studio una rete pensa una volta per due frame, e lavora quindi un frame sì e uno no. Se più reti dello stesso stadio partissero insieme, tutto il lavoro cadrebbe nello stesso callback: con cinque reti,

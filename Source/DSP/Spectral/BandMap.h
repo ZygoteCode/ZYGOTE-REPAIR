@@ -42,20 +42,24 @@ public:
         lower.assign ((std::size_t) maxBins, 0);
         share.assign ((std::size_t) maxBins, 0.0f);
     }
-    void configure (double binHz, int numBins) noexcept
+    /** whole: bins a band is the mean of, if there would be more of them than numBins (those that are missing hold nothing). */
+    void configure (double binHz, int numBins, int whole = 0) noexcept
     {
         bins = numBins;
         const auto& c = centres();
         std::array<double, kBands> sum {};
         int b = 0;
-        for (int k = 0; k < bins; ++k)
+        for (int k = 0; k < std::max (bins, whole); ++k)
         {
             const double f = k * binHz;
             while (b < kBands - 2 && f >= c[(std::size_t) b + 1])
                 ++b;
             const double t = std::clamp ((f - c[(std::size_t) b]) / (c[(std::size_t) b + 1] - c[(std::size_t) b]), 0.0, 1.0);
-            lower[(std::size_t) k] = b;
-            share[(std::size_t) k] = (float) t;
+            if (k < bins)
+            {
+                lower[(std::size_t) k] = b;
+                share[(std::size_t) k] = (float) t;
+            }
             if (k > 0)
             {
                 sum[(std::size_t) b] += 1.0 - t;

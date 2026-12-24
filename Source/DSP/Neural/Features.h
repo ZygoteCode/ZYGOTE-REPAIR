@@ -36,10 +36,16 @@ public:
         const bool changed = l.size != layout.size || l.hop != layout.hop;
         layout = l;
         spacing = std::max (1, (int) std::lround (0.0053333 / l.hopSeconds()));
-        stepSeconds = spacing * l.hopSeconds();
+        // 960 samples at 44.1 kHz stand for 1024 at 48 kHz (transformSize): bins 2 % closer together, steps 2 % longer. To the network that is
+        // the same voice a third of a semitone higher, as long as its bands keep the bins they were trained with. Bands at the exact
+        // frequencies would cut the partials of a low voice elsewhere.
+        const bool stands = (l.size & (l.size - 1)) != 0;
+        const double nominal = 46.875 * std::exp2 (std::round (std::log2 (l.binHz() / 46.875)));
+        const double rate = stands ? nominal * l.size : l.sampleRate;
+        stepSeconds = spacing * (l.hop / rate);
         lag = std::clamp (l.size / (l.hop * spacing), 1, kMaxLag);
-        map.configure (l.binHz(), l.bins);
-        reference = (float) (l.size * 48000.0 / (1024.0 * l.sampleRate)); // power per 46.9 Hz, whatever the window
+        map.configure (stands ? nominal : l.binHz(), l.bins, stands ? (int) std::lround (24000.0 / nominal) + 1 : 0);
+        reference = (float) (l.size * 48000.0 / (1024.0 * rate)); // power per 46.9 Hz, whatever the window
         if (changed)
             reset();
     }

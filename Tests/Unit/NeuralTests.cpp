@@ -288,6 +288,62 @@ TEST_CASE ("Network features: level does not matter, layouts agree, no allocatio
     CHECK (layouts < 0.35);
 }
 
+TEST_CASE ("Network features: 960 samples at 44.1 kHz stand for 1024 at 48 kHz", "[neural][rates]")
+{
+    // The same frames bin by bin: a network has to hear the same numbers, although the bins lie 2 % closer together, and its answer has to
+    // reach the same bins. With bands at exact frequencies the lowest ones, one or two bins wide, held other partials than in the training.
+    NetworkFeatures at48, at44;
+    SpectralLayout one, two;
+    one.size = 1024;
+    one.hop = 256;
+    one.sampleRate = 48000.0;
+    two.size = 960;
+    two.hop = 240;
+    two.sampleRate = 44100.0;
+    for (auto* l : { &one, &two })
+        l->bins = l->size / 2 + 1;
+    constexpr int kCommon = 470; // nothing above: 480 bins are all there is at 44.1 kHz
+    for (auto* f : { &at48, &at44 })
+    {
+        f->prepare (513);
+        f->setHeights (true);
+        f->setTurns (true);
+    }
+    at48.configure (one);
+    at44.configure (two);
+    std::vector<float> re (513), im (513), smallRe (513), smallIm (513);
+    double worst = 0.0;
+    for (int t = 0; t < 200; ++t)
+    {
+        const auto r = gaussian (2 * kCommon, 100 + t, 1.0f);
+        const float loud = t % 40 < 25 ? 1.0f : 0.2f; // words and pauses
+        for (int k = 0; k < kCommon; ++k)
+        {
+            const float g = loud * 30.0f / (1.0f + 0.05f * (float) k);
+            re[(size_t) k] = g * r[(size_t) (2 * k)];
+            im[(size_t) k] = g * r[(size_t) (2 * k + 1)];
+            smallRe[(size_t) k] = re[(size_t) k] * 960.0f / 1024.0f; // a shorter transform of the same level
+            smallIm[(size_t) k] = im[(size_t) k] * 960.0f / 1024.0f;
+        }
+        REQUIRE (at48.push (re.data(), im.data()));
+        REQUIRE (at44.push (smallRe.data(), smallIm.data()));
+        for (int i = 0; i < NetworkFeatures::kCount; ++i)
+            worst = std::max (worst, (double) std::abs (at48.get()[i] - at44.get()[i]));
+        for (int i = 0; i < at48.own() * NetworkFeatures::kLow; ++i)
+            worst = std::max (worst, (double) std::abs (at48.low()[i] - at44.low()[i]));
+    }
+    CHECK (worst < 2.0e-3);
+
+    std::array<float, NetworkFeatures::kBands> answer {};
+    for (int i = 0; i < NetworkFeatures::kBands; ++i)
+        answer[(size_t) i] = i % 3 == 0 ? 0.1f : 0.9f;
+    std::vector<float> full (513), small (513);
+    at48.bands().spread (answer.data(), full.data());
+    at44.bands().spread (answer.data(), small.data());
+    for (int k = 0; k < kCommon; ++k)
+        CHECK (std::abs (full[(size_t) k] - small[(size_t) k]) < 1.0e-5f);
+}
+
 namespace
 {
 /** A network that answers every frame with the same gain: enough to see where the answer goes. */
