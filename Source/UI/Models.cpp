@@ -62,6 +62,8 @@ void ModelsView::rebuild()
             r.name = e.modules.isNotEmpty() ? e.modules : juce::String (repair::moduleName (moduleOfTask (e.task)));
             if (e.task == "music")
                 r.name << ", music";
+            if (e.task == "mouth")
+                r.name << ", repair"; // beside the small detector below
             r.colour = colourOf (moduleOfTask (e.task));
             rows.push_back (std::move (r));
         }
@@ -88,7 +90,7 @@ void ModelsView::rebuild()
     }
     const auto add = [this] (ModuleId m, int weights, const char* text) {
         Row r;
-        r.name = repair::moduleName (m);
+        r.name = juce::String (repair::moduleName (m)) + ", detector";
         r.colour = colourOf (m);
         for (int p = 0; p < 3; ++p)
         {
@@ -152,19 +154,20 @@ void ModelsView::mouseUp (const juce::MouseEvent& e)
 
 void ModelsView::resized()
 {
+    // The table on the left, what is known about the chosen network beside it, the buttons below both.
     auto r = getLocalBounds().reduced (14, 10);
-    r.removeFromTop (22);
-    rowHeight = juce::jlimit (20, 28, (r.getHeight() - 130) / juce::jmax (1, (int) rows.size()));
-    table = r.removeFromTop (rowHeight * (int) rows.size());
-    r.removeFromTop (8);
     auto keys = r.removeFromBottom (26);
+    r.removeFromBottom (6);
+    details = r.removeFromRight (r.getWidth() * 42 / 100);
+    r.removeFromRight (16);
+    r.removeFromTop (22);
+    rowHeight = juce::jlimit (16, 28, r.getHeight() / juce::jmax (1, (int) rows.size()));
+    table = r.removeFromTop (rowHeight * (int) rows.size());
     install.setBounds (keys.removeFromLeft (170));
     keys.removeFromLeft (6);
     restore.setBounds (keys.removeFromLeft (150));
     keys.removeFromLeft (14);
     classic.setBounds (keys.removeFromLeft (230));
-    r.removeFromBottom (4);
-    details = r;
 }
 
 void ModelsView::paint (juce::Graphics& g)

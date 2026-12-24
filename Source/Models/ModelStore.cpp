@@ -85,8 +85,12 @@ Entry ModelStore::read (const void* data, std::size_t size)
     e.steps = (int) info.getProperty ("steps", 0);
     e.minutes = (double) info.getProperty ("minutes", 0.0);
     if (const auto* sources = info.getProperty ("data", {}).getDynamicObject())
+    {
+        juce::StringArray names; // several kinds of sounds come from the same collection
         for (const auto& p : sources->getProperties())
-            e.data << (e.data.isEmpty() ? "" : "; ") << p.name.toString() << ": " << p.value.toString();
+            names.addIfNotAlreadyThere (p.value.toString());
+        e.data = names.joinIntoString ("; ");
+    }
     e.parameters = e.weights->parameters;
     e.bytes = (int) size;
     std::uint64_t hash = 0;
