@@ -89,18 +89,23 @@ def main():
         return "home recording: room, computer, hum, plosives", y, {"humOn": 1, "plosiveOn": 1, "noiseOn": 1, "reverbOn": 1}, "De-Hum, De-Plosive, De-Noise, De-Reverb"
 
     items = [example(k) for k in range(11)]
-    done = render([Job(np.asarray(y * min(1.0, 0.9 / np.abs(y).max()), np.float32), sets=s, nets=networks()) for _, y, s, _ in items], 3)
-    text = ["ZYGOTE REPAIR, audio examples", "", "Factory settings of the modules named, one instance, Balanced quality. The defects were added to clean recordings;", "speakers and defects are the first that came out of the generator, not the best.", ""]
+    deeper = [k for k, (_, _, s, _) in enumerate(items) if {"noiseOn", "reverbOn"} & set(s)]  # Studio has networks of its own for these two
+    job = lambda k, **more: Job(np.asarray(items[k][1] * min(1.0, 0.9 / np.abs(items[k][1]).max()), np.float32), sets={**items[k][2], **more}, nets=networks())
+    done = render([job(k) for k in range(len(items))] + [job(k, quality=2) for k in deeper], 3)
+    studio = dict(zip(deeper, done[len(items):]))
+    text = ["ZYGOTE REPAIR, audio examples", "", "Factory settings of the modules named, one instance, Balanced quality; De-Noise and De-Reverb also in Studio.", "The defects were added to clean recordings;", "speakers and defects are the first that came out of the generator, not the best.", ""]
     for k, ((name, y, _, modules), z) in enumerate(zip(items, done)):
         y = y * min(1.0, 0.9 / np.abs(y).max())
         stem = f"{k + 1:02d} {name.split(':')[0]}"
         sf.write(out / f"{stem} - before.wav", y, FS, subtype="PCM_16")
         sf.write(out / f"{stem} - after.wav", np.clip(z, -1, 1), FS, subtype="PCM_16")
+        if k in studio:
+            sf.write(out / f"{stem} - after, Studio.wav", np.clip(studio[k], -1, 1), FS, subtype="PCM_16")
         text.append(f"{k + 1:02d}  {name}: {modules}. Voice: VCTK {names[k % len(names)]}")
     text += ["", "Voices: CSTR VCTK Corpus 0.92, J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, CC BY 4.0,", "https://doi.org/10.7488/ds/2645, cut, joined and mixed with defects. Noises, breaths and mouth clicks: partly recordings of",
              "Freesound contributors (CC0), partly synthetic."]
     (out / "CREDITS.txt").write_text("\n".join(text) + "\n", encoding="utf-8", newline="\r\n")
-    print("\n".join(text[5:5 + len(items)]))
+    print("\n".join(text[6:6 + len(items)]))
 
 
 if __name__ == "__main__":

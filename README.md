@@ -41,7 +41,7 @@ that listen for a mouth.
 
 ## Networks and signal processing, side by side
 
-Thirteen networks were trained for this project on one RTX 2060, in a night and a morning, with openly licensed data only: 66 hours of voices in 17 languages (LibriVox, VCTK, TSP, AISHELL-3, VocalSet), the laughs
+Thirteen networks were trained for this project on one RTX 2060, in one night and two more hours, with openly licensed data only: 66 hours of voices in 17 languages (LibriVox, VCTK, TSP, AISHELL-3, VocalSet), the laughs
 and sighs of more than two hundred people (EmoGator, FSD50K), 37 hours of noises (FSD50K, the CC0 Freesound part of the DNS Challenge), recorded wind, instruments, and measured rooms of seven collections.
 They run on the processor, inside the common spectral transform: no graphics card, no other program, no internet. Two very small ones find breaths and mouth clicks.
 
@@ -88,7 +88,7 @@ The other qualities, on the 24 recordings each of the comparison with other prod
 | De-Noise | +6.8 dB / +0.99 / +0.058 | +8.9 dB / +1.45 / +0.082 | +9.2 dB / +1.51 / +0.086 |
 | De-Reverb | +3.3 dB / +0.89 / +0.094 | +4.6 dB / +1.23 / +0.116 | +4.7 dB / +1.31 / +0.121 |
 
-For these two *Studio* needs 85 ms of latency and two and a half to three times the load of *Balanced*: it is for mixing and rendering.
+*Studio* is for mixing and rendering: for these two it needs 85 ms of latency, and 21 and 27 % of one core (Ryzen 5 3600) where *Balanced* needs 6 and 11 %.
 
 All modules, with latency and load: [module results](docs/validation/module_results.md). Seven defects in one recording, seven modules, factory settings:
 +8.9 dB, PESQ +1.18 ([combinations](docs/validation/combination_results.md)).

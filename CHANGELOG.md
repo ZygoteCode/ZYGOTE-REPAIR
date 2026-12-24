@@ -14,7 +14,8 @@ All notable changes to ZYGOTE REPAIR. The format follows [Keep a Changelog](http
 
 - The two networks are twice as deep as those of *Balanced* and look 64 ms ahead.
 - They answer every frame twice, each time with other neighbours, and the mean of the two answers counts.
-- What it costs: 85 ms of latency with one of them at work instead of 32 ms, 149 ms with both, and two and a half to three times the load. *Studio* is for mixing and rendering, *Live* for speaking.
+- What it costs: 85 ms of latency with one of them at work instead of 32 ms, 149 ms with both; and 21 % of one core for De-Noise and 27 % for De-Reverb instead of 6 and 11 % (Ryzen 5 3600). *Studio* is for mixing and rendering,
+  *Live* for speaking.
 - The other modules use the networks of *Balanced* in *Studio*, as before.
 - A session that was saved with *Studio* opens with the new networks and their latency. *Balanced* sounds as its De-Noise and De-Reverb did.
 

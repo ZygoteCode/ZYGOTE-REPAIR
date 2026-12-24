@@ -429,7 +429,7 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
     {
         ZygoteRepairProcessor p;
         p.setPlayConfigDetails (2, 2, 48000.0, 512);
-        setParam (p, Param::Quality, quality);
+        setParam (p, Param::Quality, (float) quality);
         setParam (p, Param::NoiseOn, 1);
         setParam (p, Param::NoiseMode, 4);
         p.prepareToPlay (48000.0, 512);

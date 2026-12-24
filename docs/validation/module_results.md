@@ -23,14 +23,21 @@ pause. *Pulita*: quanto sta sotto la voce il cambiamento di una voce senza difet
 | De-Bleed | Neural, no side-chain | +2.3 (+0.0) | +0.51 | +0.034 | -3.8 | -8.8 | 51 | 32.0 | 5.7 |
 | De-Noise | DSP | +8.2 (+2.9) | +0.59 | +0.022 | -9.3 | -17.6 | 46 | 21.3 | 1.6 |
 | De-Noise | Neural | +10.7 (+3.7) | +1.26 | +0.066 | -11.7 | -24.7 | 49 | 32.0 | 5.6 |
+| De-Noise | Neural, Studio | +10.8 (+3.7) | +1.30 | +0.070 | -11.9 | -25.3 | 50 | 85.3 | 21.2 |
 | De-Noise | Hybrid | +10.7 (+3.7) | +1.26 | +0.066 | -11.7 | -24.5 | 50 | 32.0 | 6.5 |
 | De-Reverb | DSP | +2.4 (+0.9) | +0.52 | +0.073 | -3.3 | -9.7 | 18 | 21.3 | 4.7 |
 | De-Reverb | Neural | +2.8 (+1.3) | +1.02 | +0.104 | -3.7 | -14.8 | 35 | 32.0 | 5.7 |
 | De-Reverb | Hybrid | +4.0 (+2.5) | +1.28 | +0.124 | -5.0 | -16.1 | 28 | 32.0 | 9.7 |
+| De-Reverb | Hybrid, Studio | +4.3 (+2.7) | +1.24 | +0.127 | -5.2 | -16.8 | 27 | 85.3 | 26.8 |
 | Mouth De-Click | Neural | -0.5 (-5.9) | +0.18 | -0.001 | -3.3 | -8.3 | 48 | 15.3 | 1.4 |
 | Mouth De-Click | Neural Repair | +1.0 (-3.9) | +0.35 | -0.001 | -4.6 | -9.7 | 50 | 32.0 | 5.5 |
 | De-Breath |  | -7.6 (-115.4) | +0.05 | -0.002 | -6.9 | -8.1 | 140 | 51.0 | 1.0 |
 | De-Ess |  | +4.3 (+0.1) | -0.08 | -0.007 | -4.6 | – | 24 | 5.0 | 2.0 |
+
+Le due righe *Studio* sono della 0.2.1. Il loro carico è misurato con un lavoro alla volta: nelle stesse condizioni *Balanced* sta a 6,1 e 11,3 %, tanto nella 0.2.0 quanto nella 0.2.1.
+
+**De-Reverb, Studio: PESQ +1,24 contro +1,28 è un salto della misura.** Viene da una registrazione sola delle otto. Lì PESQ vale +0,57 o +0,95 a seconda di quanti millisecondi di silenzio si mettono davanti a tutti i segnali, a parità di suono: è il suo
+allineamento interno. Le altre sette migliorano tutte. Su 40 registrazioni dello stesso tipo, Studio meno Balanced: +0,15 ± 0,02 dB, PESQ +0,057 ± 0,014, ESTOI +0,0033 ± 0,0005, migliori 35, 35 e 37 su 40.
 
 ## De-Noise per tipo di rumore
 
