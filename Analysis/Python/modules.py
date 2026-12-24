@@ -17,7 +17,7 @@ from zr.render import ROOT, Job, networks, render
 RUNS = [
     ("clip", "De-Clip", [("Autoregressive", {"clipMethod": 1}), ("Hybrid", {"clipMethod": 3}), ("Neural", {"clipMethod": 4})]), ("click", "De-Click", [("", {})]), ("crackle", "De-Crackle", [("", {})]), ("hum", "De-Hum", [("", {})]),
     ("wind", "De-Wind", [("DSP", {"windEngine": 0}), ("Neural", {"windEngine": 1}), ("Hybrid", {"windEngine": 2})]), ("plosive", "De-Plosive", [("Spectral", {"plosiveEngine": 0}), ("Filter", {"plosiveEngine": 1}), ("Neural", {"plosiveEngine": 2})]),
-    ("bleed", "De-Bleed", [("Reference", {"bleedModel": 0}), ("Reference + Neural", {"bleedModel": 4}), ("Neural, no side-chain", {"bleedModel": 3})]), ("noise", "De-Noise", [("DSP", {"noiseReduction": 24, "noiseMode": 1}), ("Neural", {"noiseReduction": 24, "noiseMode": 4}), ("Hybrid", {"noiseReduction": 24, "noiseMode": 5})]),
+    ("bleed", "De-Bleed", [("Reference", {"bleedModel": 0}), ("Reference + Neural", {"bleedModel": 4}), ("Neural, no side-chain", {"bleedModel": 3})]), ("noise", "De-Noise", [("DSP", {"noiseReduction": 24, "noiseMode": 1}), ("Neural", {"noiseMode": 4}), ("Hybrid", {"noiseMode": 5})]),
     ("reverb", "De-Reverb", [("DSP", {"reverbEngine": 0}), ("Neural", {"reverbEngine": 1}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("Neural", {"mouthEngine": 0}), ("Neural Repair", {"mouthEngine": 2})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
 ]
 NETS = networks()
@@ -33,11 +33,11 @@ def _kind(a):
 def noise_kinds():
     """De-Noise, one kind of noise after the other: four voices each, synthetic noises that the training did not contain."""
     scenes = list(B.pool().map(_kind, [(*k, 900 + 13 * i) for k in KINDS for i in range(4)]))
-    modes = [("DSP", 1), ("Neural", 4), ("Hybrid", 5)]
-    out = render([Job(s[0], sets={"noiseOn": 1, "noiseReduction": 24, "noiseMode": m}, nets=NETS, repeat=2) for _, m in modes for s in scenes], 4)
+    modes = [("DSP", 1, 24), ("Neural", 4, 40), ("Hybrid", 5, 40)]
+    out = render([Job(s[0], sets={"noiseOn": 1, "noiseReduction": q, "noiseMode": m}, nets=NETS, repeat=2) for _, m, q in modes for s in scenes], 4)
     f = [B.pool().submit(T.score, scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y) for i, y in enumerate(out)]
     r = np.array([q.result()[:3] for q in f], float).reshape(3, len(KINDS), 4, 3).mean(2)
-    d = ["", "## De-Noise per tipo di rumore", "", "Quattro voci per tipo, riduzione 24 dB, voce sopra il rumore di quanto indicato. I rumori vengono da un generatore diverso da quello dell'addestramento, che ne conosceva pochi:",
+    d = ["", "## De-Noise per tipo di rumore", "", "Quattro voci per tipo, riduzione 24 dB per il DSP e 40 dB per la rete, voce sopra il rumore di quanto indicato. I rumori vengono da un generatore diverso da quello dell'addestramento, che ne conosceva pochi:",
          "ventole, tastiere, porte, sedie, fotocopiatrici e rumori sintetici stazionari. In ogni casella: errore dB, PESQ, ESTOI.", "", "| Rumore | Rapporto dB | DSP | Neural | Hybrid |", "|---|---|---|---|---|"]
     cell = lambda q: "%+.1f, %+.2f, %+.3f" % tuple(q)
     d += ["| %s | %s | %s | %s | %s |" % (k[1], k[2].replace("..", "–"), *(cell(r[j, i]) for j in range(3))) for i, k in enumerate(KINDS)]
@@ -68,7 +68,7 @@ def main():
         if "noise" in names:
             noise_kinds()
         return
-    d = ["# Ogni modulo da solo: misure", "", "Otto registrazioni per modulo con il suo difetto, impostazioni di fabbrica (De-Noise: riduzione 24 dB); voci PTDB-TUG, rumori e stanze mai usati né per la taratura né per",
+    d = ["# Ogni modulo da solo: misure", "", "Otto registrazioni per modulo con il suo difetto, impostazioni di fabbrica (De-Noise con il solo DSP: riduzione 24 dB); voci PTDB-TUG, rumori e stanze mai usati né per la taratura né per",
          "l'addestramento (`Analysis/Python/modules.py`). *Errore*: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore delle otto. *Dentro* e *pause*: quanto resta del difetto dove c'è, e nelle",
          "pause. *Pulita*: quanto sta sotto la voce il cambiamento di una voce senza difetto (140 = intatta). Sono misure automatiche: non sostituiscono l'ascolto.", "",
          "| Modulo | Motore | Errore dB | PESQ | ESTOI | Dentro dB | Pause dB | Pulita dB | Latenza ms | Carico % |", "|---|---|---|---|---|---|---|---|---|---|"]

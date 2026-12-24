@@ -42,14 +42,17 @@ public:
         lower.assign ((std::size_t) maxBins, 0);
         share.assign ((std::size_t) maxBins, 0.0f);
     }
-    /** whole: bins a band is the mean of, if there would be more of them than numBins (those that are missing hold nothing). */
-    void configure (double binHz, int numBins, int whole = 0) noexcept
+    /** heard: the bands are means of so many bins (0: all). If that is more than there are, the missing ones hold nothing. The bins above get the
+        value of the last band. */
+    void configure (double binHz, int numBins, int heard = 0) noexcept
     {
         bins = numBins;
+        const int counted = heard > 0 ? heard : bins;
+        gathered = std::min (counted, bins);
         const auto& c = centres();
         std::array<double, kBands> sum {};
         int b = 0;
-        for (int k = 0; k < std::max (bins, whole); ++k)
+        for (int k = 0; k < std::max (bins, counted); ++k)
         {
             const double f = k * binHz;
             while (b < kBands - 2 && f >= c[(std::size_t) b + 1])
@@ -60,7 +63,7 @@ public:
                 lower[(std::size_t) k] = b;
                 share[(std::size_t) k] = (float) t;
             }
-            if (k > 0)
+            if (k > 0 && k < counted)
             {
                 sum[(std::size_t) b] += 1.0 - t;
                 sum[(std::size_t) b + 1] += t;
@@ -73,7 +76,7 @@ public:
     void gather (const float* perBin, float* perBand) const noexcept
     {
         std::fill (perBand, perBand + kBands, 0.0f);
-        for (int k = 1; k < bins; ++k)
+        for (int k = 1; k < gathered; ++k)
         {
             const int b = lower[(std::size_t) k];
             const float t = share[(std::size_t) k], v = perBin[k];
@@ -94,7 +97,7 @@ public:
     }
 
 private:
-    int bins = 0;
+    int bins = 0, gathered = 0;
     std::vector<int> lower;
     std::vector<float> share;
     std::array<float, kBands> scale {};

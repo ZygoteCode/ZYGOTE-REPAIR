@@ -51,6 +51,9 @@ Restava un errore più nascosto. Le 40 bande di una rete erano calcolate sulle f
 dell'addestramento. La rete addestrata per quattro ore, più precisa del pilota, ci perdeva in media 0,38 dB e in tre registrazioni con voci basse da 1,2 a 3,1 dB, tutti sotto i 500 Hz. Ora le bande restano sui bin con cui
 la rete ha imparato, come se la voce fosse più alta di un terzo di semitono, e la prima e l'ultima banda contano gli stessi bin: +0,03 ± 0,03 dB, -0,008, +0,0005 rispetto a 48 kHz, su nessuna registrazione peggio di 0,1 dB.
 
+A 96 e 192 kHz l'ultima banda faceva la media fino a 48 e 96 kHz, e il fruscio che un convertitore sposta negli ultrasuoni passava per rumore acuto. Le reti della 0.2 ascoltano solo fino a 24 kHz, come nell'addestramento;
+ciò che sta sopra riceve il guadagno dell'ultima banda. Prima 0,08 dB (96 kHz) e 0,12 dB (192 kHz) in meno rispetto a 48 kHz, ora 0,01.
+
 La latenza di una rete in Balanced scende da 34,8 a 32,7 ms. Le sessioni della 0.1 (*Networks: Version 0.1*) tengono la trasformata di allora: 265 confronti a 44,1, 48, 88,2 e 96 kHz fra i due motori, tutti uguali bit per bit.
 
 **A turno (dalla 0.2).** In Balanced e Studio una rete pensa una volta per due frame, e lavora quindi un frame sì e uno no. Se più reti dello stesso stadio partissero insieme, tutto il lavoro cadrebbe nello stesso callback: con cinque reti,

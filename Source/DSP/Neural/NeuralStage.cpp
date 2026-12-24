@@ -53,7 +53,7 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
     if (listening)
         heard.hop *= 4;
     for (auto& f : features)
-        f.configure (heard);
+        f.configure (heard, used != nullptr && (*used)[0].get()->kind == NetworkModel::Kind::Grid);
     spacing = std::clamp ((int) std::lround (0.0053333 / l.hopSeconds()), 1, (kHistory - 1) / (NetworkModel::kOrder - 1));
     delay = delayFrames (l.wanted, l.music);
     for (auto& f : features)

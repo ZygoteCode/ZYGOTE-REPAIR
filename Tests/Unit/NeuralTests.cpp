@@ -309,8 +309,8 @@ TEST_CASE ("Network features: 960 samples at 44.1 kHz stand for 1024 at 48 kHz",
         f->setHeights (true);
         f->setTurns (true);
     }
-    at48.configure (one);
-    at44.configure (two);
+    at48.configure (one, true);
+    at44.configure (two, true);
     std::vector<float> re (513), im (513), smallRe (513), smallIm (513);
     double worst = 0.0;
     for (int t = 0; t < 200; ++t)
@@ -342,6 +342,48 @@ TEST_CASE ("Network features: 960 samples at 44.1 kHz stand for 1024 at 48 kHz",
     at44.bands().spread (answer.data(), small.data());
     for (int k = 0; k < kCommon; ++k)
         CHECK (std::abs (full[(size_t) k] - small[(size_t) k]) < 1.0e-5f);
+}
+
+TEST_CASE ("Network features: at 96 kHz ultrasound tells a network nothing, but gets its answer", "[neural][rates]")
+{
+    SpectralLayout l;
+    l.sampleRate = 96000.0;
+    l.size = 2048;
+    l.hop = 512;
+    l.bins = 1025;
+    NetworkFeatures plain, loud;
+    for (auto* f : { &plain, &loud })
+    {
+        f->prepare (1025);
+        f->setHeights (true);
+        f->setTurns (true);
+        f->configure (l, true);
+    }
+    std::vector<float> re (1025), im (1025);
+    double worst = 0.0;
+    for (int t = 0; t < 60; ++t)
+    {
+        const auto r = gaussian (2 * 1025, 300 + t, 1.0f);
+        for (int k = 0; k < 1025; ++k)
+        {
+            re[(size_t) k] = k < 513 ? r[(size_t) (2 * k)] : 0.0f;
+            im[(size_t) k] = k < 513 ? r[(size_t) (2 * k + 1)] : 0.0f;
+        }
+        REQUIRE (plain.push (re.data(), im.data()));
+        for (int k = 513; k < 1025; ++k) // the hiss of a converter that shapes its noise
+            re[(size_t) k] = 100.0f * r[(size_t) (2 * k)];
+        REQUIRE (loud.push (re.data(), im.data()));
+        for (int i = 0; i < NetworkFeatures::kCount; ++i)
+            worst = std::max (worst, (double) std::abs (plain.get()[i] - loud.get()[i]));
+    }
+    CHECK (worst == 0.0);
+    std::array<float, NetworkFeatures::kBands> answer {};
+    answer.fill (1.0f);
+    answer[(size_t) NetworkFeatures::kBands - 1] = 0.25f;
+    std::vector<float> gain (1025);
+    loud.bands().spread (answer.data(), gain.data());
+    CHECK (gain[700] == 0.25f);
+    CHECK (gain[1024] == 0.25f);
 }
 
 namespace

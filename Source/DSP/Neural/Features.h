@@ -31,7 +31,9 @@ public:
         picture.prepare();
     }
 
-    void configure (const SpectralLayout& l) noexcept
+    /** today: for a network since version 0.2. What lies above 24 kHz none has ever heard; those of 0.1 get it, for sessions that have to sound as
+        they did. */
+    void configure (const SpectralLayout& l, bool today = false) noexcept
     {
         const bool changed = l.size != layout.size || l.hop != layout.hop;
         layout = l;
@@ -40,11 +42,11 @@ public:
         // the same voice a third of a semitone higher, as long as its bands keep the bins they were trained with. Bands at the exact
         // frequencies would cut the partials of a low voice elsewhere.
         const bool stands = (l.size & (l.size - 1)) != 0;
-        const double nominal = 46.875 * std::exp2 (std::round (std::log2 (l.binHz() / 46.875)));
-        const double rate = stands ? nominal * l.size : l.sampleRate;
+        const double width = stands ? 46.875 * std::exp2 (std::round (std::log2 (l.binHz() / 46.875))) : l.binHz();
+        const double rate = stands ? width * l.size : l.sampleRate;
         stepSeconds = spacing * (l.hop / rate);
         lag = std::clamp (l.size / (l.hop * spacing), 1, kMaxLag);
-        map.configure (stands ? nominal : l.binHz(), l.bins, stands ? (int) std::lround (24000.0 / nominal) + 1 : 0);
+        map.configure (width, l.bins, today ? (int) std::lround (24000.0 / width) + 1 : 0);
         reference = (float) (l.size * 48000.0 / (1024.0 * rate)); // power per 46.9 Hz, whatever the window
         if (changed)
             reset();
