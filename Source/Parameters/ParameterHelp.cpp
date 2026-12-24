@@ -21,7 +21,7 @@ constexpr Entry kHelp[] = {
     { Param::InputGain, "Level into the repair chain." },
     { Param::OutputGain, "Level after the repair chain." },
     { Param::GlobalMix, "Balance between the original (0 %, aligned in time) and the repaired sound." },
-    { Param::Quality, "Size of the shared transform. Live: 5.3 ms. Balanced: 21 ms. Studio: 43 ms, finest frequency resolution. All spectral modules share it, so the latency counts once. Networks add 11 ms in Balanced, up to 64 ms in Studio, where they look further ahead, and none in Live, which has its own." },
+    { Param::Quality, "Size of the shared transform. Live: 5.3 ms. Balanced: 21 ms. Studio: 43 ms, finest frequency resolution. All spectral modules share it, so the latency counts once. Networks add 11 ms in Balanced and Studio, which share them, and none in Live, which has its own." },
     { Param::Bypass, "Click-free bypass, aligned in time." },
     { Param::Delta, "Listen to everything the chain takes out. Words you can understand in here are words you are losing." },
     { Param::GainMatch, "Brings the loud passages of the repaired sound to the level of the original, for a fair comparison." },
