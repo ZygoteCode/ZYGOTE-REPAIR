@@ -15,10 +15,10 @@ from zr import bench as B, situations as S, trials as T
 from zr.render import ROOT, Job, networks, render
 
 RUNS = [
-    ("clip", "De-Clip", [("Autoregressive", {}), ("Hybrid", {"clipMethod": 3})]), ("click", "De-Click", [("", {})]), ("crackle", "De-Crackle", [("", {})]), ("hum", "De-Hum", [("", {})]),
+    ("clip", "De-Clip", [("Autoregressive", {"clipMethod": 1}), ("Hybrid", {"clipMethod": 3}), ("Neural", {"clipMethod": 4})]), ("click", "De-Click", [("", {})]), ("crackle", "De-Crackle", [("", {})]), ("hum", "De-Hum", [("", {})]),
     ("wind", "De-Wind", [("DSP", {"windEngine": 0}), ("Neural", {"windEngine": 1}), ("Hybrid", {"windEngine": 2})]), ("plosive", "De-Plosive", [("Spectral", {"plosiveEngine": 0}), ("Filter", {"plosiveEngine": 1}), ("Neural", {"plosiveEngine": 2})]),
     ("bleed", "De-Bleed", [("Reference", {"bleedModel": 0}), ("Reference + Neural", {"bleedModel": 4}), ("Neural, no side-chain", {"bleedModel": 3})]), ("noise", "De-Noise", [("DSP", {"noiseReduction": 24, "noiseMode": 1}), ("Neural", {"noiseReduction": 24, "noiseMode": 4}), ("Hybrid", {"noiseReduction": 24, "noiseMode": 5})]),
-    ("reverb", "De-Reverb", [("DSP", {"reverbEngine": 0}), ("Neural", {"reverbEngine": 1}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("", {})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
+    ("reverb", "De-Reverb", [("DSP", {"reverbEngine": 0}), ("Neural", {"reverbEngine": 1}), ("Hybrid", {"reverbEngine": 2})]), ("mouth", "Mouth De-Click", [("Neural", {"mouthEngine": 0}), ("Neural Repair", {"mouthEngine": 2})]), ("breath", "De-Breath", [("", {})]), ("ess", "De-Ess", [("", {})]),
 ]
 NETS = networks()
 KINDS = [("hiss", "fruscio", "14..22"), ("tape", "nastro", "14..22"), ("fan", "ventola", "12..20"), ("aircon", "aria condizionata", "12..20"), ("computer", "computer", "12..20"), ("electrical", "elettrico", "12..20"),

@@ -6,6 +6,7 @@
 #include "Support/Signals.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -719,8 +720,10 @@ TEST_CASE ("In Studio a second network answers along, for the same moment", "[ne
 
 TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive result, later", "[neural][engine][declip]")
 {
-    const int n = 96000;
-    const auto clean = voice (n, 48000.0);
+    const double fs = GENERATE (48000.0, 44100.0);
+    const int n = 96000, window = transformSize (fs);
+    INFO (fs << " Hz");
+    const auto clean = voice (n, fs);
     auto cut = clean;
     float top = 0.0f;
     for (const float v : clean)
@@ -730,7 +733,7 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
     const auto run = [&] (int method, int quality, int look, int& latency) {
         RepairEngine engine;
         engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, quality } }));
-        engine.prepare (48000.0, 512);
+        engine.prepare (fs, 512);
         engine.setNetwork (ModuleId::DeClip, passingNetwork (false, look, 2, true));
         engine.applyNow();
         engine.reset();
@@ -747,16 +750,17 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
     };
     int plain = 0, late = 0, later = 0, live = 0;
     const auto a = run (1, 1, 0, plain), b = run (4, 1, 0, late), c = run (4, 2, 1, later), d = run (4, 0, 0, live);
-    CHECK (late == plain + 1536);
-    CHECK (later == plain + 2560);
+    CHECK (late == plain + 3 * window / 2);
+    CHECK (later == plain + 5 * window / 2);
     CHECK (live == plain); // no room for the network
     CHECK (d == a);
     double worst = 0.0, changed = 0.0;
     for (int i = 24000; i < 90000; ++i)
     {
-        const double want = a[(size_t) (i - 2560)];
-        worst = std::max ({ worst, std::abs (b[(size_t) (i - 2560 + 1536)] - want), std::abs (c[(size_t) i] - want) });
-        changed = std::max (changed, std::abs (want - cut[(size_t) (i - 2560 - plain)]));
+        const int far = 5 * window / 2;
+        const double want = a[(size_t) (i - far)];
+        worst = std::max ({ worst, std::abs (b[(size_t) (i - window)] - want), std::abs (c[(size_t) i] - want) });
+        changed = std::max (changed, std::abs (want - cut[(size_t) (i - far - plain)]));
     }
     CHECK (changed > 0.05);
     CHECK (worst < 2.0e-4);
@@ -818,12 +822,14 @@ TEST_CASE ("De-Clip: a network may raise every sample that was cut off, and no o
 
 TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, and what it is sure of goes", "[neural][engine][mouth]")
 {
+    const double fs = GENERATE (48000.0, 44100.0);
     const int n = 96000;
-    const auto clean = voice (n, 48000.0);
+    INFO (fs << " Hz");
+    const auto clean = voice (n, fs);
     const auto run = [&] (float presence, float gain, int& latency) {
         RepairEngine engine;
         engine.setParameters (with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, 40 } }));
-        engine.prepare (48000.0, 512);
+        engine.prepare (fs, 512);
         engine.setNetwork (ModuleId::MouthDeClick, constantNetwork (gain, presence));
         engine.applyNow();
         engine.reset();
@@ -840,7 +846,7 @@ TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, a
     };
     int latency = 0;
     const auto none = run (0.1f, 0.5f, latency);
-    REQUIRE (latency == 1536);
+    REQUIRE (latency == 3 * transformSize (fs) / 2);
     bool same = true;
     for (int i = latency; i < 95000; ++i)
         same = same && none[(size_t) i] == clean[(size_t) (i - latency)];
@@ -878,6 +884,81 @@ TEST_CASE ("With music the networks stay out: the signal processing works, with 
     CHECK (music == plain);
     (void) run ({ { Param::Content, 0 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 } }, c);
     CHECK (c > 1024);
+}
+
+TEST_CASE ("Controls that are dimmed have no effect beside a network either", "[neural][engine][controls]")
+{
+    const double fs = 48000.0;
+    const int n = 24000;
+    auto x = voice (n, fs);
+    const auto hiss = gaussian (n, 3, 0.004f);
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] = std::clamp (x[(size_t) i] + hiss[(size_t) i] + (i % 9000 == 4500 ? 0.3f : 0.0f), -0.22f, 0.22f);
+    auto y = x;
+    std::rotate (y.begin(), y.begin() + 11, y.end());
+    struct Case
+    {
+        ModuleId module;
+        Param on, list;
+        int choice;
+        bool two; // its networks hear two versions of the recording
+    };
+    int dimmed = 0;
+    for (const auto& c : { Case { ModuleId::DeNoise, Param::NoiseOn, Param::NoiseMode, 4, false }, Case { ModuleId::DeNoise, Param::NoiseOn, Param::NoiseMode, 5, false }, Case { ModuleId::DeReverb, Param::ReverbOn, Param::ReverbEngine, 1, true },
+                           Case { ModuleId::DeReverb, Param::ReverbOn, Param::ReverbEngine, 2, true }, Case { ModuleId::DeWind, Param::WindOn, Param::WindEngine, 1, false }, Case { ModuleId::DeWind, Param::WindOn, Param::WindEngine, 2, false },
+                           Case { ModuleId::DePlosive, Param::PlosiveOn, Param::PlosiveEngine, 2, false }, Case { ModuleId::DeBleed, Param::BleedOn, Param::BleedModel, 3, false }, Case { ModuleId::DeClip, Param::ClipOn, Param::ClipMethod, 4, true },
+                           Case { ModuleId::MouthDeClick, Param::MouthOn, Param::MouthEngine, 2, false } })
+        for (const int quality : { 0, 1 })
+            for (const int content : { 0, 1 })
+                for (const int before : { 0, 1 })
+                {
+                    if (before == 1 && (c.module == ModuleId::DeClip || c.module == ModuleId::MouthDeClick))
+                        continue; // version 0.1 had no networks for them
+                    const auto run = [&] (const ParamSet& p) {
+                        RepairEngine e;
+                        e.setParameters (p);
+                        e.prepare (fs, 512);
+                        if (before == 1)
+                            e.setNetwork (c.module, constantNetwork (0.5f));
+                        else
+                        {
+                            e.setNetwork (c.module, passingNetwork (false, 0, 2, c.two, false, Filter::Mean));
+                            if (c.module != ModuleId::DeClip && c.module != ModuleId::MouthDeClick)
+                                e.setNetwork (c.module, passingNetwork (true, 0, 1, c.two, false, Filter::Mean));
+                            if (c.module == ModuleId::DeReverb)
+                                e.setNetwork (c.module, passingNetwork (false, 0, 2, true, false, Filter::Mean), (int) kForMusic);
+                        }
+                        return render (p, x, y, fs, 512, &e);
+                    };
+                    const auto p = with ({ { c.on, 1 }, { c.list, c.choice }, { Param::Quality, quality }, { Param::Content, content }, { Param::Networks, before } });
+                    std::vector<Param> idle;
+                    for (int i = 0; i < kNumParams; ++i)
+                        if (paramInfo ((Param) i).module == paramInfo (c.on).module && ! inUse ((Param) i, p))
+                            idle.push_back ((Param) i);
+                    if (idle.empty())
+                        continue;
+                    const auto base = run (p);
+                    for (const bool top : { false, true })
+                    {
+                        auto all = p;
+                        for (const auto q : idle)
+                            all.set (q, top ? paramInfo (q).maximum : paramInfo (q).minimum);
+                        const auto other = run (all);
+                        dimmed += (int) idle.size();
+                        const bool same = snrDb (base.left, other.left, 0, n) > 110.0;
+                        INFO (paramInfo (c.list).id << " = " << c.choice << ", quality " << quality << ", content " << content << ", networks " << before << (top ? ", all at the top" : ", all at the bottom"));
+                        CHECK (same);
+                        if (! same) // which one was it
+                            for (const auto q : idle)
+                            {
+                                auto one = p;
+                                one.set (q, top ? paramInfo (q).maximum : paramInfo (q).minimum);
+                                INFO (paramInfo (q).id);
+                                CHECK (snrDb (base.left, run (one).left, 0, n) > 110.0);
+                            }
+                    }
+                }
+    CHECK (dimmed > 200);
 }
 
 TEST_CASE ("De-Reverb: a network made for music works with music, and only then", "[neural][engine][dereverb][content]")

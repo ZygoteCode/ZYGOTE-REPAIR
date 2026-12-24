@@ -112,19 +112,21 @@ bool inUse (Param p, const ParamSet& s) noexcept
     const int ess = s.choice (Param::EssMode); // Leveler, Adaptive, Wide, Split, Spectral, Hybrid
     // A network alone has one control: how much it may take away. (Without a model the signal processing works in its place,
     // with all of its controls.)
-    // The networks know nothing but voices, and in Live the signal processing works beside them.
-    const bool alone = s.choice (Param::Content) == 0 && s.choice (Param::Quality) != 0;
+    // The networks know nothing but voices; De-Reverb has one for instruments as well. In Live the signal processing works beside those of version 0.1,
+    // those of today were trained for it.
+    const bool voice = s.choice (Param::Content) == 0, live = s.choice (Param::Quality) == 0, today = s.choice (Param::Networks) == 0;
+    const bool alone = voice && (! live || today), instruments = ! voice && ! live && today;
     if (p >= Param::NoiseThreshold && p <= Param::NoiseArtifact && alone && s.choice (Param::NoiseMode) == 4)
         return false;
-    if (p >= Param::ReverbCharacter && p <= Param::ReverbArtifact && s.choice (Param::Content) == 0 && s.choice (Param::ReverbEngine) > 0)
+    if (p >= Param::ReverbCharacter && p <= Param::ReverbArtifact && (voice || instruments) && s.choice (Param::ReverbEngine) > 0)
         return false;
-    if (p == Param::ReverbEarly && alone && s.choice (Param::ReverbEngine) == 1)
+    if (p == Param::ReverbEarly && (alone || instruments) && s.choice (Param::ReverbEngine) == 1)
         return false;
     if (p >= Param::WindDetection && p <= Param::WindStereo && p != Param::WindReduction && alone && s.choice (Param::WindEngine) == 1)
         return false;
-    if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && s.choice (Param::Content) == 0 && s.choice (Param::BleedModel) == 3)
+    if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && voice && s.choice (Param::BleedModel) == 3)
         return false;
-    if (p > Param::MouthEngine && p <= Param::MouthAdaptive && p != Param::MouthSensitivity && p != Param::MouthReduction && p != Param::MouthRepair && alone && s.choice (Param::MouthEngine) == 2)
+    if (p > Param::MouthEngine && p <= Param::MouthAdaptive && p != Param::MouthSensitivity && p != Param::MouthReduction && p != Param::MouthRepair && voice && ! live && s.choice (Param::MouthEngine) == 2)
         return false;
     if (p >= Param::ClipMethod && p <= Param::ClipLookahead && p != Param::ClipSeverity && p != Param::ClipStrength && s.choice (Param::ClipShape) == 1)
         return false;

@@ -35,6 +35,7 @@ option(ZYGOTE_COPY_PLUGIN  "Copy the VST3 into the system VST3 folder after buil
 
 set(ZYGOTE_JUCE_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/External/JUCE"   CACHE PATH "JUCE source directory")
 set(ZYGOTE_CATCH2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External/Catch2" CACHE PATH "Catch2 source directory")
+set(ZYGOTE_MODELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Models"          CACHE PATH "Networks that become part of the plugin (*.zrn)")
 
 include(cmake/ZygoteCompilerOptions.cmake)
 

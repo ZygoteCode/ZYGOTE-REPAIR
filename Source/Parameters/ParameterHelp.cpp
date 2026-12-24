@@ -21,7 +21,7 @@ constexpr Entry kHelp[] = {
     { Param::InputGain, "Level into the repair chain." },
     { Param::OutputGain, "Level after the repair chain." },
     { Param::GlobalMix, "Balance between the original (0 %, aligned in time) and the repaired sound." },
-    { Param::Quality, "Size of the shared transform. Live: 5.3 ms. Balanced: 21 ms. Studio: 43 ms, finest frequency resolution. All spectral modules share it, so the latency counts once. Networks add 11 ms in Balanced and none in Live, where the signal processing always works beside them." },
+    { Param::Quality, "Size of the shared transform. Live: 5.3 ms. Balanced: 21 ms. Studio: 43 ms, finest frequency resolution. All spectral modules share it, so the latency counts once. Networks add 11 ms in Balanced, up to 64 ms in Studio, where they look further ahead, and none in Live, which has its own." },
     { Param::Bypass, "Click-free bypass, aligned in time." },
     { Param::Delta, "Listen to everything the chain takes out. Words you can understand in here are words you are losing." },
     { Param::GainMatch, "Brings the loud passages of the repaired sound to the level of the original, for a fair comparison." },
@@ -31,7 +31,7 @@ constexpr Entry kHelp[] = {
     { Param::LaneBlend, "Balance between lane A and lane B in Blend mode." },
     { Param::CeilingOn, "Peak limiter at the output: rebuilt peaks can exceed the original level." },
     { Param::Ceiling, "Highest output level when the ceiling is on." },
-    { Param::Content, "What is being repaired. The networks know voices only: with Music or Mixed the signal processing works in their place. Voice allows faster noise tracking. With Music and Mixed held notes count neither as noise nor as reverberation. De-Wind, De-Plosive and De-Breath listen for a voice: they take a kick drum for wind." },
+    { Param::Content, "What is being repaired. The networks know voices: with Music or Mixed the signal processing works in their place, except in De-Reverb, which has a network for instruments. Voice allows faster noise tracking. With Music and Mixed held notes count neither as noise nor as reverberation. De-Wind, De-Plosive and De-Breath listen for a voice: they take a kick drum for wind." },
     { Param::Networks, "Current: a network of its own for every quality. Version 0.1: the networks of that version, for sessions that have to sound exactly as they did. Sessions saved with it keep them until you switch." },
 
     // ---- De-Clip

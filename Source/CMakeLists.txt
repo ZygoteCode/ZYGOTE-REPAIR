@@ -16,7 +16,7 @@ if (ZYGOTE_FACTORY_PRESET_FILES)
 endif()
 
 # The trained networks are part of the binary too (Models/README.md).
-file(GLOB ZYGOTE_MODEL_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/Models/*.zrn")
+file(GLOB ZYGOTE_MODEL_FILES CONFIGURE_DEPENDS "${ZYGOTE_MODELS_DIR}/*.zrn")
 if (ZYGOTE_MODEL_FILES)
     juce_add_binary_data(zyrepair_models
         HEADER_NAME ZygoteRepairModels.h
