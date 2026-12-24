@@ -46,7 +46,7 @@ def vctk(count, seconds, seed=1):
             n += len(x)
             if n >= seconds * FS:
                 break
-        x = np.concatenate(parts)[: int(seconds * FS)]
+        x = M.without_rumble(np.concatenate(parts)[: int(seconds * FS)])
         out.append((s.name, (x * 0.08 / (np.sqrt(np.mean(x ** 2)) + 1e-9)).astype(np.float32)))
     return out
 

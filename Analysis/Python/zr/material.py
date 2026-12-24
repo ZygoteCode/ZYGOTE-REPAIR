@@ -28,6 +28,14 @@ def load(path, start=0.0, seconds=None, fs=FS):
     return x
 
 
+def without_rumble(x, fs=FS):
+    """Nothing below 30 Hz, everything from 60 Hz on, without phase. No voice is down there, but the rumble of studios and streets is, in many
+    "clean" recordings only 20 dB below the voice. As a part of the reference it would count as damage when a module takes it away."""
+    x = np.asarray(x)
+    f = np.fft.rfftfreq(len(x), 1 / fs)
+    return np.fft.irfft(np.fft.rfft(x) * np.sin(0.5 * np.pi * np.clip((f - 30) / 30, 0, 1)) ** 2, len(x)).astype(np.float32)
+
+
 def held_out(path) -> bool:
     """A tenth of every noise and impulse-response collection is kept for measurements only (split by name)."""
     return int(hashlib.md5(Path(path).name.encode()).hexdigest(), 16) % 10 == 0
@@ -54,7 +62,7 @@ def speech(count=12, seconds=4.0, seed=1):
         x = x[a: a + int(seconds * FS)]
         if len(x) < seconds * FS * 0.75:
             continue
-        x = np.pad(x, (0, max(0, int(seconds * FS) - len(x))))
+        x = without_rumble(np.pad(x, (0, max(0, int(seconds * FS) - len(x)))))
         out.append((f.stem, (x * 0.08 / (np.sqrt(np.mean(x ** 2)) + 1e-9)).astype(np.float32)))
     return out
 

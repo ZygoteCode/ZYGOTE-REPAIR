@@ -13,6 +13,10 @@
 | taratura | VCTK | MOTUS, sintetiche | 90 % delle raccolte (divisione per nome del file) |
 | cifre finali | PTDB-TUG, VocalSet | ACE | 10 % mai usato |
 
+   **Il riferimento deve essere pulito davvero (dal 24 dicembre 2026).** Molte registrazioni "pulite" portano un rimbombo di studio o di strada sotto i 47 Hz, spesso solo 20 dB sotto la voce. Come parte del riferimento, contava come danno a
+   chi lo toglieva: con un rumore 38 dB sotto la voce una rete che lo leva risultava 12 dB peggiore di una che lo lascia, mentre è 2,7 dB migliore. Le voci perdono perciò tutto sotto 30 Hz, niente da 60 Hz in su, senza sfasamento
+   (`zr/material.py`, come nell'addestramento). Le cifre della 0.1 nei documenti precedenti erano prese con il rimbombo nel riferimento.
+
 4. **Nessuna metrica è giudice da sola.** PESQ e ESTOI sono nati per la telefonia e la voce, non per il canto né per
    l'ascolto in cuffia. Le decisioni finali passano dall'ascolto ([listening_tests.md](listening_tests.md)).
 5. **Si annota anche ciò che non è servito.**

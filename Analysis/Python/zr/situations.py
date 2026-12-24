@@ -64,7 +64,7 @@ def _sentences(seed, seconds):
         x[-960:] *= np.linspace(1, 0, 960)
         parts += [x, np.zeros(int(r.uniform(0.6, 1.2) * FS))]
         n = sum(len(p) for p in parts)
-    x = np.concatenate(parts)[: int(seconds * FS)]
+    x = M.without_rumble(np.concatenate(parts)[: int(seconds * FS)])
     x = x + 0.001 * D.rms(x) * r.standard_normal(len(x))
     return (x * 0.08 / D.rms(x)).astype(np.float32)
 
@@ -77,7 +77,7 @@ def voice(words, seed, seconds, breathless=False):
         n = int(seconds * FS)
         x = np.resize(x, max(n, len(x)))
         a = int(r.integers(0, max(1, len(x) - n)))
-        x = x[a: a + n]
+        x = M.without_rumble(x[a: a + n])
         gate = np.ones(n)
         for q in (0.35, 0.72):  # a singer breathes between the phrases
             c, w = int((q + r.uniform(-0.08, 0.08)) * n), int(r.uniform(0.25, 0.35) * FS)
