@@ -104,10 +104,12 @@ static int runAssistant (const std::string& file, const tools::AudioData& audio,
     for (auto [name, model] : networks)
     {
         const int place = takePlace (model);
+        const auto weights = loadNetwork (model);
+        if (weights == nullptr)
+            return 1; // never quietly without it
         for (int m = 0; m < kNumModules; ++m)
             if (name == moduleName ((ModuleId) m))
-                if (auto weights = loadNetwork (model))
-                    assistant.networks[(std::size_t) m][(std::size_t) (place < 0 ? weights->quality() : place)] = std::move (weights);
+                assistant.networks[(std::size_t) m][(std::size_t) (place < 0 ? weights->quality() : place)] = weights;
     }
     const double start = threadSeconds();
     const auto r = assistant.run (x, channels, audio.numSamples(), audio.sampleRate, s[0] != nullptr ? s : nullptr, base);

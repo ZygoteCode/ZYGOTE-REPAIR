@@ -111,7 +111,8 @@ def assist(recordings: list, threads: int = 4, fs: int = 48000, sets: dict | Non
             for n, v in (sets or {}).items():
                 a += ["--set", f"{n}={v}"]
             for n, v in (nets or {}).items():
-                a += ["--net", f"{n}={v}"]
+                for f in [v] if isinstance(v, (str, Path)) else v:
+                    a += ["--net", f"{n}={f}"]
             lines.append("\t".join(a))
         (d / "jobs.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         subprocess.run([str(EXE), "--batch", str(d / "jobs.txt"), "--threads", str(threads)], check=True)
