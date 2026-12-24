@@ -29,7 +29,7 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 | M20 | ottimizzazione del costo | fatto quanto serve (nuclei SSE2/AVX2, trasformata comune) |
 | M21 | compatibilità con gli host | parziale: host di prova, nessuna DAW reale |
 | M22 | versione 0.1.0 | fatto |
-| M23 | reti nuove, addestrate in una notte (625 minuti): Balanced e Live, De-Clip e bocca, strumenti; confronto allargato con dieci prodotti | fatto: [addestramento](../machine_learning/training_strategy.md) |
+| M23 | reti nuove, addestrate in una notte (625 minuti): Balanced e Live, De-Clip e bocca, strumenti; confronto allargato con altri prodotti | fatto: [addestramento](../machine_learning/training_strategy.md) |
 | M24 | reti a 44,1-192 kHz come a 48, a turno, e insieme quando sono della stessa famiglia | fatto: [motore](realtime_engine.md), [inferenza](neural_inference.md) |
 | M25 | versione 0.2.0 | fatto |
 

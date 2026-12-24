@@ -82,3 +82,4 @@ Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede
 ## Sessioni della 0.1
 
 Le reti della 0.1 restano nel plug-in. Una sessione salvata con quella versione si apre con *Networks: Version 0.1* e suona come allora, bit per bit; chi vuole passa a *Current*. Vale anche per la rete e le regole di De-Breath.
+Provato con il plug-in 0.1.0 pubblicato: 17 sessioni salvate da quello (ogni modulo, catene, Live, Studio, musica, side-chain, 44,1 e 48 kHz), aperte in un host con la 0.2.0, danno gli stessi campioni.
