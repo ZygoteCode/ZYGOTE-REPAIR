@@ -85,18 +85,45 @@ included in JUCE.
 ## Training data of the networks
 
 The networks inside the plug-in were trained by this project. No recording is distributed, neither with the plug-in nor in this repository. The
-weights were learned from:
+weights were learned from the collections below; the networks of version 0.1, which are still included, from the ones marked with an asterisk only.
+
+**Voices and vocal sounds**
 
 | Collection | Licence | Attribution |
 |---|---|---|
-| CSTR VCTK Corpus 0.92 | CC BY 4.0 | J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, https://doi.org/10.7488/ds/2645 |
-| TSP Speech Database | BSD style, below | P. Kabal, McGill University |
-| VocalSet 1.1 | CC BY 4.0 | J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, https://zenodo.org/records/1442513 |
-| DNS Challenge 5, full-band noise, Freesound part | CC0 1.0 | Freesound contributors, collected by the Microsoft DNS Challenge |
-| MOTUS, room impulse responses | CC BY 4.0 | G. Götz, S. J. Schlecht, V. Pulkki, Aalto University, https://zenodo.org/records/4923187 |
+| CSTR VCTK Corpus 0.92 * | CC BY 4.0 | J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, https://doi.org/10.7488/ds/2645 |
+| TSP Speech Database * | BSD style, below | P. Kabal, McGill University |
+| VocalSet 1.1 * | CC BY 4.0 | J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, https://zenodo.org/records/1442513 |
+| LibriVox, pieces of read books in 17 languages | public domain | the volunteers of LibriVox, https://librivox.org |
+| AISHELL-3 | Apache License 2.0 | Shi, Bu, Xu, Zhang, Li, Beijing Shell Shell Technology, https://www.openslr.org/93/ |
+| EmoGator, vocal bursts | Apache License 2.0 | F. W. Buhl, https://github.com/fredbuhl/EmoGator |
+| FSD50K, sounds of people, clips under CC0 and CC BY | CC0 1.0, CC BY 3.0 | below |
 
-Changes: the recordings were cut, equalised, played faster or slower, mixed, given synthetic rooms and turned into other kinds of voices
-(ML/zygote_ml/mixer.py). Licence of the TSP Speech Database:
+**Noises, wind and instruments**
+
+| Collection | Licence | Attribution |
+|---|---|---|
+| DNS Challenge 5, full-band noise, Freesound part * | CC0 1.0 | Freesound contributors, collected by the Microsoft DNS Challenge |
+| FSD50K, clips under CC0 | CC0 1.0 | Fonseca, Favory, Pons, Font, Serra, https://zenodo.org/records/4060432; Freesound contributors |
+| FSD50K, clips under CC BY | CC BY 3.0 | the authors of the clips, one by one, in [docs/datasets/fsd50k_authors.txt](docs/datasets/fsd50k_authors.txt) |
+| Wind Noise Dataset | CC BY 4.0 | Yang, https://zenodo.org/records/6687982 |
+| GuitarSet, microphone recordings | CC BY 4.0 | Xi, Bittner, Pauwels, Ye, Bello, https://zenodo.org/records/3371780 |
+| TinySOL | CC BY 4.0 | Cella, Ghisi, Lostanlen, Lévy, Fineberg, Maresz, https://zenodo.org/records/3685367 |
+
+**Rooms**
+
+| Collection | Licence | Attribution |
+|---|---|---|
+| MOTUS * | CC BY 4.0 | G. Götz, S. J. Schlecht, V. Pulkki, Aalto University, https://zenodo.org/records/4923187 |
+| Room impulse responses of TH Köln | CC BY 4.0 | https://zenodo.org/records/5031335 |
+| HOMULA-RIR | CC BY 4.0 | Politecnico di Milano, https://zenodo.org/records/10479726 |
+| Multi Room Transition Dataset | CC BY 4.0 | https://zenodo.org/records/13341566 |
+| Impulse responses of a conference room | CC BY 4.0 | https://zenodo.org/records/2593714 |
+| Arni, variable acoustics room | CC BY 4.0 | Aalto University, https://zenodo.org/records/6985104 |
+| Aachen Impulse Response Database 1.4 | MIT | RWTH Aachen University |
+
+Changes: the recordings were cut, freed of rumble, equalised, played faster or slower, mixed, given measured and computed rooms and turned into other
+kinds of voices (ML/zygote_ml/mixer.py). Licence of the TSP Speech Database:
 
 ```
 Copyright (c) 2018 Peter Kabal

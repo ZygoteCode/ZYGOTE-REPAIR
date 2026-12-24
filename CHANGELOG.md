@@ -3,6 +3,78 @@
 All notable changes to ZYGOTE REPAIR. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-24
+
+All networks are new, there are more of them, and Live has its own.
+
+| Mean gain on 24 recordings each, none of them used for training: error / PESQ / ESTOI | 0.1.0 | 0.2.0 |
+|---|---|---|
+| De-Noise | +7.3 dB / +1.03 / +0.053 | +8.9 dB / +1.45 / +0.082 |
+| De-Reverb, measured rooms | +4.1 dB / +1.07 / +0.102 | +4.6 dB / +1.23 / +0.116 |
+| De-Wind, recorded wind | +1.2 dB / +0.10 / +0.017 | +7.6 dB / +1.11 / +0.172 |
+| De-Plosive | +17.2 dB / +1.28 / +0.024 | +18.0 dB / +1.57 / +0.028 |
+| De-Bleed with a side-chain | +13.2 dB / +2.16 / +0.206 | +15.8 dB / +2.31 / +0.218 |
+| De-Bleed without one (*Neural*) | +1.8 dB / +0.43 / +0.046 | +3.5 dB / +0.63 / +0.078 |
+| De-Clip | +8.1 dB / +1.63 / +0.075 | +10.2 dB / +1.80 / +0.089 |
+| Mouth De-Click | -0.6 dB / +0.26 / -0.001 | +0.7 dB / +0.37 / 0.000 |
+| De-Reverb, instruments (*Content: Music*) | 0.0 dB / +0.01 / -0.010 | +0.4 dB / +0.22 / +0.025 |
+| **Live:** De-Noise | +3.7 dB / +0.48 / +0.021 | +6.8 dB / +0.99 / +0.058 |
+| **Live:** De-Reverb | +2.9 dB / +0.73 / +0.081 | +3.3 dB / +0.89 / +0.094 |
+| **Live:** De-Wind, recorded wind | +1.0 dB / +0.13 / +0.014 | +5.4 dB / +0.70 / +0.106 |
+| **Live:** De-Plosive | +11.7 dB / +0.82 / +0.018 | +15.0 dB / +1.37 / +0.024 |
+| **Live:** De-Bleed with a side-chain | +4.3 dB / +1.25 / +0.136 | +9.7 dB / +1.46 / +0.179 |
+
+### Networks
+
+- Eleven networks, trained in one night on 66 hours of voices in 17 languages, 37 hours of noises, recorded wind, instruments, and measured rooms of seven collections. The clean voices were
+  cleaned first: rumble, air bursts of plosives and rooms that they carried had taught the networks of 0.1 to keep them.
+- Live has networks of its own, without added latency. Balanced and Studio share the larger ones, which think once for two frames. Two more that look 64 ms ahead were trained for Studio;
+  they gained nothing over those of Balanced and stayed out.
+- A new structure: two paths, one through time and one through frequency, with the same small recurrent network for every part of the spectrum.
+- The filter of a network turns with the voice: it follows the exact frequency of every partial, and knows phases only against each other.
+- A network says of every band how much of it passes as it came, so that good recordings stay as they are.
+- The networks work as well at 44.1, 88.2, 96, 176.4 and 192 kHz as at 48 kHz: a transform of 960 samples instead of 1024 at 44.1 kHz, bands that keep the bins they were trained with, and no
+  ultrasound in what a network hears. Those of 0.1 lose up to 0.8 dB at 44.1 kHz.
+- Networks take turns, so that a chain of them needs half the peak load.
+
+### Repair
+
+- De-Clip has a network, and it is the default: it hears the autoregressive reconstruction and the clipped recording, changes only samples that were cut off and never goes below their level.
+  Latency 45 ms instead of the 107 ms of Hybrid.
+- Mouth De-Click: *Neural Repair*, the default, knows what the voice was like without the click. Latency 32 ms; the small detector (15 ms) is still there.
+- De-Wind, De-Plosive and De-Noise work as one family: in a chain each of them hears the recording as it was, and their answers are joined bin by bin. Wind and noise at once: PESQ +1.35 instead of +1.09.
+- De-Reverb: a network for instruments with *Content: Music* (Balanced and Studio).
+- De-Breath: a larger detector that also finds breaths in rooms. Of 53 real breaths it lowers 38 instead of 30 in measured rooms, and 51 in dry recordings as before; the next word begins untouched.
+- De-Noise, De-Reverb, De-Wind, De-Plosive and De-Bleed go deeper by default (40, 30, 36, 40 and 36 dB): the new networks leave the voice alone there.
+
+### Presets and assistant
+
+- 395 presets for 134 situations. All were searched again; on the same recordings they gain +8.7 dB and PESQ +1.02, those of 0.1.0 +7.5 dB and +0.87. New: a band, a guitar, drums or a loudspeaker behind the
+  voice, without a side-chain. The strong versions of three wind presets are gone: the normal ones already take all that the module can.
+- The assistant proposes De-Wind where there is no wind in 4 of 132 recordings instead of 36, asks for more where the networks can give more, and repairs light noise that it left alone before.
+- Seven defects in one recording, seven modules, factory settings: +8.9 dB and PESQ +1.18 instead of +8.0 dB and +0.95.
+
+### Interface
+
+- Models page: one column per quality, and beside the table where a network comes from, what it was trained on and what it was measured to do.
+
+### Sessions of 0.1
+
+- They sound as before, bit for bit: the networks of 0.1 are still part of the plug-in, and sessions and presets that were saved with them use them (*Networks: Version 0.1*, also a switch on the Models page).
+  New instances begin with the new ones.
+
+### Fixed
+
+- *Neural* in De-Bleed took a voice in a room for something that leaks in: 17 dB of it. Now it stays as it is.
+- De-Noise made recordings with very quiet noise worse (by 5 dB at 45 dB below the voice). Now they gain one.
+- Natural breaths beside a voice survive De-Noise: -0.5 dB instead of -10 at noise 35 dB below the voice.
+- Laughing, coughing and sighing with nobody speaking passed for noise: two thirds of them were lost, now half.
+
+### Known
+
+- No listening test with a panel yet, and none in commercial hosts.
+- At heavy clipping (6 dB) intelligibility gains less than quality does. Mouth De-Click helps half as much in rooms as in dry recordings.
+
 ## [0.1.0] - 2026-12-23
 
 First release.

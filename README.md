@@ -3,7 +3,7 @@
 **Restore What Matters. Preserve What Makes It Real.**
 
 Audio restoration in **one VST3 plug-in**: twelve repair modules that share one analysis, one spectral transform and one
-latency budget, four neural networks trained for this project, and an assistant that measures a recording and explains what
+latency budget, eleven neural networks trained for this project, and an assistant that measures a recording and explains what
 it proposes. C++20, JUCE, free software (AGPL-3.0). Windows 10/11 x64.
 
 ![Overview](docs/images/overview.png)
@@ -13,15 +13,15 @@ it proposes. C++20, JUCE, free software (AGPL-3.0). Windows 10/11 x64.
 | Module | What it does | Engines |
 |---|---|---|
 | **De-Noise** | steady and changing noise | statistical, neural, hybrid |
-| **De-Reverb** | the tail of a room | linear prediction with a bank of room models, neural, hybrid |
+| **De-Reverb** | the tail of a room; a network of its own for music | linear prediction with a bank of room models, neural, hybrid |
 | **De-Wind** | moving air, low rumble | neural, level times shape of the turbulence, hybrid |
 | **De-Plosive** | blasts of P, B and T | neural, bank of burst shapes, four-band filter (lowest latency) |
 | **De-Bleed** | other sources in the microphone | side-chain reference with a network that cleans the rest; neural, learned spectra or blind gate without a side-chain |
-| **De-Clip** | overloaded peaks; finds the level by itself | smooth, autoregressive, sparse, hybrid |
+| **De-Clip** | overloaded peaks; finds the level by itself | smooth, autoregressive, sparse, hybrid, neural |
 | **De-Click** | clicks, scratches, knocks | standard, digital, vinyl, thump |
 | **De-Crackle** | dense ticks | vinyl, voice, music |
 | **De-Hum** | mains hum with up to 48 harmonics, tracked | zero latency |
-| **Mouth De-Click** | tongue and lips | small network decides where, the repair is signal processing |
+| **Mouth De-Click** | tongue and lips | small network decides where, the repair is signal processing; or a large network that knows what the voice was like |
 | **De-Breath** | natural, controlled, remove | small network decides where |
 | **De-Ess** | six functions; two are the complete engine of ZYGOTE DEESS | leveler, adaptive, wide, split, spectral, hybrid |
 
@@ -41,17 +41,23 @@ that listen for a mouth.
 
 ## Networks and signal processing, side by side
 
-Four networks of 1.5 million weights each were trained from scratch on one RTX 2060 in one night, with openly licensed data only (VCTK, TSP,
-VocalSet, the CC0 Freesound part of the DNS Challenge, MOTUS rooms). They run on the processor, inside the common spectral transform,
-with 8-bit weights and integer sums: no graphics card, no other program, no internet.
+Eleven networks were trained for this version in one night on one RTX 2060, with openly licensed data only: 66 hours of voices in 17 languages (LibriVox, VCTK, TSP, AISHELL-3, VocalSet), the laughs
+and sighs of more than two hundred people (EmoGator, FSD50K), 37 hours of noises (FSD50K, the CC0 Freesound part of the DNS Challenge), recorded wind, instruments, and measured rooms of seven collections.
+They run on the processor, inside the common spectral transform: no graphics card, no other program, no internet. Two very small ones find breaths and mouth clicks.
 
-- **Neural** lets the network decide alone. It is the default of De-Noise, De-Wind and De-Plosive.
+- **Live has networks of its own**, without added latency. *Balanced* and *Studio* share the larger ones, which look 11 ms ahead.
+- **A filter that turns with the voice.** Below 6 kHz a network gives every bin a short filter over five frames. The filter follows the exact frequency of every partial by itself, so the network only has to say how much
+  of each frame it wants.
+- **Good is left alone.** A network says of every band how much of it passes as it came.
+- **One family.** Gusts, bursts of breath and noise are alike, and De-Wind, De-Plosive and De-Noise know each other's. In a chain each of them hears the recording as it was, not what the one before has left of it,
+  and their answers are joined bin by bin.
+- **Neural** lets the network decide alone. It is the default of De-Noise, De-Wind, De-Plosive and De-Clip.
 - **Hybrid** keeps the signal processing beside it, answering the same frame. What is neither a voice nor steady noise (laughter, effects,
   music) is lowered less.
 - In **De-Reverb** the two work one on top of the other, by default: a linear prediction takes out what follows from the past, with its phase, and
   the network cleans what no prediction reaches. Neither gets as far alone.
-- In **Live** quality both always work together: a network alone would come 8 ms late for the beginning of a sound.
-- With **Content: Music** or *Mixed* the signal processing works in their place, and the panel says so. The networks know voices, spoken and sung.
+- With **Content: Music** De-Reverb uses a network that knows instruments (not in Live); in the other modules the signal processing works in their place, and the panel says so.
+- **Networks: Version 0.1** keeps the networks of that version, for sessions that have to sound exactly as they did. Sessions saved with it open that way.
 
 A network takes away what it has never heard. So whispering, breathing, two people at once, robot voices and overdriven microphones were built
 into the training, and are [checked separately](docs/validation/voice_results.md).
@@ -59,18 +65,23 @@ into the training, and are [checked separately](docs/validation/voice_results.md
 The MODELS view shows where every network comes from and what it was measured to do. A model is used only after its checksum, its structure and
 its own test frames have been verified on your computer.
 
-Mean gain with voices, noises and rooms the networks never heard (24 noisy recordings; 14 in seven measured rooms; 20 with wind or plosives; 16 and 20 with another source):
+Mean gain in *Balanced* with voices, noises and rooms the networks never heard. Error: how much closer to the clean voice; PESQ (quality, 1 to 4.6) and ESTOI (intelligibility, 0 to 1):
 
-| | Signal processing alone | With the network (default) |
-|---|---|---|
-| De-Noise: error / PESQ / ESTOI | +5.4 dB / +0.60 / +0.017 | +7.9 dB / +1.02 / +0.064 |
-| De-Reverb: error / PESQ / ESTOI | +2.8 dB / +0.66 / +0.072 | +3.8 dB / +1.11 / +0.105 |
-| De-Wind with De-Plosive: error / PESQ / ESTOI | +9.6 dB / +0.52 / +0.002 | +15.6 dB / +1.30 / +0.049 |
-| De-Bleed with a side-chain: error / PESQ / ESTOI | +17.4 dB / +2.34 / +0.275 | +18.2 dB / +2.63 / +0.275 |
-| De-Bleed without one (*Neural*, not the default) | -0.1 dB / -0.03 / -0.030 | +7.2 dB / +0.92 / +0.104 |
+| Error / PESQ / ESTOI | Recordings | Signal processing alone | With the network (default) |
+|---|---|---|---|
+| De-Noise | 24 | +5.2 dB / +0.62 / +0.017 | +8.0 dB / +1.30 / +0.079 |
+| De-Reverb | 18 | +2.3 dB / +0.44 / +0.080 | +4.0 dB / +1.04 / +0.135 |
+| De-Wind, recorded wind | 24 | +2.4 dB / +0.14 / +0.007 | +7.5 dB / +1.06 / +0.168 |
+| De-Wind with De-Plosive, computed wind and bursts | 20 | +6.9 dB / +0.36 / -0.007 | +14.4 dB / +1.37 / +0.055 |
+| De-Bleed with a side-chain | 16 | +13.5 dB / +1.88 / +0.212 | +13.6 dB / +2.04 / +0.212 |
+| De-Bleed without one (*Neural*, not the default) | 20 | -0.2 dB / -0.05 / -0.038 | +8.7 dB / +1.45 / +0.131 |
+| De-Clip | 16 | +8.5 dB / +1.28 / +0.076 | +10.8 dB / +1.59 / +0.087 |
+| Mouth De-Click | 16 | -2.1 dB / +0.15 / -0.001 | -0.5 dB / +0.28 / -0.001 |
+
+*Live* has less time to decide, and gets +6.8 dB / +0.99 / +0.058 out of noise where *Balanced* gets +8.9 / +1.45 / +0.082 (24 recordings of the comparison with other products).
 
 All modules, with latency and load: [module results](docs/validation/module_results.md). Seven defects in one recording, seven modules, factory settings:
-+8.0 dB, PESQ +0.95 ([combinations](docs/validation/combination_results.md)).
++8.9 dB, PESQ +1.18 ([combinations](docs/validation/combination_results.md)).
 
 ![Spectrogram with the defects that were found](docs/images/spectrogram.png)
 
@@ -99,16 +110,17 @@ All modules, with latency and load: [module results](docs/validation/module_resu
 | the same modules with one network at work | 5.3 ms | 32 ms | 32 ms |
 | every further network | 0 | +10.7 ms | +10.7 ms |
 | De-Click / De-Crackle | 3.4 / 2.6 ms | 7.7 / 4.6 ms | 9.7 / 4.6 ms |
-| De-Clip / De-Ess | 8 / 5 ms | 8 / 5 ms | 8 / 5 ms |
-| Mouth De-Click | 10.7 ms | 15.3 ms | 22.7 ms |
+| De-Clip, with its network / Autoregressive | – / 8 ms | 45 / 8 ms | 45 / 8 ms |
+| De-Ess | 5 ms | 5 ms | 5 ms |
+| Mouth De-Click, with its network / with the small detector | – / 10.7 ms | 32 / 15.3 ms | 32 / 22.7 ms |
 | De-Breath alone (less after other modules, whose delay it uses) | 0 | 51 ms | 126 ms |
 | De-Hum | 0 | 0 | 0 |
 
-The Hybrid engine of De-Clip needs a tenth of a second. The exact figure of the present chain stands in the status line and is reported to the host.
+The Hybrid method of De-Clip needs a tenth of a second. The exact figure of the present chain stands in the status line and is reported to the host.
 
 ## Presets
 
-386 factory presets for 130 situations in ten categories. Each belongs to a situation with recordings of its own: its settings were searched on
+395 factory presets for 134 situations in ten categories. Each belongs to a situation with recordings of its own: its settings were searched on
 some of them and checked on others with different voices, noises and rooms
 ([figures](docs/validation/preset_results.md)). A preset that did not help was not written.
 
@@ -125,13 +137,13 @@ side-chain for De-Bleed.
 
 - What was not recorded cannot come back. Where a repair is a guess, the documentation says so.
 - The figures are automatic measures on speech with known damage. They do not replace listening, and no listening test with a panel
-  has been made yet. Voices, noises and the rooms of De-Reverb
-  were recordings; wind and plosives came from two models of turbulence, the instruments that bleed from a generator.
+  has been made yet. Voices, noises, wind and the rooms of De-Reverb
+  were recordings; plosives came from two models of turbulence, the instruments that bleed from a generator.
 - The networks know voices. For music choose *Content: Music*: noise, hum, clicks, crackle and clipping are repaired without them. De-Wind,
-  De-Plosive and De-Breath listen for a voice and would take a kick drum for wind; taking a hall away from music hardly works.
-- *Neural* in De-Bleed is for a close and dry voice. To that network a voice in a room or on a telephone is another source; with a side-chain it
-  acts only where something really leaks.
-- Very loud babble, a second voice that should go, and sounds like laughter are cases where a network can be wrong: compare with *Hybrid*.
+  De-Plosive and De-Breath listen for a voice and would take a kick drum for wind; taking a room away from music gains little (+0.4 dB, PESQ +0.22).
+- *Neural* in De-Bleed keeps the voice in front and takes what sounds behind it. Two voices at the same distance cannot be told apart without a
+  side-chain.
+- Very loud babble, a second voice that should go, and laughter or coughing with nobody speaking (half of it is lost) are cases where a network can be wrong: compare with *Hybrid*.
 - Windows VST3 only.
 
 ## Building
