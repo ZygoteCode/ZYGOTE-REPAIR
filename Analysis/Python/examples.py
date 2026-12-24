@@ -66,18 +66,20 @@ def main():
             return "plosives", x + D.plosives(f, r, 5, (0, 6))[0], {"plosiveOn": 1}, "De-Plosive"
         if k == 5:
             top = 0.28 * np.abs(x).max()
-            return "clipping", np.clip(x, -top, top) * 0.5 / top, {"clipOn": 1, "clipMethod": 3}, "De-Clip, Hybrid"
+            return "clipping", np.clip(x, -top, top) * 0.5 / top, {"clipOn": 1}, "De-Clip"
         if k == 6:
             return "clicks and crackle", x + D.clicks(len(x), r, 3.0)[0] * D.active_rms(x) / 0.08 + D.crackle(len(x), r)[0] * D.active_rms(x) / 0.08, {"clickOn": 1, "crackleOn": 1}, "De-Click, De-Crackle"
         if k == 7:
             return "mains hum", x + under(D.hum(len(x), r, 50.02, 24)[0], x, 12), {"humOn": 1}, "De-Hum"
         if k == 8:
             return "mouth clicks and breaths", x + D.mouth(f, r, 4.0)[0] + D.breaths(f, r, 3, (-18, -12))[0], {"mouthOn": 1, "breathOn": 1}, "Mouth De-Click, De-Breath"
+        if k == 9:
+            return "band behind the voice", x + under(np.asarray(S.band(len(x), r, "music"), np.float64), x, 9), {"bleedOn": 1, "bleedModel": 3}, "De-Bleed, Neural, without a side-chain"
         y = room(x + D.plosives(f, r, 3, (-2, 4))[0], k, 0.5, 2.0)
         y = y + under(noise("computer", y, r, 0), y, 16) + under(D.hum(len(y), r, 50.0, 16)[0], y, 20)
         return "home recording: room, computer, hum, plosives", y, {"humOn": 1, "plosiveOn": 1, "noiseOn": 1, "reverbOn": 1}, "De-Hum, De-Plosive, De-Noise, De-Reverb"
 
-    items = [example(k) for k in range(10)]
+    items = [example(k) for k in range(11)]
     done = render([Job(np.asarray(y * min(1.0, 0.9 / np.abs(y).max()), np.float32), sets=s, nets=networks()) for _, y, s, _ in items], 3)
     text = ["ZYGOTE REPAIR, audio examples", "", "Factory settings of the modules named, one instance, Balanced quality. The defects were added to clean recordings;", "speakers and defects are the first that came out of the generator, not the best.", ""]
     for k, ((name, y, _, modules), z) in enumerate(zip(items, done)):
@@ -89,7 +91,7 @@ def main():
     text += ["", "Voices: CSTR VCTK Corpus 0.92, J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, CC BY 4.0,", "https://doi.org/10.7488/ds/2645, cut, joined and mixed with defects. Noises, breaths and mouth clicks: partly recordings of",
              "Freesound contributors (CC0), partly synthetic."]
     (out / "CREDITS.txt").write_text("\n".join(text) + "\n", encoding="utf-8", newline="\r\n")
-    print("\n".join(text[5:15]))
+    print("\n".join(text[5:5 + len(items)]))
 
 
 if __name__ == "__main__":

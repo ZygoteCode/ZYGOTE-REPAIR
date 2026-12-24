@@ -19,8 +19,8 @@ namespace zygote::repair
     once per 256 samples (at 48 kHz): a gain for each of 40 bands, and for every bin below 6 kHz a complex filter over a few
     frames. Both are applied to each channel, so the stereo image stays. In Balanced the answer belongs to the frame two steps
     before the newest one, 10.7 ms of look-ahead; in Studio it may lie further back; in Live it belongs to the newest frame and
-    holds for the three after it. Every quality can have a network of its own, and in Studio a second one of another kind can answer
-    along: the result is their mean. Everything runs on the audio thread; nothing is allocated after prepare() and setModels(). */
+    holds for the three after it. Every quality can have a network of its own. Everything runs on the audio thread; nothing is
+    allocated after prepare() and setModels(). */
 class NeuralStage
 {
 public:
@@ -56,8 +56,6 @@ public:
     [[nodiscard]] const float* originalIm (int channel) const noexcept { return frameIm (channel, delay); }
     /** Probability that a voice sounds in the answered frame, in one of the channels at least. */
     [[nodiscard]] float presence() const noexcept { return used == nullptr ? 0.0f : (apart && ! twins ? std::max ((*used)[0].presence(), (*used)[1].presence()) : (*used)[0].presence()); }
-    /** Two networks answer (Studio). */
-    [[nodiscard]] bool hasPartner() const noexcept { return partner != nullptr; }
     /** The network was trained for this very quality of Live: it can work without the signal processing beside it. */
     [[nodiscard]] bool madeForLive() const noexcept { return used != nullptr && (*used)[0].get()->live; }
     /** It was trained with whispering, robots, laughter and very loud noise: nobody has to speak for it. */
@@ -97,14 +95,13 @@ private:
 
     SpectralLayout layout;
     std::array<NetworkFeatures, kMaxChannels> features; // the second set works only while the channels are apart
-    std::array<Pair, 5> nets; // as in NetworkSet
-    Pair *used = nullptr, *partner = nullptr;
+    std::array<Pair, std::tuple_size_v<NetworkSet>> nets;
+    Pair* used = nullptr;
     int maxBins = 0, at = 0, delay = 0, spacing = 1;
     bool apart = false, listening = false;
     bool twins = true; // both channels have been the same so far (one voice on a stereo track): one network answers for both
     std::array<bool, kMaxChannels> answered { false, false };
     std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, gain, secondRe, secondIm, share, rest;
-    std::array<std::vector<float>, kMaxChannels> partnerRe, partnerIm, partnerGain; // its answers wait until the other network has come to the same frame
     std::vector<float> midRe, midIm;
 };
 

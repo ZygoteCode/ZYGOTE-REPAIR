@@ -14,11 +14,10 @@ namespace zygote::repair
 inline constexpr int kMaxChannels = 2;
 
 struct NetworkModel;
-/** The networks of one module: one place for each quality (Live, Balanced, Studio); then a network of another kind that answers along
-    with that of Studio, because the errors of two networks that have little in common partly cancel in the mean; then the one for music. All
-    others were trained on voices and take anything else away. */
-using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 5>;
-inline constexpr std::size_t kPartner = 3, kForMusic = 4;
+/** The networks of one module: one place for each quality (Live, Balanced, Studio), then the one for music. All others were trained on voices
+    and take anything else away. */
+using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 4>;
+inline constexpr std::size_t kForMusic = 3;
 
 /** Shared state handed to every module. Pointers stay valid for the duration of the call. */
 struct ModuleContext

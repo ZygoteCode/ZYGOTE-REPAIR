@@ -121,7 +121,7 @@ def assist(recordings: list, threads: int = 4, fs: int = 48000, sets: dict | Non
 
 def networks(classic: bool = False) -> dict:
     """The networks that ship with the plug-in, by module, in the places ModelStore::networks gives them: one for every quality, the one of
-    version 0.1 where a quality has none and as a second voice in Studio, and one for instruments in De-Reverb. classic: version 0.1 alone.
+    version 0.1 where a quality has none, and one for instruments in De-Reverb. classic: version 0.1 alone.
     ZYREPAIR_MODELS: another folder than Models."""
     folder, out = Path(os.environ.get("ZYREPAIR_MODELS", ROOT / "Models")), {}
     for module, task in (("De-Noise", "noise"), ("De-Reverb", "reverb"), ("De-Wind", "wind"), ("De-Plosive", "wind"), ("De-Bleed", "bleed"), ("De-Clip", "clip"), ("Mouth De-Click", "mouth")):
@@ -132,7 +132,6 @@ def networks(classic: bool = False) -> dict:
         if old.exists():
             files += [str(old)] if "balanced" not in own else []
             files += ["-" + str(old)] if own and "live" not in own else []
-            files += ["+" + str(old)] if "balanced" in own or "studio" in own else []
         if module == "De-Reverb" and music.exists() and not classic:
             files.append("*" + str(music))
         if files:

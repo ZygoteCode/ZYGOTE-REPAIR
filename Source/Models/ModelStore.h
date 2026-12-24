@@ -49,10 +49,6 @@ public:
     /** Weights for every module that has a network. classic: those of version 0.1. */
     [[nodiscard]] std::array<repair::NetworkSet, repair::kNumModules> networks (bool classic) const;
 
-    /** In Studio two networks answer for this task: the newer one, and that of version 0.1, which was trained in another way and errs in
-        other places. A file that somebody installed works alone. */
-    [[nodiscard]] bool hasPartner (const juce::String& task) const;
-
     /** Checks a file and, if it is sound, uses it from now on instead of the built-in version of the same task and place. */
     juce::Result install (const juce::File& file);
     /** Back to the built-in version. */

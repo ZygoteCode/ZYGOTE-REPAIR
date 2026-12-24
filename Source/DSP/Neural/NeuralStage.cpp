@@ -18,10 +18,10 @@ void NeuralStage::prepare (int maxBinsIn, bool second)
         v.assign (second ? (std::size_t) maxBins : 0, 1.0f);
     for (auto& f : features)
         f.prepare (maxBins);
-    for (auto* group : { &pastRe, &pastIm, &partnerRe, &partnerIm })
+    for (auto* group : { &pastRe, &pastIm })
         for (auto& v : *group)
             v.assign ((std::size_t) maxBins * kHistory, 0.0f);
-    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1], &rest[0], &rest[1], &partnerGain[0], &partnerGain[1] })
+    for (auto* v : { &midRe, &midIm, &gain[0], &gain[1], &rest[0], &rest[1] })
         v->assign ((std::size_t) maxBins, 0.0f);
     reset();
 }
@@ -42,11 +42,6 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
     const int p = place (l.wanted, l.music);
     auto* const before = used;
     used = p < 0 ? nullptr : &nets[(std::size_t) p];
-    auto* const with = partner;
-    const auto& other = nets[kPartner][0];
-    partner = used != nullptr && ! l.music && l.wanted == Quality::Studio && other.ready() && other.get()->kind != (*used)[0].get()->kind && other.get()->delay (false) <= delayFrames (l.wanted, false)
-                  ? &nets[kPartner]
-                  : nullptr;
     listening = listens (l.wanted, l.music);
     // In Live such a network gets frames of its own, one per step (SpectralFrame::listenRe).
     auto heard = l;
@@ -63,7 +58,7 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
         f.setTurns (used != nullptr && (*used)[0].get()->hearsTurns());
         f.setPitch (used != nullptr && (*used)[0].get()->hearsPitch());
     }
-    if (changed || before != used || with != partner)
+    if (changed || before != used)
         reset();
 }
 
@@ -74,10 +69,10 @@ void NeuralStage::reset() noexcept
     for (auto& pair : nets)
         for (auto& n : pair)
             n.reset (layout.turn);
-    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &partnerRe, &partnerIm, &rest })
+    for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &rest })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);
-    for (auto* group : { &gain, &share, &partnerGain })
+    for (auto* group : { &gain, &share })
         for (auto& g : *group)
             std::fill (g.begin(), g.end(), 1.0f);
     at = 0;
@@ -90,13 +85,10 @@ void NeuralStage::part() noexcept
 {
     twins = false;
     features[1] = features[0]; // the sizes are the same: nothing is allocated
-    for (auto* pair : { used, partner })
-        if (pair != nullptr)
-            (*pair)[1] = (*pair)[0];
+    (*used)[1] = (*used)[0];
     gain[1] = gain[0];
     share[1] = share[0];
     rest[1] = rest[0];
-    partnerGain[1] = partnerGain[0];
     answered[1] = answered[0];
 }
 
@@ -170,11 +162,6 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                     features[d].bands().spread (net[d].shares(), share[d].data());
                 if (net[d].get()->sparesBands())
                     features[d].bands().spread (net[d].untouched(), rest[d].data());
-                if (partner != nullptr)
-                {
-                    (*partner)[d].run (features[d].get(), features[d].plainLow()); // it was trained with real and imaginary parts
-                    features[d].bands().spread ((*partner)[d].bandGains(), partnerGain[d].data());
-                }
                 answered[d] = true;
             }
         }
@@ -189,21 +176,6 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
         apply (net[d], gain[d].data(), two ? share[d].data() : nullptr, filtered, limit, c, delay, yr, yi);
         if (net[d].get()->sparesBands())
             spare (rest[d].data(), two ? share[d].data() : nullptr, limit, c, yr, yi);
-        if (partner == nullptr)
-            continue;
-        const auto place = [this] (int back) { return (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; };
-        const auto now = place ((*partner)[d].get()->delay (false)), then = place (delay);
-        auto& pr = partnerRe[(std::size_t) c];
-        auto& pi = partnerIm[(std::size_t) c];
-        apply ((*partner)[d], partnerGain[d].data(), nullptr, filtered, limit, c, (*partner)[d].get()->delay (false), pr.data() + now, pi.data() + now);
-        // Where the first network leaves the recording alone, so does the second.
-        const float share2 = (float) ZR_TUNED (partnerShare, 0.5);
-        for (int k = 0; k < bins; ++k)
-        {
-            const float w = share2 * (1.0f - rest[d][(std::size_t) k]);
-            yr[k] += w * (pr[(std::size_t) (then + k)] - yr[k]);
-            yi[k] += w * (pi[(std::size_t) (then + k)] - yi[k]);
-        }
     }
 }
 

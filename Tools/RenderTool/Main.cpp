@@ -81,10 +81,10 @@ static std::shared_ptr<const NetworkModel> loadNetwork (const std::string& file)
     return known[file] = m;
 }
 
-/** "file": the place of its quality; "-file": works in Live as well; "+file": answers along with the network of Studio; "*file": for music. */
+/** "file": the place of its quality; "-file": works in Live as well; "*file": for music. */
 static int takePlace (std::string& file)
 {
-    const int place = file.rfind ('+', 0) == 0 ? (int) kPartner : (file.rfind ('*', 0) == 0 ? (int) kForMusic : (file.rfind ('-', 0) == 0 ? (int) Quality::Live : -1));
+    const int place = file.rfind ('*', 0) == 0 ? (int) kForMusic : (file.rfind ('-', 0) == 0 ? (int) Quality::Live : -1);
     if (place >= 0)
         file.erase (0, 1);
     return place;

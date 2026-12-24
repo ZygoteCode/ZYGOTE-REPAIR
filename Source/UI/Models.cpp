@@ -79,8 +79,6 @@ void ModelsView::rebuild()
             if (e.minutes > 0.0)
                 c.details << ", trained for " << juce::roundToInt (e.minutes) << " min (" << e.steps << " steps)";
             c.details << ".\n";
-            if ((e.place == Place::Studio || e.place == Place::Balanced) && store.hasPartner (e.task))
-                c.details << "In Studio the network of version 0.1 answers along: the mean of the two errs less than either.\n";
         }
         if (e.error.isNotEmpty())
             c.details << e.error << "\n";

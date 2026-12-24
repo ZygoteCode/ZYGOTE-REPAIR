@@ -37,14 +37,14 @@ GRID = {
     "hum": [dict(humReduction=r, humHarmonics=h) for r, h in ((36, 16), (48, 16), (48, 32))],
     "wind": [dict(windReduction=r) for r in (14, 20, 28, 40)],
     "plosive": [dict(plosiveSensitivity=s) for s in (40, 50, 65)],
-    "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((50, 12), (60, 18), (75, 26))],
+    "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((50, 12), (60, 18), (75, 26), (60, 36))],
     "mouth": [dict(mouthSensitivity=s) for s in (40, 50, 65)],
     "breath": [dict(breathReduction=r) for r in (8, 12, 18, 26)],
     "ess": [dict(essTarget=t) for t in (-6, -9, -12, -15)],
     "clip": [{}],
 }
 ENGINE = {"noise": ("noiseMode", ("Voice", "Neural", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Neural", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Neural", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive"),
-          "clip": ("clipMethod", ("Autoregressive", "Hybrid", "Neural"), "De-Clip"), "mouth": ("mouthEngine", ("Neural", "Neural Repair"), "Mouth De-Click")}
+          "bleed": ("bleedModel", ("Reference", "Reference + Neural"), "De-Bleed"), "clip": ("clipMethod", ("Autoregressive", "Hybrid", "Neural"), "De-Clip"), "mouth": ("mouthEngine", ("Neural", "Neural Repair"), "Mouth De-Click")}
 # How the gentle and the strong version follow from the best one.
 LESS = {"noiseReduction": 0.62, "reverbAmount": 0.7, "reverbTail": 0.65, "windReduction": 0.65, "breathReduction": 0.6, "bleedLeakage": 0.65, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.6}
 MORE = {"noiseReduction": 1.4, "reverbAmount": 1.3, "reverbTail": 1.4, "windReduction": 1.4, "breathReduction": 1.6, "bleedLeakage": 1.45, "bleedStrength": 1.25, "essRange": 1.4}
@@ -159,7 +159,7 @@ LIST = f"""
 {D_} | Cymbal Bleed | any bleed=cymbals:6..16 | bleed | Cymbals over a voice; side-chain: overheads. | Needs the side-chain.
 {D_} | Vocal Bleed | any bleed=voice:6..16 | bleed | Another singer; side-chain: the other microphone. | Needs the side-chain.
 {D_} | Guitar Bleed | any bleed=guitar:6..16 | bleed | A guitar in the voice; side-chain: the guitar. | Needs the side-chain.
-{D_} | Room Microphone Bleed | any bleed=music:4..12 room=.4..7:3..7 | bleed | The band in a distant microphone. | The side-chain should be a dry mix.
+{D_} | Room Microphone Bleed | any bleed=music:4..12 room=.4..7:3..7 | bleed reverb | The band in a distant microphone, and the room with it. | The side-chain should be a dry mix.
 {D_} | Instrument Bleed | any bleed=instrument:6..16 | bleed | Any instrument with a microphone of its own. | Needs the side-chain.
 {D_} | Dialogue Bleed | any bleed=voice:8..18 roomtone=32..40 | bleed noise | Two speakers, two microphones. | Use one instance per microphone.
 {W} | Light Wind | any wind=14..24 | wind | A breeze at the microphone. | A wind shield is better.
@@ -183,6 +183,10 @@ LIST = f"""
 {X} | Vintage Voice | any band=150..6000 crackle=60:.15 tape=20..26 | crackle noise | Old records and tapes, character kept. | The narrow sound stays.
 {X} | Archival Dialogue | any band=120..7000 tape=14..22 hum=50:26..34 click=vinyl:1.5:.3 | click hum noise | Archives: hum, clicks and noise of the medium. | Keep a copy of the untouched transfer.
 {X} | Extreme Restoration | any clip=hard:9 street=8..14 room=.5..9:1..5 click=vinyl:1.5:.4 | clip click noise reverb | When nothing else is left of a moment. | Expect artefacts; listen to the difference.
+{D_} | Drums Behind Voice | any bleed=drums:6..14 | bleed[bleedModel=Neural] | Drums that a vocal microphone picked up; no side-chain needed. | With a side-chain the other presets go further.
+{D_} | Band Behind Voice | any bleed=music:6..14 | bleed[bleedModel=Neural] | Instruments behind a voice; no side-chain needed. | What sounds as near as the voice stays.
+{D_} | Guitar Behind Voice | any bleed=guitar:6..14 | bleed[bleedModel=Neural] | A guitar behind a voice; no side-chain needed. | What sounds as near as the voice stays.
+{D_} | Speaker Behind Voice | any bleed=voice:10..18 | bleed[bleedModel=Neural] | A second speaker further away; no side-chain needed. | Two voices at the same distance cannot be told apart.
 """
 TEXT = {"": "", " - Gentle": " Gentle version: takes away less, changes less.", " - Strong": " Strong version: goes deeper, at the price of more risk.",
         " - Low Latency": " Low latency version: 6 ms.", " - Best Quality": " Best quality version: hears more of the surroundings, more latency."}
