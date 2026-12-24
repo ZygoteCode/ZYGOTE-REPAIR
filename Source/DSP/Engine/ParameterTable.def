@@ -123,7 +123,7 @@ ZR_BOOL   (BleedLearn,        "bleedLearn",       "Learn",                  DeBl
 
 // ---- Z-DENOISE --------------------------------------------------------------------------------------
 ZR_CHOICE (NoiseMode,         "noiseMode",        "Mode",                   DeNoise, 4, "Spectral|Voice|Broadband|Adaptive|Neural|Hybrid")
-ZR_FLOAT  (NoiseReduction,    "noiseReduction",   "Reduction",              DeNoise, 0, 48, 20, 0, Db)
+ZR_FLOAT  (NoiseReduction,    "noiseReduction",   "Reduction",              DeNoise, 0, 48, 40, 0, Db)
 ZR_FLOAT  (NoiseThreshold,    "noiseThreshold",   "Threshold",              DeNoise, -12, 12, 0, 0, Db)
 ZR_FLOAT  (NoiseSensitivity,  "noiseSensitivity", "Sensitivity",            DeNoise, 0, 100, 45, 0, Percent)
 ZR_CHOICE (NoiseProfile,      "noiseProfile",     "Noise Profile",          DeNoise, 0, "Automatic|Learned|Learned + Automatic")
@@ -144,7 +144,7 @@ ZR_CHOICE (ReverbMode,        "reverbMode",       "Mode",                   DeRe
 ZR_CHOICE (ReverbEngine,      "reverbEngine",     "Engine",                 DeReverb, 2, "DSP|Neural|Hybrid")
 ZR_FLOAT  (ReverbAmount,      "reverbAmount",     "Reverb Amount",          DeReverb, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (ReverbEarly,       "reverbEarly",      "Early Reflections",      DeReverb, 0, 100, 30, 0, Percent)
-ZR_FLOAT  (ReverbTail,        "reverbTail",       "Late Tail Reduction",    DeReverb, 0, 40, 18, 0, Db)
+ZR_FLOAT  (ReverbTail,        "reverbTail",       "Late Tail Reduction",    DeReverb, 0, 40, 30, 0, Db)
 ZR_FLOAT  (ReverbCharacter,   "reverbCharacter",  "Room Character",         DeReverb, -100, 100, 0, 0, Percent)
 ZR_FLOAT  (ReverbDirect,      "reverbDirect",     "Direct Preservation",    DeReverb, 0, 100, 60, 0, Percent)
 ZR_BOOL   (ReverbAuto,        "reverbAuto",       "Auto Decay",             DeReverb, 1)

@@ -366,8 +366,9 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     return true;
 }
 
-/** Settings and words for one reading. network: the module has one, so network and signal processing can work together. */
-Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
+/** Settings and words for one reading. network: the module has one, so network and signal processing can work together. today: it is one that
+    lets a good recording pass as it is (since version 0.2), so it may be asked earlier and for more. */
+Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today, bool music)
 {
     const char* const whom = music ? "music" : "voice";
     Suggestion s;
@@ -376,7 +377,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
     // A defect of the recording is repaired as soon as it is there. Noise, room, breaths, mouth and S belong to a natural
     // recording as well: they are offered when they are light, and taken only from there on.
     const bool natural = m == ModuleId::DeNoise || m == ModuleId::DeReverb || m == ModuleId::MouthDeClick || m == ModuleId::DeBreath || m == ModuleId::DeEss;
-    s.use = r.severity >= (natural ? 0.4f : 0.2f);
+    s.use = r.severity >= (natural && ! (today && m == ModuleId::DeNoise) ? 0.4f : 0.2f);
     const bool clear = r.severity >= 0.5f, strong = r.severity >= 0.83f;
     const auto set = [&s] (Param p, double v) { s.settings.emplace_back (p, (float) v); };
     const int count = (int) std::lround (r.perMinute);
@@ -440,18 +441,19 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool music)
             break;
         case ModuleId::DeNoise:
         {
-            const int reduction = (int) std::lround (std::clamp (52.0f - r.value, 6.0f, music ? 14.0f : (strong ? 24.0f : 18.0f)));
+            // Down to where nobody hears it. Noise 45 dB below the voice: the networks of today gain a decibel and 0.3 PESQ, that of 0.1 lost five.
+            const float reduction = today ? std::clamp (66.0f - r.value, 12.0f, 40.0f) : std::clamp (52.0f - r.value, 6.0f, music ? 14.0f : (strong ? 24.0f : 18.0f));
             s.found = text ("Noise %.0f dB below the %s", r.value, whom);
-            set (Param::NoiseReduction, reduction);
+            set (Param::NoiseReduction, std::round (reduction));
             set (Param::NoiseMode, network ? 4 : 1);
-            s.reason = text ("%d dB of reduction bring it to %.0f dB below the %s.", reduction, r.value + (float) reduction, whom);
+            s.reason = text ("%.0f dB of reduction bring it to %.0f dB below the %s.", std::round (reduction), r.value + std::round (reduction), whom);
             s.reason += network ? " By a network that knows voices." : "";
             break;
         }
         case ModuleId::DeReverb:
             s.found = text ("The room rings for %.2f s", r.value);
             set (Param::ReverbAmount, strong ? 75 : (clear ? 62 : 48));
-            set (Param::ReverbTail, strong ? 24 : (clear ? 18 : 12));
+            set (Param::ReverbTail, today ? (strong ? 36 : (clear ? 30 : 24)) : (strong ? 24 : (clear ? 18 : 12)));
             set (Param::ReverbEngine, network ? 2 : 0);
             s.reason = "Predicts the tail from the past of the voice and lowers it.";
             break;
@@ -588,7 +590,8 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (music && m == ModuleId::DeNoise)
                     report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
-                auto s = decide (m, e.reading, networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic] != nullptr, music);
+                const auto* const net = networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic].get();
+                auto s = decide (m, e.reading, net != nullptr, net != nullptr && net->kind == NetworkModel::Kind::Grid, music);
                 // Gusts of wind stand up to 16 dB above its median, the blast of a P 23 dB and more above whatever rumbles under it.
                 // Then the blasts are looked for first, before anything has been taken away, and the wind once more in what is left.
                 if (m == ModuleId::DeWind && s.use && e.reading.crest > 18.0f && ! bursts)

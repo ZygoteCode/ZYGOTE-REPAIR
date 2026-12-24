@@ -118,7 +118,7 @@ constexpr Entry kHelp[] = {
 
     // ---- De-Noise
     { Param::NoiseMode, "Neural: a network that knows voices takes everything else away, also noise that changes. Hybrid: the same with the signal processing beside it; laughter, effects and music are lowered less. Without a network: Voice for speech and singing, Spectral neutral, Broadband for hiss (keeps every tone), Adaptive for changing noise." },
-    { Param::NoiseReduction, "Largest reduction. A little noise left behind sounds more natural than none." },
+    { Param::NoiseReduction, "Largest reduction. A network can go down to 40 dB; the signal processing works best at 20 to 30. A little noise left behind sounds more natural than none." },
     { Param::NoiseThreshold, "Moves the decision between noise and signal, in dB." },
     { Param::NoiseSensitivity, "How firmly everything near the noise level is lowered." },
     { Param::NoiseProfile, "Automatic: the noise is estimated all the time. Learned: a stored profile. Learned + Automatic: its shape at the current level." },

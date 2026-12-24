@@ -31,7 +31,7 @@ NETS = networks()
 # What the search may try for a module when a preset says nothing else: (settings, settings, ...), from careful to deep.
 GRID = {
     "noise": [dict(noiseReduction=r) for r in (8, 14, 20, 28, 40)],
-    "reverb": [dict(reverbAmount=a, reverbTail=t) for a, t in ((45, 12), (60, 18), (75, 24), (90, 30))],
+    "reverb": [dict(reverbAmount=a, reverbTail=t) for a, t in ((45, 12), (60, 18), (60, 30), (60, 40), (75, 24), (90, 30))],
     "click": [dict(clickSensitivity=s) for s in (30, 40, 50, 60)],
     "crackle": [dict(crackleSensitivity=s, crackleDensity=d) for s, d in ((40, 40), (50, 50), (55, 65), (65, 80))],
     "hum": [dict(humReduction=r, humHarmonics=h) for r, h in ((36, 16), (48, 16), (48, 32))],
