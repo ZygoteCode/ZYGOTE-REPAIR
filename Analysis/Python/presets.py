@@ -23,27 +23,28 @@ from zr import metrics as ME, situations as S
 from zr.render import ROOT, Job, networks, render, table
 
 FS, SECONDS = 48000, 6.0
-OUT = ROOT / "Presets"
+OUT = Path(os.environ.get("ZYREPAIR_PRESETS", ROOT / "Presets"))
 MODULE = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb",
           "mouth": "Mouth De-Click", "breath": "De-Breath", "ess": "De-Ess"}
 NETS = networks()
 
 # What the search may try for a module when a preset says nothing else: (settings, settings, ...), from careful to deep.
 GRID = {
-    "noise": [dict(noiseReduction=r) for r in (8, 12, 16, 20, 24)],
+    "noise": [dict(noiseReduction=r) for r in (8, 14, 20, 28, 40)],
     "reverb": [dict(reverbAmount=a, reverbTail=t) for a, t in ((45, 12), (60, 18), (75, 24), (90, 30))],
     "click": [dict(clickSensitivity=s) for s in (30, 40, 50, 60)],
     "crackle": [dict(crackleSensitivity=s, crackleDensity=d) for s, d in ((40, 40), (50, 50), (55, 65), (65, 80))],
     "hum": [dict(humReduction=r, humHarmonics=h) for r, h in ((36, 16), (48, 16), (48, 32))],
-    "wind": [dict(windReduction=r) for r in (14, 20, 28)],
+    "wind": [dict(windReduction=r) for r in (14, 20, 28, 40)],
     "plosive": [dict(plosiveSensitivity=s) for s in (40, 50, 65)],
     "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((50, 12), (60, 18), (75, 26))],
     "mouth": [dict(mouthSensitivity=s) for s in (40, 50, 65)],
     "breath": [dict(breathReduction=r) for r in (8, 12, 18, 26)],
     "ess": [dict(essTarget=t) for t in (-6, -9, -12, -15)],
-    "clip": [dict(clipMethod="Autoregressive"), dict(clipMethod="Hybrid")],
+    "clip": [{}],
 }
-ENGINE = {"noise": ("noiseMode", ("Voice", "Neural", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Neural", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Neural", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive")}
+ENGINE = {"noise": ("noiseMode", ("Voice", "Neural", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Neural", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Neural", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive"),
+          "clip": ("clipMethod", ("Autoregressive", "Hybrid", "Neural"), "De-Clip"), "mouth": ("mouthEngine", ("Neural", "Neural Repair"), "Mouth De-Click")}
 # How the gentle and the strong version follow from the best one.
 LESS = {"noiseReduction": 0.62, "reverbAmount": 0.7, "reverbTail": 0.65, "windReduction": 0.65, "breathReduction": 0.6, "bleedLeakage": 0.65, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.6}
 MORE = {"noiseReduction": 1.4, "reverbAmount": 1.3, "reverbTail": 1.4, "windReduction": 1.4, "breathReduction": 1.6, "bleedLeakage": 1.45, "bleedStrength": 1.25, "essRange": 1.4}
@@ -184,7 +185,7 @@ LIST = f"""
 {X} | Extreme Restoration | any clip=hard:9 street=8..14 room=.5..9:1..5 click=vinyl:1.5:.4 | clip click noise reverb | When nothing else is left of a moment. | Expect artefacts; listen to the difference.
 """
 TEXT = {"": "", " - Gentle": " Gentle version: takes away less, changes less.", " - Strong": " Strong version: goes deeper, at the price of more risk.",
-        " - Low Latency": " Low latency version: 6 ms.", " - Best Quality": " Best quality version: longer context, 0.17 s of latency."}
+        " - Low Latency": " Low latency version: 6 ms.", " - Best Quality": " Best quality version: hears more of the surroundings, more latency."}
 
 
 def parse():
@@ -277,7 +278,7 @@ def build(p, bench, seed):
     if p["modules"] == ["clip"] and base.get("clipShape") == "Rounded Peaks":
         versions[1:] = [(" - Gentle", dict(base, clipSeverity=25)), (" - Strong", dict(base, clipSeverity=75))]
     elif p["modules"] == ["clip"]:  # rebuilt or not rebuilt: what differs is how much of the surroundings is used
-        versions[1:] = [(" - Low Latency", dict(base, clipMethod="Autoregressive", clipLookahead="Short")), (" - Best Quality", dict(base, clipMethod="Hybrid", clipLookahead="Long"))]
+        versions[1:] = [(" - Low Latency", dict(base, clipMethod="Autoregressive", clipLookahead="Short")), (" - Best Quality", dict(base, clipMethod="Neural" if base.get("clipMethod") == "Neural" else "Hybrid", clipLookahead="Long"))]
     elif p["modules"] == ["hum"]:
         versions[1:] = [(" - Gentle", dict(base, humReduction=24)), (" - Strong", dict(base, humReduction=60, humHarmonics=40))]
     r, reports = bench.run([v for _, v in versions], check)
