@@ -27,11 +27,12 @@ void GridState::prepare (const GridModel& m)
     reset();
 }
 
-void GridState::reset() noexcept
+void GridState::reset (int first) noexcept
 {
     for (auto* v : { &time, &past, &held, &before, &measured })
         std::fill (v->begin(), v->end(), 0.0f);
-    at = heldAt = waiting = 0;
+    at = heldAt = 0;
+    waiting = first;
 }
 
 bool GridState::run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched) noexcept

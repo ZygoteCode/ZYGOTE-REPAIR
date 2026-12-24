@@ -491,6 +491,7 @@ void RepairEngine::configureModules() noexcept
         for (int i = 0; i < chain->count; ++i)
         {
             auto& s = chain->stages[(std::size_t) i];
+            int thinking = 0;
             for (int j = 0; j < s.count; ++j)
             {
                 const auto m = (std::size_t) s.modules[(std::size_t) j];
@@ -503,7 +504,9 @@ void RepairEngine::configureModules() noexcept
                 }
                 if (s.spectral)
                 {
-                    spectralModules[m]->configure (params, s.layout);
+                    auto own = s.layout;
+                    own.turn = worksWithNetwork ((ModuleId) m) ? thinking++ % 2 : 0;
+                    spectralModules[m]->configure (params, own);
                     slot.spectra.reset();
                 }
                 tele.active[m] = true;

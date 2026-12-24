@@ -75,7 +75,8 @@ class GridState
 {
 public:
     void prepare (const GridModel& m);
-    void reset() noexcept;
+    /** first: frames of the first step that count as heard (silence). */
+    void reset (int first = 0) noexcept;
     /** One frame. features: 121 values; pictureOfPitch: 64, if the network hears them; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
         the first for this moment and the others for those that follow: 40 gains each, [coefficients()][re, im][128] coefficients each, with
         an aid 40 shares of the first version each, 40 shares that pass untouched if it says so, and a presence for all of them. */

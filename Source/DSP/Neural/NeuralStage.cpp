@@ -37,7 +37,7 @@ void NeuralStage::setModels (const NetworkSet& set)
 
 void NeuralStage::configure (const SpectralLayout& l) noexcept
 {
-    const bool changed = l.size != layout.size || l.hop != layout.hop || l.quality != layout.quality;
+    const bool changed = l.size != layout.size || l.hop != layout.hop || l.quality != layout.quality || l.turn != layout.turn;
     layout = l;
     const int p = place (l.wanted, l.music);
     auto* const before = used;
@@ -73,7 +73,7 @@ void NeuralStage::reset() noexcept
         f.reset();
     for (auto& pair : nets)
         for (auto& n : pair)
-            n.reset();
+            n.reset (layout.turn);
     for (auto* group : { &pastRe, &pastIm, &secondRe, &secondIm, &partnerRe, &partnerIm, &rest })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);

@@ -114,7 +114,8 @@ class NetworkState
 {
 public:
     void prepare (std::shared_ptr<const NetworkModel> m);
-    void reset() noexcept;
+    /** turn: 1 to think in the other frames, if the network thinks in every second one only. */
+    void reset (int turnOf = 0) noexcept;
     [[nodiscard]] bool ready() const noexcept { return model != nullptr; }
     [[nodiscard]] const NetworkModel* get() const noexcept { return model.get(); }
 

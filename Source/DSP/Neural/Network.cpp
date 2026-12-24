@@ -473,10 +473,10 @@ void NetworkState::prepare (std::shared_ptr<const NetworkModel> m)
     reset();
 }
 
-void NetworkState::reset() noexcept
+void NetworkState::reset (int turnOf) noexcept
 {
     if (model != nullptr && model->kind == NetworkModel::Kind::Grid)
-        grid.reset();
+        grid.reset (turnOf);
     turn = 0;
     std::fill (coreState.begin(), coreState.end(), 0.0f);
     std::fill (fineState.begin(), fineState.end(), 0.0f);

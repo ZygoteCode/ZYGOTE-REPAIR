@@ -561,6 +561,52 @@ TEST_CASE ("Every kind of network answers for the frame the latency says", "[neu
         }
 }
 
+TEST_CASE ("Networks that think in every second frame take turns, and the chain stays aligned", "[neural][engine][grid]")
+{
+    // The answer for the first of its two frames comes in the frame in which a network thinks.
+    const auto model = passingNetwork (false, 0, 2, false);
+    std::array<NetworkState, 2> states;
+    const std::vector<float> silence (5 * NetworkModel::kLow, 0.0f);
+    for (int turn = 0; turn < 2; ++turn)
+    {
+        states[(size_t) turn].prepare (model);
+        states[(size_t) turn].reset (turn);
+    }
+    const float* start[2] { states[0].bandGains(), states[1].bandGains() };
+    for (int frame = 0; frame < 12; ++frame)
+        for (int turn = 0; turn < 2; ++turn)
+        {
+            auto& s = states[(size_t) turn];
+            s.run (silence.data(), silence.data());
+            CHECK ((s.bandGains() == start[turn]) == (frame % 2 != turn));
+        }
+    // Three of them one after the other: everything passes, at the latency that is reported.
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    RepairEngine engine;
+    engine.setParameters (with ({ { Param::WindOn, 1 }, { Param::WindEngine, 1 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 }, { Param::ReverbOn, 1 }, { Param::ReverbEngine, 1 }, { Param::ReverbAmount, 100 } }));
+    engine.prepare (48000.0, 256);
+    engine.setNetwork (ModuleId::DeWind, model);
+    engine.setNetwork (ModuleId::DeNoise, model);
+    engine.setNetwork (ModuleId::DeReverb, passingNetwork (false, 0, 2, true));
+    engine.applyNow();
+    engine.reset();
+    REQUIRE (engine.latency() == 1024 + 3 * 512);
+    auto left = clean, right = clean;
+    for (int at = 0; at + 256 <= n; at += 256)
+    {
+        float* io[2] { left.data() + at, right.data() + at };
+        engine.process (io, 2, nullptr, 256);
+    }
+    double error = 0.0, power = 1.0e-20;
+    for (int i = 12000; i < 47000; ++i)
+    {
+        error += std::pow ((double) left[(size_t) i] - clean[(size_t) (i - 2560)], 2.0);
+        power += std::pow ((double) clean[(size_t) (i - 2560)], 2.0);
+    }
+    CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
+}
+
 TEST_CASE ("A filter that turns with the voice adds up the frames of a partial, whatever its pitch", "[neural][engine][grid]")
 {
     const int n = 48000;

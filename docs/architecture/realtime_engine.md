@@ -49,6 +49,9 @@ La trasformata accetta ora anche i fattori 3 e 5, e a 44,1 kHz è di 960 campion
 
 La latenza di una rete in Balanced scende da 34,8 a 32,7 ms. Le sessioni della 0.1 (*Networks: Version 0.1*) tengono la trasformata di allora: 265 confronti a 44,1, 48, 88,2 e 96 kHz fra i due motori, tutti uguali bit per bit.
 
+**A turno (dalla 0.2).** In Balanced e Studio una rete pensa una volta per due frame, e lavora quindi un frame sì e uno no. Se più reti dello stesso stadio partissero insieme, tutto il lavoro cadrebbe nello stesso callback: con cinque reti,
+cinque volte il lavoro in un frame e niente nel successivo. La seconda, la quarta e così via cominciano un frame dopo: il picco si dimezza, latenza e carico medio restano quelli. Conta con i buffer piccoli.
+
 Il motore riporta zero soltanto quando la latenza è zero davvero: tutti i moduli accesi sono senza anticipo.
 
 ## Dati verso l'interfaccia

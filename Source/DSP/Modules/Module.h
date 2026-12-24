@@ -70,6 +70,7 @@ struct SpectralLayout
     Quality quality = Quality::Balanced; // of the transform
     Quality wanted = Quality::Balanced;  // as it was chosen: Studio takes the transform of Balanced where a network works
     bool music = false;                  // instruments, or a voice among them (Param::Content)
+    int turn = 0;                        // networks that think once for two frames take turns, so that two of them never think in the same one: 0 or 1
     [[nodiscard]] double hopSeconds() const noexcept { return hop / sampleRate; }
     [[nodiscard]] double binHz() const noexcept { return sampleRate / size; }
     /** Per-frame coefficient of a one-pole smoother with time constant tau. */
