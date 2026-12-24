@@ -423,7 +423,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today,
         case ModuleId::DeWind:
             s.found = text ("%s %.0f dB below the voice", r.strength > 0.45f ? "Wind" : "Low rumble", -r.removedDb);
             // The signal processing takes a part of the voice with the wind; the network can go down further.
-            set (Param::WindReduction, network ? (strong ? 34 : (clear ? 30 : 24)) : (strong ? 28 : (clear ? 20 : 14)));
+            set (Param::WindReduction, today ? (strong ? 40 : (clear ? 36 : 30)) : (network ? (strong ? 34 : (clear ? 30 : 24)) : (strong ? 28 : (clear ? 20 : 14))));
             set (Param::WindEngine, network ? 1 : 0);
             s.reason = network ? "A network that knows voices keeps them and lowers the moving air." : "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.";
             break;
