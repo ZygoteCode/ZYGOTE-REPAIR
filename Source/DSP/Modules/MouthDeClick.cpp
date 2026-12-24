@@ -318,8 +318,9 @@ void MouthDeClick::rebuild (float* const* x, int channels, int n, const ModuleCo
 {
     const auto& p = *context.params;
     const float limit = (float) (1.0 - dbToGain (-p.get (Param::MouthReduction))), strength = (float) p.unit (Param::MouthRepair) * limit;
-    // Half way at an even chance with the factory setting; the network says little between never and surely.
-    const float middle = (float) (ZR_TUNED (mrMiddle, 0.5) - ZR_TUNED (mrSpan, 0.8) * (p.unit (Param::MouthSensitivity) - 0.5));
+    // The network knows by itself what it takes from a frame; how sure it is of a click only has to say where nothing shall change at all. So the
+    // chance that opens the gate is low, and lies on the scale of odds: in rooms, where a click is smeared, it is never sure.
+    const float odds = (float) (ZR_TUNED (mrOdds, -5.0) - ZR_TUNED (mrSpan, 12.0) * (p.unit (Param::MouthSensitivity) - 0.5)), width = (float) ZR_TUNED (mrWidth, 1.2);
     float most = 0.0f;
     int busy = 0, steps = 0, done = 0;
     while (done < n)
@@ -354,7 +355,8 @@ void MouthDeClick::rebuild (float* const* x, int channels, int n, const ModuleCo
         lane.run (
             now, nullptr, channels, context.linked, context,
             [&] (SpectralFrame& f, const NeuralStage& stage) {
-                const float o = strength * (float) smoothstep (stage.presence(), middle - 0.25f, middle + 0.25f);
+                const float chance = std::clamp (stage.presence(), 1.0e-6f, 1.0f - 1.0e-6f);
+                const float o = strength * (float) smoothstep (std::log (chance / (1.0f - chance)), odds - width, odds + width);
                 double before = 1.0e-20, taken = 0.0;
                 const int count = lane.size() / 2 + 1;
                 for (int c = 0; c < f.channels; ++c)

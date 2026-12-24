@@ -942,7 +942,7 @@ TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, a
         return left;
     };
     int latency = 0;
-    const auto none = run (0.1f, 0.5f, latency);
+    const auto none = run (0.001f, 0.5f, latency);
     REQUIRE (latency == 3 * transformSize (fs) / 2);
     bool same = true;
     for (int i = latency; i < 95000; ++i)

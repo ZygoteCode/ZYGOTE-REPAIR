@@ -460,7 +460,8 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today,
         case ModuleId::MouthDeClick:
             s.found = text ("%d mouth clicks per minute", count);
             set (Param::MouthSensitivity, strong ? 60 : 50);
-            s.reason = "A small network tells tongue and lip clicks from consonants.";
+            set (Param::MouthEngine, today ? 2 : 0);
+            s.reason = today ? "A network that knows voices takes them out, and leaves the consonants." : "A small network tells tongue and lip clicks from consonants.";
             break;
         case ModuleId::DeBreath:
         {

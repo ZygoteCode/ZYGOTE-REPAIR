@@ -156,7 +156,7 @@ ZR_FLOAT  (ReverbWidth,       "reverbWidth",      "Stereo Width",           DeRe
 ZR_FLOAT  (ReverbArtifact,    "reverbArtifact",   "Artifact Control",       DeReverb, 0, 100, 60, 0, Percent)
 
 // ---- Z-MOUTH DECLICK --------------------------------------------------------------------------------
-ZR_CHOICE (MouthEngine,       "mouthEngine",      "Detector",               MouthDeClick, 0, "Neural|DSP|Neural Repair")
+ZR_CHOICE (MouthEngine,       "mouthEngine",      "Detector",               MouthDeClick, 2, "Neural|DSP|Neural Repair")
 ZR_FLOAT  (MouthSensitivity,  "mouthSensitivity", "Mouth Sensitivity",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthClicks,       "mouthClicks",      "Click Sensitivity",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthSize,         "mouthSize",        "Event Size",             MouthDeClick, 2, 60, 18, 15, Ms)
