@@ -18,15 +18,16 @@ using namespace zygote::test;
 
 TEST_CASE ("Real FFT equals the discrete Fourier transform and inverts exactly", "[core][fft]")
 {
-    for (const int n : { 32, 64, 128, 256, 1024, 2048, 4096 })
+    for (const int n : { 32, 64, 128, 256, 1024, 2048, 4096, 48, 60, 480, 900, 960, 1920, 3840 })
     {
+        INFO ("size " << n);
         RealFft fft;
         fft.prepare (n);
         const auto x = noise (n, 7u + (std::uint32_t) n, 0.8f);
         std::vector<float> re ((size_t) n / 2 + 1), im ((size_t) n / 2 + 1), y ((size_t) n);
         fft.forward (x.data(), re.data(), im.data());
         double worst = 0.0;
-        for (const int k : { 0, 1, 3, n / 8 + 1, n / 4, n / 2 - 1, n / 2 })
+        for (const int k : { 0, 1, 2, 3, 5, n / 8 + 1, n / 5, n / 4, n / 3, n / 2 - 2, n / 2 - 1, n / 2 })
         {
             std::complex<double> s;
             for (int i = 0; i < n; ++i)
@@ -48,7 +49,8 @@ TEST_CASE ("Short-time transform reconstructs perfectly at its declared latency"
     {
         int size, hop, half;
     };
-    for (const auto c : { Case { 1024, 256, 0 }, Case { 2048, 256, 0 }, Case { 1024, 64, 128 }, Case { 1024, 128, 128 }, Case { 2048, 128, 256 } })
+    for (const auto c : { Case { 1024, 256, 0 }, Case { 2048, 256, 0 }, Case { 1024, 64, 128 }, Case { 1024, 128, 128 }, Case { 2048, 128, 256 }, Case { 960, 240, 0 }, Case { 960, 60, 120 }, Case { 1920, 480, 0 },
+                          Case { 1920, 120, 240 } })
     {
         StftWindow w;
         w.design (c.size, c.hop, c.half);
@@ -75,6 +77,18 @@ TEST_CASE ("Short-time transform reconstructs perfectly at its declared latency"
         for (int i = c.size + w.latency; i < n; ++i)
             error = std::max (error, (double) std::abs (y[(size_t) i] - x[(size_t) (i - w.latency)]));
         CHECK (error < 3.0e-6);
+    }
+}
+
+TEST_CASE ("The common transform is as long at every sample rate as the networks learned it", "[core][stft]")
+{
+    for (const auto& [rate, size, before] : { std::array { 44100, 960, 1024 }, std::array { 48000, 1024, 1024 }, std::array { 88200, 1920, 2048 }, std::array { 96000, 2048, 2048 },
+                                              std::array { 176400, 3840, 4096 }, std::array { 192000, 4096, 4096 } })
+    {
+        INFO (rate << " Hz");
+        CHECK (transformSize (rate) == size);
+        CHECK (transformSize (rate, true) == before); // sessions of version 0.1
+        CHECK (std::abs (size * 48000.0 / (1024.0 * rate) - 1.0) < 0.021);
     }
 }
 

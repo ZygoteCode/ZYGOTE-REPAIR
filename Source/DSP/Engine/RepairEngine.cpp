@@ -18,7 +18,7 @@ namespace
         Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipShape,    Param::ClipMethod,   Param::ClipLookahead,
         Param::ClickMode,      Param::ClickSize,   Param::CrackleMode,      Param::PlosiveLookahead, Param::MouthSize,   Param::BreathMode,
         Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,        Param::PlosiveEngine, Param::WindEngine,
-        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,     Param::Content,
+        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,     Param::Content,         Param::Networks,
     };
 }
 
@@ -208,12 +208,9 @@ bool RepairEngine::isStructural (Param p) noexcept
     return false;
 }
 
-SpectralLayout RepairEngine::layoutFor (Quality q) const noexcept
+SpectralLayout RepairEngine::layoutFor (Quality q, bool classic) const noexcept
 {
-    int size = 1024;
-    while (size * 48000.0 < 1024.0 * fs * 0.75)
-        size *= 2;
-    const int base = size;
+    const int base = transformSize (fs, classic);
     SpectralLayout l;
     l.sampleRate = fs;
     l.quality = l.wanted = q;
@@ -232,11 +229,12 @@ void RepairEngine::prepare (double sampleRate, int maxBlockIn)
     log.reset();
 
     int maxSize = 0;
-    for (int q = 0; q < 3; ++q)
+    for (int i = 0; i < 6; ++i)
     {
-        const auto l = layoutFor ((Quality) q);
-        windows[(std::size_t) q].design (l.size, l.hop, q == 0 ? l.latency / 2 : 0);
-        ffts[(std::size_t) q].prepare (l.size);
+        const int q = i % 3;
+        const auto l = layoutFor ((Quality) q, i >= 3);
+        windows[(std::size_t) i].design (l.size, l.hop, q == 0 ? l.latency / 2 : 0);
+        ffts[(std::size_t) i].prepare (l.size);
         maxSize = std::max (maxSize, l.size);
     }
     const int bins = maxSize / 2 + 1;
@@ -517,7 +515,7 @@ void RepairEngine::configureModules() noexcept
             }
             if (s.spectral)
             {
-                banks[(std::size_t) s.bank].configure (windows[(std::size_t) s.window], ffts[(std::size_t) s.window]);
+                banks[(std::size_t) s.bank].configure (windows[windowOf (s.window)], ffts[windowOf (s.window)]);
                 referenceRing[(std::size_t) s.bank].reset();
                 listenPhase[(std::size_t) s.bank] = 0;
                 for (auto& d : sideDelay[(std::size_t) s.bank])
@@ -1001,7 +999,7 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
         {
             listenPhase[(std::size_t) s.bank] = 0;
             for (int c = 0; c < channels; ++c)
-                bank.listen (windows[(std::size_t) Quality::Balanced].analysis, c, listenRe[(std::size_t) c].data(), listenIm[(std::size_t) c].data()); // of the same size
+                bank.listen (windows[windowOf ((int) Quality::Balanced)].analysis, c, listenRe[(std::size_t) c].data(), listenIm[(std::size_t) c].data()); // of the same size
             if (channels == 2)
                 for (int k = 0; k < bins; ++k)
                 {

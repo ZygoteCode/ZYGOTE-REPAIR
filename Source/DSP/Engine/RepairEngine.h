@@ -187,7 +187,12 @@ private:
     void runSpectral (Stage& s, float* const* x, int channels, int n, const float* const* sidechain) noexcept;
     void updateCurves (const Stage& s) noexcept;
     [[nodiscard]] static bool isSpectral (ModuleId m, const ParamSet& p) noexcept;
-    [[nodiscard]] SpectralLayout layoutFor (Quality q) const noexcept;
+    [[nodiscard]] SpectralLayout layoutFor (Quality q) const noexcept { return layoutFor (q, asBefore()); }
+    [[nodiscard]] SpectralLayout layoutFor (Quality q, bool classic) const noexcept;
+    /** A session of version 0.1: its networks, and at 44.1 kHz its transform. */
+    [[nodiscard]] bool asBefore() const noexcept { return params.choice (Param::Networks) == 1; }
+    /** Where the window and the transform of a quality are. */
+    [[nodiscard]] std::size_t windowOf (int quality) const noexcept { return (std::size_t) (quality + (asBefore() ? 3 : 0)); }
     [[nodiscard]] bool worksOnSpectra (ModuleId m) const noexcept;
     [[nodiscard]] bool worksWithNetwork (ModuleId m) const noexcept;
 
@@ -205,8 +210,8 @@ private:
     std::array<std::unique_ptr<SpectralModule>, kNumModules> spectralModules;
     std::array<std::unique_ptr<Slot>, kNumModules> slots;
 
-    std::array<StftWindow, 3> windows;
-    std::array<RealFft, 3> ffts;
+    std::array<StftWindow, 6> windows; // of the three qualities, then as version 0.1 had them
+    std::array<RealFft, 6> ffts;
     std::array<NetworkSet, kNumModules> networks {};
     static constexpr int kMaxBanks = 6;
     std::array<StftBank, kMaxBanks> banks;

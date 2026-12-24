@@ -92,6 +92,39 @@ TEST_CASE ("Neighbouring spectral modules share one transform and one latency", 
     CHECK (e.latency() == 256);
 }
 
+TEST_CASE ("At 44.1 kHz and its multiples the shared transform lasts as long as at 48 kHz", "[engine][latency]")
+{
+    for (const double fs : { 44100.0, 88200.0 })
+    {
+        const int octave = fs > 50000.0 ? 2 : 1, n = 48000 * octave;
+        const auto l = voice (n, fs), r = noise (n, 9u, 0.05f);
+        for (int q = 0; q < 3; ++q)
+            for (const bool before : { false, true })
+            {
+                INFO (fs << " Hz, quality " << q << (before ? ", as version 0.1" : ""));
+                const auto p = with ({ { Param::NoiseOn, 1 }, { Param::NoiseMix, 0 }, { Param::ReverbOn, 1 }, { Param::ReverbMix, 0 }, { Param::Quality, q }, { Param::Networks, before ? 1 : 0 } });
+                RepairEngine e;
+                e.setParameters (p);
+                e.prepare (fs, 512);
+                const int size = (before ? 1024 : 960) * octave;
+                CHECK (e.latency() == (q == 0 ? size / 4 : (q == 1 ? size : 2 * size)));
+                const auto out = render (p, l, r, fs, 333);
+                CHECK (snrDb (l, out.left, 0, n) > 100.0);
+                CHECK (snrDb (r, out.right, 0, n) > 100.0);
+            }
+    }
+    // Switching while it runs: a new plan, nothing else.
+    RepairEngine e;
+    auto p = with ({ { Param::NoiseOn, 1 } });
+    e.setParameters (p);
+    e.prepare (44100.0, 512);
+    CHECK (e.latency() == 960);
+    p.set (Param::Networks, 1);
+    e.setParameters (p);
+    e.applyNow();
+    CHECK (e.latency() == 1024);
+}
+
 TEST_CASE ("Parallel lanes stay aligned whatever their latencies", "[engine][routing]")
 {
     const auto l = voice (48000, 48000.0), r = noise (48000, 5u, 0.1f);

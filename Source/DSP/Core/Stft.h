@@ -4,10 +4,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace zygote::repair
 {
+/** Length of the common transform: 21.3 ms, as the networks learned it at 48 kHz. At 44.1 kHz and its multiples a power of two lasts
+    9 % too long, and a network hears every voice slower and every partial in another place; 15/16 of it are 2 % off.
+    powerOfTwo: as in version 0.1, for sessions that have to sound as they did. */
+[[nodiscard]] inline int transformSize (double sampleRate, bool powerOfTwo = false) noexcept
+{
+    int size = 1024;
+    while (size * 48000.0 < 1024.0 * sampleRate * 0.75)
+        size *= 2;
+    const int shorter = size / 16 * 15;
+    return powerOfTwo || std::abs (shorter * 48000.0 / (1024.0 * sampleRate) - 1.0) > 0.03 ? size : shorter;
+}
+
 /** Analysis / synthesis window pair with perfect reconstruction.
     shortHalf = 0: symmetric square-root Hann windows, latency = size.
     shortHalf = M: asymmetric pair (Mauler & Martin 2007): a long analysis window that keeps the

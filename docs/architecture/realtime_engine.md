@@ -36,6 +36,19 @@ propria latenza secondo i parametri; quando stanno dopo uno stadio con latenza n
 
 Sopra 88 kHz finestre e passi raddoppiano (stessi millisecondi); De-Click e De-Crackle lavorano internamente fra 44,1 e 88,2 kHz e aggiungono 0,63 ms.
 
+**44,1 kHz e multipli (dalla 0.2).** Le reti hanno imparato a 48 kHz, su finestre di 21,3 ms. Con 1024 campioni a 44,1 kHz la finestra dura il 9 % in più: ogni voce sembra più lenta, ogni parziale cade in un altro posto.
+La trasformata accetta ora anche i fattori 3 e 5, e a 44,1 kHz è di 960 campioni (1920 a 88,2, 3840 a 176,4): 21,8 ms, il 2 % in più. Che cosa perde una rete a 44,1 kHz rispetto alle stesse 24 registrazioni a 48 kHz:
+
+| | 1024 campioni (0.1): errore, PESQ, ESTOI | 960 campioni |
+|---|---|---|
+| De-Noise, rete della 0.1 | -0,64 ± 0,17 dB, -0,061, -0,0043 | -0,18 ± 0,07 dB, -0,027, -0,0008 |
+| De-Noise, pilota della 0.2 | -0,35 ± 0,29 dB, -0,104, +0,0008 | +0,09 ± 0,12 dB, -0,032, -0,0004 |
+| De-Wind | -0,60 ± 0,11 dB, -0,063, -0,0024 | -0,06 ± 0,03 dB, -0,030, -0,0002 |
+| De-Reverb | -0,22 ± 0,06 dB, -0,059, -0,0025 | -0,06 ± 0,03 dB, -0,020, -0,0008 |
+| De-Bleed | -0,82 ± 0,35 dB, +0,000, +0,0001 | -0,22 ± 0,25 dB, -0,013, +0,0002 |
+
+La latenza di una rete in Balanced scende da 34,8 a 32,7 ms. Le sessioni della 0.1 (*Networks: Version 0.1*) tengono la trasformata di allora: 265 confronti a 44,1, 48, 88,2 e 96 kHz fra i due motori, tutti uguali bit per bit.
+
 Il motore riporta zero soltanto quando la latenza è zero davvero: tutti i moduli accesi sono senza anticipo.
 
 ## Dati verso l'interfaccia

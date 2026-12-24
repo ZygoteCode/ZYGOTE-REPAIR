@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DSP/Core/Fft.h"
+#include "DSP/Core/Stft.h"
 #include "DSP/Neural/NeuralStage.h"
 
 #include <array>
@@ -17,9 +17,7 @@ public:
     void prepare (double sampleRate, bool second)
     {
         fs = sampleRate;
-        length = 1024; // as RepairEngine::layoutFor
-        while (length * 48000.0 < 1024.0 * fs * 0.75)
-            length *= 2;
+        length = transformSize (fs);
         fft.prepare (length);
         window.resize ((std::size_t) length);
         time.assign ((std::size_t) length, 0.0f);
