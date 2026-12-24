@@ -705,6 +705,91 @@ TEST_CASE ("Networks that think in every second frame take turns, and the chain 
     CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
 }
 
+TEST_CASE ("Networks of one family hear the same recording, and the smaller answer counts", "[neural][engine][grid]")
+{
+    const int n = 48000;
+    const auto clean = voice (n, 48000.0);
+    // Networks that lower everything alike, of the kind of today.
+    const auto lowering = [] (int quality, float gain) {
+        const auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, 0, quality == 0 ? 1 : 2, false));
+        for (auto& part : m->grid.low)
+            for (auto& v : part.b)
+                v *= gain;
+        std::fill (m->grid.level.begin(), m->grid.level.end(), std::log (gain / (1.0f - gain)));
+        return std::shared_ptr<const NetworkModel> (m);
+    };
+    using Networks = std::vector<std::pair<ModuleId, std::shared_ptr<const NetworkModel>>>;
+    struct Result
+    {
+        double gain, rest;
+        int latency;
+    };
+    const auto run = [&] (const ParamSet& p, const Networks& nets) {
+        RepairEngine engine;
+        engine.setParameters (p);
+        engine.prepare (48000.0, 256);
+        for (const auto& [module, model] : nets)
+            engine.setNetwork (module, model);
+        engine.applyNow();
+        engine.reset();
+        auto left = clean, right = clean;
+        {
+            const ScopedAllocationCounter counter;
+            for (int at = 0; at + 256 <= n; at += 256)
+            {
+                float* io[2] { left.data() + at, right.data() + at };
+                engine.process (io, 2, nullptr, 256);
+            }
+            CHECK (counter.allocations() == 0);
+        }
+        double xy = 0.0, xx = 0.0, yy = 0.0;
+        for (int i = 12000; i < 47000; ++i)
+        {
+            const double x = clean[(size_t) (i - engine.latency())], y = left[(size_t) i];
+            xy += x * y;
+            xx += x * x;
+            yy += y * y;
+        }
+        return Result { xy / xx, 10.0 * std::log10 ((yy - xy * xy / xx) / yy + 1.0e-20), engine.latency() };
+    };
+    const double windLeft = 0.01 + 0.99 * 0.5, noiseLeft = std::pow (10.0, -48.0 / 20.0) * 0.75 + 0.25;
+    for (const int quality : { 0, 1, 2 })
+    {
+        INFO ("quality " << quality);
+        const Networks both { { ModuleId::DeWind, lowering (quality, 0.5f) }, { ModuleId::DeNoise, lowering (quality, 0.25f) } };
+        const auto chain = [&] (double windMix, double noiseOrder) {
+            return with ({ { Param::Quality, quality }, { Param::WindOn, 1 }, { Param::WindEngine, 1 }, { Param::WindReduction, 40 }, { commonParam (ModuleId::DeWind, Common::Mix), windMix }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 },
+                           { Param::NoiseReduction, 48 }, { commonParam (ModuleId::DeNoise, Common::Order), noiseOrder } });
+        };
+        const int alone = quality == 0 ? 256 : 1024 + 512, one = quality == 0 ? 0 : 512;
+        const auto joined = run (chain (100.0, 9.0), both);
+        CHECK (joined.latency == alone + one);
+        CHECK (joined.rest < -50.0); // both answers belong to the same moment
+        const double r = std::pow (noiseLeft / windLeft, 2.0), w = r * r / (1.0 + r * r);
+        CHECK (std::abs (joined.gain - (noiseLeft + w * (windLeft - noiseLeft))) < 0.004);
+        // The other way round the answer is the same.
+        CHECK (std::abs (run (chain (100.0, 4.0), both).gain - joined.gain) < 0.004);
+        // What is mixed with the recording is no answer: De-Noise hears it as it is, and lowers it further.
+        const auto mixed = run (chain (90.0, 9.0), both);
+        CHECK (std::abs (mixed.gain - (0.1 + 0.9 * windLeft) * noiseLeft) < 0.004);
+        CHECK (mixed.latency == joined.latency);
+        // De-Plosive has nothing left to do after De-Wind, and hands on what De-Wind has heard.
+        Networks three = both;
+        three.push_back ({ ModuleId::DePlosive, lowering (quality, 0.001f) });
+        auto p = chain (100.0, 9.0);
+        p.set (Param::PlosiveOn, 1);
+        p.set (Param::PlosiveEngine, 2);
+        const auto passed = run (p, three);
+        CHECK (passed.latency == joined.latency + one);
+        CHECK (passed.rest < -50.0);
+        CHECK (std::abs (passed.gain - joined.gain) < 0.004);
+    }
+    // The networks of version 0.1 work after each other, as they did.
+    const auto old = run (with ({ { Param::WindOn, 1 }, { Param::WindEngine, 1 }, { Param::WindReduction, 40 }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 } }),
+                          { { ModuleId::DeWind, constantNetwork (0.5f) }, { ModuleId::DeNoise, constantNetwork (0.25f) } });
+    CHECK (std::abs (old.gain - windLeft * noiseLeft) < 0.004);
+}
+
 TEST_CASE ("A filter that turns with the voice adds up the frames of a partial, whatever its pitch", "[neural][engine][grid]")
 {
     const int n = 48000;

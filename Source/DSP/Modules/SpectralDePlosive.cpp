@@ -18,7 +18,7 @@ constexpr double kPower[SpectralDePlosive::kSlopes] = { 4.0, 6.0 }; // 12 and 18
 void SpectralDePlosive::prepare (double, int maxBinsIn)
 {
     maxBins = maxBinsIn;
-    prepareNetwork (maxBins);
+    prepareNetwork (maxBins, false, true);
     shape.assign ((std::size_t) (kShapes * maxBins), 0.0f);
     for (auto* v : { &power, &burst, &gain, &clean, &alone })
         v->assign ((std::size_t) maxBins, 0.0f);
@@ -40,7 +40,7 @@ void SpectralDePlosive::configure (const ParamSet&, const SpectralLayout& l) noe
 
 void SpectralDePlosive::reset() noexcept
 {
-    stage.reset();
+    resetNetwork();
     past.fill (-90.0f);
     at = event = holdOff = quiet = 0;
     low = mid = -90.0;
@@ -213,6 +213,7 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     if (p.choice (Param::PlosiveEngine) == 2 && stage.ready())
         return processNetwork (frame);
+    workAlone();
     const auto& voice = frame.context->voice->at (frame.time);
     // Both channels hear the same mouth: one estimate from their mean power, one gain.
     std::fill (power.begin(), power.begin() + top, 0.0f);
@@ -290,12 +291,50 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
     meter.activity.store (event > 0 ? 1.0f : 0.0f, std::memory_order_relaxed);
 }
 
+/** De-Wind has worked on this signal with its network at full strength. It is the same network, and it knows bursts as well as wind. */
+static bool windHasTakenThem (const ParamSet& p) noexcept
+{
+    const auto on = [&p] (ModuleId m, Common c) { return p.on (commonParam (m, c)); };
+    const auto get = [&p] (ModuleId m, Common c) { return p.get (commonParam (m, c)); };
+    bool solo = false;
+    for (int m = 0; m < kNumModules; ++m)
+        solo = solo || (on ((ModuleId) m, Common::On) && on ((ModuleId) m, Common::Solo));
+    constexpr auto wind = ModuleId::DeWind, plosive = ModuleId::DePlosive;
+    return on (wind, Common::On) && ! on (wind, Common::Bypass) && (! solo || on (wind, Common::Solo)) && p.choice (Param::WindEngine) > 0 && p.get (Param::WindReduction) >= 20.0
+           && get (wind, Common::Mix) > 99.0 && get (wind, Common::Lane) == get (plosive, Common::Lane) && get (wind, Common::Order) < get (plosive, Common::Order);
+}
+
 /** The same moments, but the network says what is a burst and what is a voice. */
 void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const bool detector = frame.wantDetector;
     frame.wantDetector = false;
+    const bool joined = takeBefore (frame, layout.bins); // another network of the family has worked: its answer waits
+    handsOn = stage.knowsAllVoices();
+    // A second time it would only take the beginnings of words for bursts (16 recordings: PESQ +1.63 instead of +1.71).
+    if (handsOn && windHasTakenThem (p))
+    {
+        stage.pass (frame);
+        for (int c = 0; c < frame.channels; ++c)
+        {
+            float* re = frame.re[(std::size_t) c];
+            float* im = frame.im[(std::size_t) c];
+            if (joined)
+            {
+                std::copy (earlierRe (c), earlierRe (c) + layout.bins, re);
+                std::copy (earlierIm (c), earlierIm (c) + layout.bins, im);
+            }
+            if (detector)
+                for (auto* v : { re, im })
+                    std::fill (v, v + layout.bins, 0.0f);
+        }
+        event = 0;
+        share = 0.0f;
+        meter.reductionDb.store (0.0f, std::memory_order_relaxed);
+        meter.activity.store (0.0f, std::memory_order_relaxed);
+        return;
+    }
     stage.process (frame, (float) dbToGain (-p.get (Param::PlosiveReduction)));
 
     // What the network took out below four times the focus frequency, and what is left there.
@@ -368,10 +407,12 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     if (share < 0.001f)
         share = 0.0f;
 
+    if (joined)
+        joinBefore (frame, layout.bins);
     for (int c = 0; c < frame.channels; ++c)
     {
-        const float* xr = stage.originalRe (c);
-        const float* xi = stage.originalIm (c);
+        const float* xr = joined ? earlierRe (c) : stage.originalRe (c);
+        const float* xi = joined ? earlierIm (c) : stage.originalIm (c);
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
         for (int k = 0; k < layout.bins; ++k)

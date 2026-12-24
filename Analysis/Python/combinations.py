@@ -18,7 +18,7 @@ from zr.render import ROOT, Job, networks, render
 FS = 48000
 NETS = networks()
 SWITCH = {k: k + "On" for k in ("clip", "click", "crackle", "hum", "wind", "plosive", "mouth", "bleed", "noise", "reverb", "breath", "ess")}
-SETS = ["noise+reverb", "noise+ess", "noise+breath", "click+mouth", "clip+click", "wind+plosive", "bleed+reverb", "bleed+noise", "hum+noise", "noise+breath+ess+plosive+mouth+click+hum"]
+SETS = ["noise+reverb", "noise+ess", "noise+breath", "click+mouth", "clip+click", "wind+plosive", "wind+noise", "plosive+noise", "bleed+reverb", "bleed+noise", "hum+noise", "noise+breath+ess+plosive+mouth+click+hum"]
 
 
 def scene(x, kinds, seed, other):

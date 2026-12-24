@@ -90,6 +90,8 @@ struct SpectralFrame
     // Networks that were not trained for Live cannot use its lopsided window: every fourth frame they get the input of the group
     // through the window of Balanced. Null in all other frames, and where no such network works.
     std::array<const float*, kMaxChannels> listenRe { nullptr, nullptr }, listenIm { nullptr, nullptr };
+    // As the network before this one had heard the frame, if it takes sounds of the same family (NetworkModule::afterFamily). Null otherwise.
+    std::array<const float*, kMaxChannels> beforeRe { nullptr, nullptr }, beforeIm { nullptr, nullptr };
     std::int64_t time = 0;      // input-clock time of the centre of the synthesised segment
     const ModuleContext* context = nullptr;
     bool wantDetector = false;  // the module shall output its detector signal instead of the repair
@@ -114,6 +116,10 @@ public:
     [[nodiscard]] virtual int networkDelay (Quality, bool) const noexcept { return 0; }
     /** The network of this quality hears through SpectralFrame::listenRe. */
     [[nodiscard]] virtual bool networkListens (Quality, bool) const noexcept { return false; }
+    /** After processFrame(): the frame it answered as its network had heard it, for the next network of the same family (SpectralFrame::beforeRe).
+        Null: it belongs to none, or worked without a network. */
+    [[nodiscard]] virtual const float* heardRe (int) const noexcept { return nullptr; }
+    [[nodiscard]] virtual const float* heardIm (int) const noexcept { return nullptr; }
     /** Probability that a voice sounds now, as the network of the module hears it; below zero without one. */
     [[nodiscard]] virtual float voicePresence() const noexcept { return -1.0f; }
 

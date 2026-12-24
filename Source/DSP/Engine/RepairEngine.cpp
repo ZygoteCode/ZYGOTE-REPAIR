@@ -1099,6 +1099,9 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
                     std::copy (copyIm[(std::size_t) c].begin(), copyIm[(std::size_t) c].begin() + bins, waiting.im (c));
                 }
             }
+            // What a network before this one had heard is on the scale of its own input, left and right.
+            if (gi != 1.0f || encode)
+                frame.beforeRe = frame.beforeIm = { nullptr, nullptr };
             // The module always runs, so its estimates stay current while it is bypassed.
             spectralModules[m]->processFrame (frame);
             late += lag;
@@ -1132,6 +1135,13 @@ void RepairEngine::runSpectral (Stage& s, float* const* x, int channels, int n, 
                         yi[k] = (di[k] + w * (yi[k] - di[k])) * g;
                     }
                 }
+            }
+            // For the next network of the family, if this module gave its answer whole.
+            const bool whole = w == 1.0f && gi == 1.0f && go == 1.0f && ! encode && listen == Listen::Off;
+            for (int c = 0; c < kMaxChannels; ++c)
+            {
+                frame.beforeRe[(std::size_t) c] = whole && c < channels ? spectralModules[m]->heardRe (c) : nullptr;
+                frame.beforeIm[(std::size_t) c] = whole && c < channels ? spectralModules[m]->heardIm (c) : nullptr;
             }
             if (encode)
                 rotate (1.0f);

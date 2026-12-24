@@ -4,11 +4,13 @@
 #include "DSP/Modules/Module.h"
 #include "DSP/Neural/Features.h"
 #include "DSP/Neural/Network.h"
+#include "DSP/Spectral/SpectrumRing.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace zygote::repair
@@ -48,6 +50,8 @@ public:
         std::array<const float*, kMaxChannels> re { nullptr, nullptr }, im { nullptr, nullptr };
     };
     void process (SpectralFrame& frame, float limit, const Second* second = nullptr) noexcept;
+    /** The delay of process() alone: gives back the frame it would have answered, as it came. The network hears nothing meanwhile. */
+    void pass (SpectralFrame& frame) noexcept;
     /** The network that works now hears two versions. */
     [[nodiscard]] bool hasAid() const noexcept { return used != nullptr && (*used)[0].get()->hasAid(); }
 
@@ -65,6 +69,7 @@ public:
     [[nodiscard]] int lag() const noexcept { return delay; }
     /** The same in samples. */
     [[nodiscard]] int lagSamples() const noexcept { return delay * layout.hop; }
+    [[nodiscard]] float coefficient (double tauSeconds) const noexcept { return layout.coefficient (tauSeconds); }
 
 private:
     static constexpr int kHistory = NetworkModel::kMaxDelay + NetworkModel::kMaxTaps / 2 + 1; // in Live four steps of four frames, and the newest
@@ -115,13 +120,53 @@ public:
     [[nodiscard]] int networkDelay (Quality q, bool music) const noexcept override { return stage.delayFrames (q, music); }
     [[nodiscard]] bool networkListens (Quality q, bool music) const noexcept override { return stage.listens (q, music); }
     [[nodiscard]] float voicePresence() const noexcept override { return stage.ready() ? stage.presence() : -1.0f; }
+    [[nodiscard]] const float* heardRe (int channel) const noexcept override { return handsOn ? stage.originalRe (channel) : nullptr; }
+    [[nodiscard]] const float* heardIm (int channel) const noexcept override { return handsOn ? stage.originalIm (channel) : nullptr; }
 
 protected:
     /** In Live the answer of a network that was not trained for it comes 8 ms late, too late for the beginning of a sound: then the
         signal processing always works beside it. (Measured on 24 recordings: +5.4 dB together, +4.9 dB each alone.) */
     [[nodiscard]] bool networkAlone (const SpectralLayout& l) const noexcept { return l.quality != Quality::Live || stage.madeForLive(); }
-    /** In prepare(). */
-    void prepareNetwork (int maxBinsIn, bool second = false);
+    /** In prepare() and reset(). family: the module works after others of its family (afterFamily). */
+    void prepareNetwork (int maxBinsIn, bool second = false, bool family = false);
+    void resetNetwork() noexcept;
+    /** A frame without the network, or with one that belongs to no family. */
+    void workAlone() noexcept
+    {
+        handsOn = false;
+        waiting = 0;
+    }
+
+    /** De-Wind, De-Plosive and De-Noise take sounds of one family: gusts, bursts, noise. The network of each knows those of the others as well. What
+        the first of them leaves is no recording any more, and the next one takes the traces for something: with wind and noise together PESQ +1.09
+        after each other, +1.31 for De-Noise alone. So the next network hears the recording as the one before had heard it, and of the two answers the
+        smaller one counts: +1.35. (Defects of different kinds, a room and noise, are better off one after the other.)
+        work(): the module with its network, on the frame. */
+    template <typename Work>
+    void afterFamily (SpectralFrame& frame, int bins, Work&& work) noexcept
+    {
+        const bool joined = takeBefore (frame, bins);
+        handsOn = stage.knowsAllVoices();
+        if (! joined)
+        {
+            work();
+            return;
+        }
+        const bool detector = std::exchange (frame.wantDetector, false);
+        work();
+        frame.wantDetector = detector;
+        joinBefore (frame, bins);
+        finish (frame, bins, { earlierRe (0), earlierRe (1) }, { earlierIm (0), earlierIm (1) });
+    }
+    /** If a network of the family has worked on this frame, its answer waits, and the recording as it had heard it takes the place of the frame. False if
+        there was none, or if its answer to the frame that comes out now is not at hand yet. */
+    bool takeBefore (SpectralFrame& frame, int bins) noexcept;
+    /** The waiting answer, at the time of the frame that comes out now. */
+    [[nodiscard]] const float* earlierRe (int channel) noexcept { return answers.re (channel, stage.lag()); }
+    [[nodiscard]] const float* earlierIm (int channel) noexcept { return answers.im (channel, stage.lag()); }
+    /** Where one of the two answers leaves clearly less it counts almost alone, where they agree their mean. Judged by the power of every bin over ten
+        milliseconds: in a single frame, before any overlap, a bin fluctuates, and the smaller of two would always be too small. */
+    void joinBefore (SpectralFrame& frame, int bins) noexcept;
     /** The answer of the network replaces the frame, limited to `reductionDb`; meters, and the detector output if wanted. */
     void answer (SpectralFrame& frame, int bins, double reductionDb) noexcept;
 
@@ -190,6 +235,7 @@ protected:
     void finish (SpectralFrame& frame, int bins, const std::array<const float*, kMaxChannels>& originalRe, const std::array<const float*, kMaxChannels>& originalIm) noexcept;
 
     NeuralStage stage;
+    bool handsOn = false; // the next network of the family may hear what this one has heard
 
 private:
     void multiply (SpectralFrame& frame, int bins, float share) noexcept;
@@ -198,5 +244,8 @@ private:
     std::array<std::vector<float>, kMaxChannels> netRe, netIm;
     std::array<std::vector<float>, kMaxChannels> leftPower, fullPower; // power after and before the DSP, averaged over neighbours and the last frames
     std::vector<float> running;
+    SpectrumRing answers; // of the network before, waiting for the one of this module
+    std::array<std::vector<float>, kMaxChannels> answerPower, waitingPower;
+    int waiting = 0; // frames in it, one after the other
 };
 } // namespace zygote::repair

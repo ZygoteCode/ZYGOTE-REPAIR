@@ -22,7 +22,7 @@ namespace
 
 void DeNoise::prepare (double sampleRate, int maxBinsIn)
 {
-    prepareNetwork (maxBinsIn);
+    prepareNetwork (maxBinsIn, false, true);
     fs = sampleRate;
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
@@ -89,7 +89,7 @@ void DeNoise::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 
 void DeNoise::reset() noexcept
 {
-    stage.reset();
+    resetNetwork();
     for (auto& c : state)
     {
         std::fill (c.lambda.begin(), c.lambda.end(), 0.0f);
@@ -493,9 +493,12 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
     const int mode = p.choice (Param::NoiseMode);
     const double reduction = p.get (Param::NoiseReduction);
     if (mode < Neural || ! stage.ready())
-        repair (frame);
-    else
     {
+        workAlone();
+        repair (frame);
+        return;
+    }
+    afterFamily (frame, bins, [&] {
         // To the network of version 0.1 a whisper is close to noise. The signal processing does not care about pitch: it takes over as soon as the
         // shared analysis knows that somebody whispers. The networks after it know whispers better than the signal processing does (+6.2 dB against
         // +2.9), and the analysis sometimes hears whispering in loud noise, which cost 2.7 dB there.
@@ -519,7 +522,7 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
         shares.unsure = std::max (shares.unsure, whisper);
         shares.sure = std::max (shares.sure, whisper);
         beside (frame, bins, reduction, shares, [this] (SpectralFrame& f) { repair (f); });
-    }
+    });
 }
 
 void DeNoise::repair (SpectralFrame& frame) noexcept

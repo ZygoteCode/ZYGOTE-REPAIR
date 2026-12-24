@@ -179,6 +179,23 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
     }
 }
 
+void NeuralStage::pass (SpectralFrame& frame) noexcept
+{
+    if (used == nullptr)
+        return;
+    at = (at + 1) % kHistory;
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        float* re = frame.re[i];
+        float* im = frame.im[i];
+        std::copy (re, re + layout.bins, pastRe[i].begin() + (std::ptrdiff_t) at * maxBins);
+        std::copy (im, im + layout.bins, pastIm[i].begin() + (std::ptrdiff_t) at * maxBins);
+        std::copy (frameRe (c, delay), frameRe (c, delay) + layout.bins, re);
+        std::copy (frameIm (c, delay), frameIm (c, delay) + layout.bins, im);
+    }
+}
+
 void NeuralStage::spare (const float* r, const float* w, float limit, int c, float* yr, float* yi) const noexcept
 {
     const float* xr = frameRe (c, delay);
@@ -319,8 +336,12 @@ void NeuralStage::apply (const NetworkState& answer, const float* g40, const flo
     }
 }
 
-void NetworkModule::prepareNetwork (int maxBinsIn, bool second)
+void NetworkModule::prepareNetwork (int maxBinsIn, bool second, bool family)
 {
+    answers.prepare (family ? maxBinsIn : 0, NetworkModel::kMaxDelay + 1);
+    for (auto* group : { &answerPower, &waitingPower })
+        for (auto& v : *group)
+            v.assign ((std::size_t) (family ? maxBinsIn : 0), 0.0f);
     stage.prepare (maxBinsIn, second);
     for (auto* group : { &netRe, &netIm })
         for (auto& v : *group)
@@ -329,6 +350,73 @@ void NetworkModule::prepareNetwork (int maxBinsIn, bool second)
         for (auto& v : *group)
             v.assign ((std::size_t) maxBinsIn, 0.0f);
     running.assign ((std::size_t) (2 * maxBinsIn + 2), 0.0f);
+}
+
+void NetworkModule::resetNetwork() noexcept
+{
+    stage.reset();
+    answers.reset();
+    for (auto* group : { &answerPower, &waitingPower })
+        for (auto& v : *group)
+            std::fill (v.begin(), v.end(), 0.0f);
+    workAlone();
+}
+
+bool NetworkModule::takeBefore (SpectralFrame& frame, int bins) noexcept
+{
+    if (frame.beforeRe[0] == nullptr || ! stage.knowsAllVoices())
+    {
+        waiting = 0;
+        return false;
+    }
+    answers.advance();
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        std::copy (frame.re[i], frame.re[i] + bins, answers.re (c));
+        std::copy (frame.im[i], frame.im[i] + bins, answers.im (c));
+        std::copy (frame.beforeRe[i], frame.beforeRe[i] + bins, frame.re[i]);
+        std::copy (frame.beforeIm[i], frame.beforeIm[i] + bins, frame.im[i]);
+    }
+    waiting = std::min (waiting + 1, 1 << 20);
+    return waiting > stage.lag();
+}
+
+void NetworkModule::joinBefore (SpectralFrame& frame, int bins) noexcept
+{
+    const float keep = stage.coefficient (0.0104), fresh = 1.0f - keep;
+    const bool apart = stage.isApart();
+    for (int d = 0; d < (apart ? 2 : 1); ++d)
+    {
+        const int from = apart ? d : 0, to = apart ? d + 1 : frame.channels;
+        float* mine = answerPower[(std::size_t) d].data();
+        float* other = waitingPower[(std::size_t) d].data();
+        for (int k = 0; k < bins; ++k)
+        {
+            float a = 0.0f, b = 0.0f;
+            for (int c = from; c < to; ++c)
+            {
+                const float yr = frame.re[(std::size_t) c][k], yi = frame.im[(std::size_t) c][k], lr = earlierRe (c)[k], li = earlierIm (c)[k];
+                a += yr * yr + yi * yi;
+                b += lr * lr + li * li;
+            }
+            mine[k] = keep * mine[k] + fresh * a;
+            other[k] = keep * other[k] + fresh * b;
+        }
+        for (int c = from; c < to; ++c)
+        {
+            float* re = frame.re[(std::size_t) c];
+            float* im = frame.im[(std::size_t) c];
+            const float* lr = earlierRe (c);
+            const float* li = earlierIm (c);
+            for (int k = 0; k < bins; ++k)
+            {
+                const float m = mine[k] + 1.0e-20f, o = other[k] + 1.0e-20f, r = m / o, w = r * r / (1.0f + r * r); // share of the answer before
+                re[k] += w * (lr[k] - re[k]);
+                im[k] += w * (li[k] - im[k]);
+            }
+        }
+    }
 }
 
 void NetworkModule::answer (SpectralFrame& frame, int bins, double reductionDb) noexcept

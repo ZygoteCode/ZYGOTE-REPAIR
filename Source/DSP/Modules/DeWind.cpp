@@ -14,7 +14,7 @@ constexpr int kRatioWindow = 512; // values, 10.7 ms apart
 
 void DeWind::prepare (double, int maxBinsIn)
 {
-    prepareNetwork (maxBinsIn);
+    prepareNetwork (maxBinsIn, false, true);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
     for (auto& c : state)
@@ -54,7 +54,7 @@ void DeWind::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 
 void DeWind::reset() noexcept
 {
-    stage.reset();
+    resetNetwork();
     for (auto& c : state)
     {
         for (auto* v : { &c.average, &c.memoryRe, &c.memoryIm, &c.pastPower, &c.nowPower, &c.historyRe, &c.historyIm, &c.tonal, &c.wind, &c.clean })
@@ -299,17 +299,21 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     const int engine = p.choice (Param::WindEngine);
     if (engine == 0 || ! stage.ready())
+    {
+        workAlone();
         repair (frame);
-    else if (engine == 1 && networkAlone (layout))
-    {
-        answer (frame, bins, p.get (Param::WindReduction));
-        meter.value.store (0.0f, std::memory_order_relaxed); // a network does not tell the level of the wind
+        return;
     }
-    else
-    {
+    afterFamily (frame, bins, [&] {
+        if (engine == 1 && networkAlone (layout))
+        {
+            answer (frame, bins, p.get (Param::WindReduction));
+            meter.value.store (0.0f, std::memory_order_relaxed); // a network does not tell the level of the wind
+            return;
+        }
         const Shares shares { (float) ZR_TUNED (hyWindUnsure, 0.2), (float) ZR_TUNED (hyWindSure, 0.8), (float) ZR_TUNED (hyWindRange, 4.0) };
         beside (frame, bins, p.get (Param::WindReduction), stage.knowsAllVoices() ? trustedShares() : shares, [this] (SpectralFrame& f) { repair (f); });
-    }
+    });
 }
 
 void DeWind::repair (SpectralFrame& frame) noexcept
