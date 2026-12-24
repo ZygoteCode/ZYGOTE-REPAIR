@@ -20,6 +20,8 @@ La 0.1 aveva una rete per compito, uguale per tutte le qualità. La 0.2 ne ha un
 | Balanced | larghezza 96, cinque blocchi (dal terzo solo sotto 6 kHz), un passo ogni 10,7 ms per due frame | 10,7 ms | 1,6 miliardi, 1,9 milioni di pesi |
 | Studio | la Balanced più cinque blocchi che guardano avanti | 64 ms | 2,9 miliardi, 2,5 milioni di pesi |
 
+La struttura per Studio è pronta, ma le due reti addestrate non sono entrate nella 0.2: più avanti si legge perché. Studio usa quelle di Balanced.
+
 ## Due strade nel piano tempo-frequenza
 
 Il frame si taglia in 32 parti: quattro bin l'una fino a 3 kHz, otto fino a 6 kHz, sopra gruppi delle 40 bande. In ogni blocco una GRU corre lungo il tempo, **la stessa per tutte le parti**, e una coppia di GRU corre lungo le parti, in su e in giù
@@ -154,6 +156,54 @@ cd ML
 ```
 
 Parte solo a mano. Un file vuoto `ML/runs/stop` ferma tutto al passo successivo, con tutto salvato; lo stesso comando riprende da lì. Una rete che si rompe (driver che riparte, un gioco che prende la memoria) lascia il posto alle altre e riprova dopo, fino a sette volte, ogni volta da dov'era. La prima rete parte dai pesi del pilota.
+
+## Che cosa ne è uscito nella 0.2
+
+Una notte, 24 dicembre 2026, dalle 00:44 alle 11:13: tredici reti in 625 minuti, senza interruzioni. Misurate nel motore del plug-in su 24 registrazioni per riga, con voci (PTDB-TUG e lettori LibriVox in sei lingue), rumori e stanze che nessun addestramento
+ha visto. I riferimenti sono senza il rimbombo degli studi, che nessuno deve essere giudicato per aver tolto. Errore in dB, PESQ, ESTOI rispetto all'ingresso:
+
+| Rete | Minuti | Passi | 0.1: errore dB, PESQ, ESTOI | 0.2 |
+|---|---|---|---|---|
+| De-Noise | 240 | 59620 | +7,3 / +1,03 / +0,053 | +8,9 / +1,45 / +0,082 |
+| De-Reverb | 45 | 10720 | +4,1 / +1,07 / +0,102 | +4,6 / +1,23 / +0,116 |
+| De-Clip | 50 | 12140 | +8,1 / +1,63 / +0,075 | +10,2 / +1,80 / +0,089 |
+| De-Bleed, con side-chain | 25 | 5620 | +13,2 / +2,16 / +0,206 | +15,8 / +2,31 / +0,218 |
+| De-Bleed, senza | 25 | 5620 | +1,8 / +0,43 / +0,046 | +3,5 / +0,63 / +0,078 |
+| De-Wind, vento registrato | 35 | 8260 | +1,2 / +0,10 / +0,017 | +7,6 / +1,11 / +0,172 |
+| De-Wind, vento calcolato | 35 | 8260 | +10,9 / +1,49 / +0,065 | +11,6 / +1,64 / +0,073 |
+| De-Plosive | 35 | 8260 | +17,2 / +1,28 / +0,024 | +18,0 / +1,57 / +0,028 |
+| Mouth De-Click | 15 | 3600 | -0,6 / +0,26 / -0,001 | +0,7 / +0,37 / 0,000 |
+| De-Noise, Live | 80 | 18720 | +3,7 / +0,48 / +0,021 | +6,8 / +0,99 / +0,058 |
+| De-Reverb, Live | 20 | 5180 | +2,9 / +0,73 / +0,081 | +3,3 / +0,89 / +0,094 |
+| De-Wind, Live, vento registrato | 20 | 4540 | +1,0 / +0,13 / +0,014 | +5,4 / +0,70 / +0,106 |
+| De-Wind, Live, vento calcolato | 20 | 4540 | +6,2 / +0,89 / +0,038 | +9,5 / +1,27 / +0,055 |
+| De-Plosive, Live | 20 | 4540 | +11,7 / +0,82 / +0,018 | +15,0 / +1,37 / +0,024 |
+| De-Bleed, Live | 15 | 3280 | +4,3 / +1,25 / +0,136 | +9,7 / +1,46 / +0,179 |
+| De-Noise, Studio | 40 | 11500 | +7,3 / +1,03 / +0,053 | +8,9 / +1,42 / +0,082 |
+| De-Reverb, Studio | 20 | 5820 | +4,1 / +1,07 / +0,102 | +4,6 / +1,23 / +0,118 |
+| De-Reverb, strumenti | 20 | 4860 | 0,0 / +0,01 / -0,010 | +0,4 / +0,22 / +0,025 |
+
+**Undici reti sono entrate.** Nessuna è peggiore della 0.1 in una delle tre misure. Le situazioni difficili di `stress.py` (De-Noise, Balanced): meno voce persa della 0.1 in 15 casi su 16; nel sedicesimo, voci da studio, l'8,1 % invece del 7,4 %.
+Risate e tosse da sole: ne perde il 52 % invece del 67 %. Meglio, non risolto.
+
+**Le due reti per Studio sono rimaste fuori.** Partivano dai pesi di quelle di Balanced, con cinque blocchi in più che guardano 64 ms avanti. Il passo pieno per il primo terzo del tempo ha disfatto ciò che era già imparato: De-Noise partiva da
+0,225 di validazione, dopo mille passi stava a 0,252, e quaranta minuti sono bastati solo a tornare a 0,228. Nel plug-in valgono quanto quelle di Balanced, con 53 ms di latenza e due terzi di calcolo in più. La media delle due, De-Noise: +0,1 dB. La prossima volta:
+passo cinque volte più piccolo sui blocchi che sanno già, pieno solo su quelli nuovi. Chi parte da un'altra rete per un compito **diverso** (vento, rientri, clipping, bocca) con il passo pieno impara bene.
+
+**Strumenti.** Con *Content: Music* fino alla 0.1 De-Reverb lavorava solo con l'elaborazione del segnale, che alla musica non dava niente. La rete nuova (20 minuti, partita da quella per le voci) è il primo motore del plug-in che toglie una stanza a uno strumento e migliora
+tutte e tre le misure. Resta il compito in cui si guadagna meno: +0,4 dB in media, e cinque registrazioni su 24 ne escono un poco peggio nell'errore, al massimo di 0,8 dB (prima dieci, al massimo di 1,3 dB). In Live non c'è: lì lavora ancora la sola elaborazione del segnale.
+
+**Regole tarate dopo, sulle reti finite** (scene di taratura, mai quelle della tabella):
+
+| Che cosa | Prima | Dopo |
+|---|---|---|
+| De-Noise, riduzione predefinita da 20 a 40 dB | +7,5 dB, +1,06, +0,074 | +8,0 dB, +1,30, +0,079 |
+| De-Reverb, coda da 18 a 30 dB | +3,8 dB, +0,89, +0,131 | +4,0 dB, +1,04, +0,135 |
+| De-Clip, soluzione più lunga e margine più stretto | +10,2 dB, +1,53, +0,085 | +10,8 dB, +1,59, +0,087 |
+| Mouth De-Click, soglia sulle probabilità relative | +0,1 dB, +0,18 | −0,5 dB, +0,28 |
+| lo stesso, nelle stanze | −0,4 dB, 0,00 | −1,4 dB, +0,15 |
+| De-Wind e De-Noise insieme | +12,7 dB, +1,09, +0,094 | +12,9 dB, +1,35, +0,094 |
+| De-Noise a 44,1 kHz, bande sui bin dell'addestramento | +8,6 dB, +1,41, +0,082 | +9,0 dB, +1,44, +0,082 |
 
 ## Perdita
 

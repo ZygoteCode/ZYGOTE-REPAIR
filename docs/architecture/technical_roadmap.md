@@ -29,6 +29,9 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 | M20 | ottimizzazione del costo | fatto quanto serve (nuclei SSE2/AVX2, trasformata comune) |
 | M21 | compatibilità con gli host | parziale: host di prova, nessuna DAW reale |
 | M22 | versione 0.1.0 | fatto |
+| M23 | reti nuove, addestrate in una notte (625 minuti): Balanced e Live, De-Clip e bocca, strumenti; confronto allargato con dieci prodotti | fatto: [addestramento](../machine_learning/training_strategy.md) |
+| M24 | reti a 44,1-192 kHz come a 48, a turno, e insieme quando sono della stessa famiglia | fatto: [motore](realtime_engine.md), [inferenza](neural_inference.md) |
+| M25 | versione 0.2.0 | fatto |
 
 ## Decisioni prese e perché
 
@@ -41,15 +44,18 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 ## Problemi noti
 
 - Nessuna prova d'ascolto con un gruppo di persone e nessuna prova in una DAW reale finora. Il materiale per l'ascolto cieco è pronto ([listening_tests](../validation/listening_tests.md)).
-- Vento ed esplosive sono stati misurati con turbolenza sintetica di due tipi, mai con vento registrato dal vero.
-- Il gate cieco di De-Bleed non distingue i colpi acuti dalle consonanti: senza side-chain conviene la rete.
-- In *Live* De-Bleed con riferimento rende meno (finestra asimmetrica), e ogni rete ha bisogno del DSP accanto.
-- Mouth De-Click aiuta poco in stanze riverberanti: la coda del click non è più un click.
-- Togliere una sala dalla musica rende poco (+0,5…+0,7 dB); in musica con cassa De-Wind e De-Plosive non vanno usati.
+- **Studio** usa le reti di Balanced: le due addestrate per guardare 64 ms avanti non rendevano di più.
+- De-Noise perde metà di una risata o di una tosse che sta da sola.
+- De-Clip, tagli pesanti (6 dB): sull'intelligibilità un concorrente resta avanti. De-Noise: davanti c'è solo un modello molto più grande che lavora fuori linea sulla scheda video.
+- Mouth De-Click nelle stanze aiuta (PESQ +0,15), ma la metà che all'asciutto.
+- De-Click scambia di rado un colpo di voce fortissimo per un click.
+- Le esplosive sono state misurate solo con turbolenza sintetica di due tipi; il vento anche con registrazioni vere.
+- Senza side-chain De-Bleed non distingue due voci alla stessa distanza.
+- Togliere una stanza alla musica rende poco (+0,4 dB, PESQ +0,22), e solo in Balanced e Studio. In musica con cassa De-Wind e De-Plosive non vanno usati.
 
-## Dopo la 0.1.0
+## Dopo la 0.2.0
 
 1. Prove d'ascolto, poi correzioni dove l'orecchio smentisce le misure.
 2. Prove nelle DAW più usate.
-3. Vento vero, voci di altre lingue, più rumori: i dati contano più di altre ore di addestramento.
-4. Una rete per il clipping, dove un concorrente ha un PESQ migliore nonostante un errore più alto.
+3. Reti Studio con un passo più piccolo sui blocchi già addestrati, e più tempo.
+4. Risate, tosse e pianto: più scene in cui stanno da soli.

@@ -86,6 +86,10 @@ def load(name, rounded=True, file="best.pt"):
     return net.eval(), s
 
 
+# The rooms every network of this version was trained in, voices and instruments alike (prepare.py).
+ROOMS = "MOTUS, TH Koeln, HOMULA-RIR, Multi Room Transition, a conference room, Arni (CC BY 4.0), Aachen AIR 1.4 (MIT), and computed ones"
+
+
 @torch.no_grad()
 def pack(name, count=48, to=None):
     net, s = load(name)
@@ -101,7 +105,7 @@ def pack(name, count=48, to=None):
     measured = RUNS / last / "benchmark.txt"  # what the finished network was measured to do in the plug-in; without it the plug-in says so
     benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-2{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": 2, "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
-                    "precision": "float16", "data": run["data"], "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
+                    "precision": "float16", "data": run["data"], "rooms": ROOMS, "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
                     "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
     out = bytearray(b"ZRN2" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net))
     weights = len(out)

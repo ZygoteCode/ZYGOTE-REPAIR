@@ -2,32 +2,67 @@
 
 ## Dove sta la rete
 
-Una rete non è un effetto a parte: è un modo in cui un modulo spettrale calcola il suo risultato. De-Noise, De-Reverb, De-Wind,
-De-Plosive e De-Bleed hanno un motore DSP e, se il modello c'è, uno neurale e uno ibrido. La rete vive **dentro lo stadio spettrale
-comune**, quindi usa la stessa trasformata degli altri moduli: niente seconda analisi, niente latenza in più oltre al suo anticipo.
+Una rete non è un effetto a parte: è un modo in cui un modulo calcola il suo risultato. Ci sono due posti.
+
+**Dentro lo stadio spettrale comune** (De-Noise, De-Reverb, De-Wind, De-Plosive, De-Bleed). La rete usa la stessa trasformata degli altri moduli: niente seconda analisi, niente latenza oltre al suo anticipo.
 
 ```
 finestra 1024, passo 256 -> [vento] -> [esplosive] -> [riverbero] -> [rumore] -> uscita
                               rete o DSP, frame per frame
 ```
 
-Un modulo con rete chiede la finestra Balanced e il passo di 256 campioni: su quelli è addestrata.
+**In una corsia propria** (`NeuralLane`: De-Clip e Mouth De-Click). Questi moduli lavorano sul tempo, campione per campione. La corsia fa finestre, trasformata e ritorno solo per la rete, e il modulo prende dal risultato quello che gli
+serve: De-Clip soltanto i campioni tagliati, Mouth De-Click soltanto dove la rete è sicura che ci sia un rumore di bocca. Il resto esce bit per bit com'era.
+
+## Una rete per qualità
+
+| Posto | Rete | Anticipo oltre alla finestra |
+|---|---|---|
+| Live | addestrata nella catena di Live: finestra lunga che finisce ripida, frame ogni 64 campioni | nessuno |
+| Balanced | una risposta ogni 10,7 ms per due frame | 10,7 ms |
+| Studio | la stessa di Balanced | 10,7 ms |
+| Musica | solo De-Reverb: strumenti invece di voci | 10,7 ms |
+
+Una qualità senza rete propria usa quella di Balanced. In Live, senza, lavora il DSP. Il motore accetta anche una rete propria per Studio, con cinque blocchi in più che guardano 64 ms avanti: due sono state addestrate, De-Noise e De-Reverb, e nel plug-in
+valevano quanto quelle di Balanced (+8,9 e +4,6 dB) con 53 ms di latenza in più. Sono rimaste fuori: [perché](../machine_learning/training_strategy.md).
+
+**Una sola rete alla volta.** In prova rispondevano in due: la media di due reti addestrate in modo diverso sbaglia meno di ciascuna, finché sono brave uguali. La rete della 0.1 accanto al secondo pilota rendeva 0,9 dB in più; accanto a
+quelle addestrate per intero nulla (De-Noise +8,26 contro +8,25 dB, PESQ +1,26 contro +1,28; De-Reverb +4,04 contro +3,97 dB, PESQ +1,01 contro +1,04; De-Bleed +8,54 contro +8,76 dB), e costava due terzi di calcolo in più. È stata tolta.
+
+**Reti della stessa famiglia [originale].** Raffiche, colpi d'aria e rumore si assomigliano, e la rete di ogni modulo conosce anche gli altri due. In fila, la seconda sentiva ciò che la prima aveva lasciato: non più una
+registrazione, ma tracce, che prendeva per qualcosa. Con vento e rumore insieme De-Wind e poi De-Noise facevano PESQ +1,09, De-Noise da solo +1,31. Ora la seconda rete sente la registrazione come l'aveva sentita la prima, e
+delle due risposte conta la più bassa, bin per bin. Su un frame grezzo, prima della sovrapposizione, un bin oscilla, e il più piccolo di due sarebbe sempre troppo piccolo: decidono le potenze P₁ (De-Wind) e P₂ (De-Noise) su
+dieci millisecondi, con peso P₂² / (10 P₁² + P₂²) alla risposta di De-Wind. Il 10 è la fiducia nella rete di De-Noise, che ha sentito ogni tipo di rumore per quattro ore: quella del vento prevale dove toglie nettamente di più.
+
+| 12 registrazioni ciascuno, PESQ | De-Wind da solo | De-Noise da solo | in fila | insieme |
+|---|---|---|---|---|
+| vento e rumore | +0,94 | +1,31 | +1,09 | **+1,35** |
+| solo vento | **+1,76** | +1,51 | +1,44 | +1,54 |
+| solo rumore | +0,57 | **+1,35** | +1,22 | +1,33 |
+| strada con vento leggero | +0,51 | **+1,47** | +1,26 | +1,46 |
+| all'aperto con vento | +0,68 | **+1,47** | +1,17 | +1,44 |
+| vento forte in una stanza tranquilla | +1,22 | +1,31 | +1,22 | **+1,38** |
+
+De-Plosive dopo De-Wind lascia passare: è la stessa rete, e i colpi li ha già tolti. Da solo passa a De-Noise il suo risultato e basta: fuori da un colpo la registrazione è intatta. Vale solo se il primo modulo dà la sua risposta intera (Mix al 100 %, guadagni a zero, non in Mid/Side), e solo per le reti della 0.2. Difetti di
+specie diversa restano in fila, perché rendono di più: stanza e poi rumore +3,9 contro +3,6 dB, rientri e poi rumore +12,3 contro +10,2.
 
 ## Un frame
 
 1. 40 bande di potenza; volume corrente e pavimento corrente per banda; quanto ogni banda conserva la fase da una finestra all'altra;
-2. i 128 bin più bassi divisi per il loro livello recente;
+2. i 128 bin più bassi divisi per il loro livello recente, e il loro livello;
 3. la rete avanza di un passo e aggiorna la sua memoria;
-4. guadagni per banda sul frame da restituire, e sotto 6 kHz un filtro complesso sugli ultimi cinque frame;
+4. guadagni per banda sul frame da restituire, e sotto 6 kHz un filtro complesso su cinque frame, con quello da restituire in mezzo se la latenza lo permette;
 5. la riduzione massima e le altre manopole del modulo valgono anche qui.
 
-In *Balanced* l'uscita appartiene al frame di due passi prima (10,7 ms): la rete sente già un po' di ciò che segue. In *Live* appartiene al
-frame più nuovo. La latenza dichiarata all'host comprende tutto: 256 campioni in Live, 1536 in Balanced (1024 della trasformata più due passi).
+**Reti che ascoltano due registrazioni.** De-Reverb e De-Clip hanno un DSP che risolve una parte del problema con la matematica giusta. La rete sente il suo risultato e la registrazione com'era, e prende da entrambi: un coefficiente in più per bin,
+una quota in più per banda.
 
 ## Motore
 
-`Network` contiene i pesi (condivisi fra tutte le istanze del plug-in), `NeuralStage` la memoria di un'istanza. Pesi a 8 bit, somme intere,
-nuclei SSE2 e AVX2 scelti all'avvio, risultati identici. Nessuna allocazione dopo `prepare()`. Una rete costa circa il 5 % di un core.
+`Network` contiene i pesi, condivisi fra tutte le istanze del plug-in; `NeuralStage` la memoria di un'istanza. Due strutture: quella della 0.1 (GRU larghe, pesi a 8 bit, somme intere) e quella della 0.2 (`Grid`: la stessa GRU piccola per ogni parte dello
+spettro). Nuclei SSE2 e AVX2 scelti all'avvio. Nessuna allocazione dopo `prepare()`.
+
+I prodotti fra una matrice e tutte le parti insieme (`spread`) tengono in registro due vettori per sei righe; quelli della GRU che corre lungo le parti (`columns`) scorrono le colonne. Così i pesi restano nella cache più vicina.
 
 ## Se qualcosa manca
 
@@ -35,51 +70,15 @@ nuclei SSE2 e AVX2 scelti all'avvio, risultati identici. Nessuna allocazione dop
 |---|---|
 | modello assente o corrotto | il modulo usa il DSP, la vista Models dice perché |
 | processore senza AVX2 | versione SSE2, stesso risultato, più lenta |
-| frequenza diversa da 48 kHz | le bande si ricalcolano in hertz sulla trasformata attuale |
+| frequenza diversa da 48 kHz | a 44,1 kHz e multipli la trasformata è di 960 campioni (o multipli): tempi entro il 2 %, e le bande restano sui bin dell'addestramento; a 96 e 192 kHz la trasformata raddoppia, e di ciò che sta sopra i 24 kHz la rete non sente nulla |
 | cambio di motore durante l'ascolto | dissolvenza verso l'originale, nuovo piano, ritorno |
 | taglio, gate, silenzio digitale | la rete aspetta: pavimento e memoria restano quelli di prima, e ripartono con il suono |
+| voce mono su traccia stereo, moduli per canale | una rete sola, finché i due canali sono uguali; quando si separano la seconda parte da ciò che la prima ha sentito |
 
-L'ultima riga vale mezzo decibel: senza, dopo ogni silenzio il pavimento di rumore restava per molti secondi quello degli zeri, e ogni riproduzione comincia da un silenzio.
+La riga del silenzio vale mezzo decibel: senza, dopo ogni silenzio il pavimento di rumore restava per molti secondi quello degli zeri, e ogni riproduzione comincia da un silenzio.
 
 Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede un modello completo o nessuno.
 
-## Accanto, non al posto
+## Sessioni della 0.1
 
-Rete e DSP sbagliano in modo diverso. Il DSP non inventa e non rovina una voce che conosce male, ma non riconosce i rumori che cambiano; la
-rete il contrario. Nelle modalità *Hybrid* i due risultati si combinano nello stesso frame.
-
-**Quando la rete da sola.** Una rete ben addestrata sbaglia meno della media con il DSP. In De-Noise, su quattordici tipi di rumore quasi tutti mai sentiti in
-addestramento, *Neural* porta il PESQ a +1,17, *Hybrid* a +1,03, il DSP a +0,63: per questo *Neural* è la scelta di fabbrica. *Hybrid* è la mano prudente: ciò che non è né voce né
-rumore stazionario (risate, effetti, musica di fondo) scende al massimo di pochi dB, perché lì il DSP non toglie nulla e il suo voto conta di più.
-
-**Quando una sopra l'altro.** De-Reverb è l'eccezione. La predizione lineare toglie parte della stanza *con la sua fase*, cosa che una rete di guadagni non può fare: qui le due risposte non si mediano, si
-moltiplicano ([formulazione, 9.4](../mathematics/dsp_formulation.md)). Su 18 scene: DSP +2,3 dB, rete +3,1, insieme **+3,9** (PESQ +0,44, +0,77, +0,93). È la scelta di fabbrica.
-
-**Vento ed esplosive.** Qui la rete vince da sola. Su 20 scene di taratura (12 di vento, 8 di esplosive): DSP +9,6 dB e PESQ +0,52, rete **+15,6 e +1,30**, insieme +13,8 e +1,19: il DSP porta via con il
-vento anche una parte della voce, e la media glielo lascia fare. La rete sa anche scendere di più senza danni, quindi la riduzione di fabbrica è 30 dB invece di 20: il vento non è un tono di stanza che
-conviene lasciare. Su voci senza vento, anche sussurrate, robotiche o al telefono, il cambiamento sta a −73 dB o meno. Il vento di addestramento e scene è sintetico; con un vento sintetico di tutt'altra fattura (turbolenza di von Kármán, raffiche a code pesanti,
-capsula sovraccarica, vibrazioni del supporto) su 12 voci: DSP +8,0 dB e +0,45, rete +11,1 e +1,12. Una registrazione di vento vero non è ancora stata provata. In *Live* il DSP torna accanto: +8,9 dB invece di +7,2.
-
-**Rientri.** Questa rete ha avuto solo mezz'ora di addestramento, e ha imparato una scorciatoia: tiene la sorgente vicina e chiara. Senza side-chain, su 20 scene, dà +7,2 dB e PESQ +0,92 dove il gate cieco non dà
-nulla; ma anche la voce di chi parla in una stanza, o al telefono, non è né vicina né chiara, e ne toglieva una parte (−8 e −16 dB di cambiamento). Perciò da sola lavora soltanto se la si sceglie (*Neural*).
-La scelta di fabbrica è *Reference + Neural* **[originale]**: il filtro sul side-chain sa quanta parte di ogni banda veniva dall'altra sorgente, $\lambda=1-P_{dopo}/P_{prima}$ (tenuta per 0,2 s), e la
-rete ha voce in capitolo solo lì, da niente sotto $\lambda=0{,}02$ a tutto sopra 0,2. Su 16 scene con side-chain: riferimento solo +17,4 dB e PESQ +2,34, insieme +18,2 e +2,63; una voce al telefono con il
-side-chain collegato ma senza rientri cambia di −60 dB, una in stanza di −71.
-
-**In Live.** La finestra asimmetrica che permette 5 ms di latenza mostra alla rete uno spettro che non ha mai visto: da sola peggiorava una scena su otto di 7 dB. In Live
-quindi il gruppo le dà ogni 256 campioni un secondo spettro dello stesso segnale, attraverso la finestra dell'addestramento, e della risposta si usano solo i guadagni (il filtro
-complesso vale solo per la sua finestra). Il centro di quella finestra è 8 ms più vecchio dei campioni in uscita: tardi per l'inizio di un suono. Per questo in Live il DSP lavora
-sempre accanto, con la regola di *Hybrid*. Su 24 registrazioni: insieme +5,4 dB e PESQ +0,66; rete sola +4,9 e +0,66 (peggiore −2,3 dB); DSP solo +4,9 e +0,52.
-
-**Due microfoni in un file.** Con i canali *Linked* la rete ascolta la media e risponde per entrambi: l'immagine stereo resta ferma. In *Dual Mono* e *Mid/Side* ogni canale ha
-la propria memoria e la propria risposta, identica bit per bit a quella che avrebbe da solo: è il caso di due persone, ciascuna sul suo canale. Costa una rete in più.
-
-**Contenuto.** Le reti conoscono solo voci, parlate e cantate. Con *Content* su Music o Mixed lavora il DSP al loro posto, con la sua latenza, e il pannello lo dice.
-
-**Chi decide, bin per bin.** Il DSP dice da solo quanto è sicuro: dove toglie molto ha riconosciuto rumore stazionario, e lì la rete sa
-fare di più (tiene la voce che il DSP coprirebbe); dove non toglie niente c'è una voce chiara oppure qualcosa che non conosce, e la mano più prudente è la sua. Con $R$ rapporto fra potenza dopo e
-prima del DSP, mediato su sette bin e sui frame passati, la quota del DSP è
-
-$$ w=0{,}2+0{,}6\;\min\!\left(1,\max\!\left(0,\;1+\frac{10\log_{10}R}{4}\right)\right),\qquad \hat X=w\,X_{DSP}+(1-w)\,X_{rete}. $$
-
-Le due stime condividono frame, finestra e latenza, quindi si sommano con la loro fase.
+Le reti della 0.1 restano nel plug-in. Una sessione salvata con quella versione si apre con *Networks: Version 0.1* e suona come allora, bit per bit; chi vuole passa a *Current*. Vale anche per la rete e le regole di De-Breath.
