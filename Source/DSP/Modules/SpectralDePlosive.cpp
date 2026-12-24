@@ -335,6 +335,9 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
         meter.activity.store (0.0f, std::memory_order_relaxed);
         return;
     }
+    // Its own answer does not go on to De-Noise together with what it has heard: outside of a burst nothing was touched, and De-Noise does better
+    // without the burst (hiss and pops: +18.5 dB and PESQ +1.78, joined +18.1 dB and +1.75).
+    handsOn = false;
     stage.process (frame, (float) dbToGain (-p.get (Param::PlosiveReduction)));
 
     // What the network took out below four times the focus frequency, and what is left there.
