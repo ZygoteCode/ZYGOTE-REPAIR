@@ -111,6 +111,20 @@ $w$ sale da 0,55 a 0,78 oltre 1,5 kHz, dove la soluzione sparsa è più ruvida. 
 scendere sotto il livello di taglio. Su 14 voci mai usate per la messa a punto: errore +8,1 dB e PESQ +1,48, contro +7,5 e +1,29 della
 media semplice. In questa modalità la soluzione autoregressiva guarda avanti 512 campioni (latenza totale 5120).
 
+**Neural (dalla 0.2, predefinito).** Una rete sente la soluzione autoregressiva e la registrazione tagliata, e dice com'era la voce. Ne prende la risposta solo chi è stato tagliato, e nessuno scende sotto il livello di taglio; il resto esce bit per
+bit. La rete aspetta comunque 32 ms, quindi la soluzione autoregressiva può guardare avanti il doppio (512 campioni invece di 256, latenza totale 2176): ne ha imparata una più corta, ma di una migliore fa di più.
+
+**Quanto vicino al livello è "tagliato".** Dove il livello si conosce esattamente, i campioni tagliati ci stanno sopra entro un centesimo di decibel. Il margine di 0,2 dB dei metodi più vecchi dà via campioni buoni: per Neural è
+$0{,}02+0{,}3\,s^3$ dB con $s$ la *Severity* (0,06 dB al valore predefinito). Con rumore fino a −58 dB sui pianerottoli regge; più in alto, o dopo un filtro, il livello si cerca comunque nella densità delle ampiezze.
+
+| 16 voci tagliate a 6 e 12 dB | errore | PESQ | ESTOI |
+|---|---|---|---|
+| Autoregressive | +8,5 dB | +1,28 | +0,077 |
+| Hybrid | +9,1 dB | +1,43 | +0,078 |
+| Neural, con la soluzione corta e il margine largo | +10,2 dB | +1,53 | +0,085 |
+| + soluzione lunga | +10,6 dB | +1,58 | +0,086 |
+| **+ margine stretto** | **+10,8 dB** | **+1,59** | **+0,087** |
+
 **Regolare.** Cubica di Hermite sui due bordi.
 
 **Picchi arrotondati: la curva si legge dai livelli [originale].** Nastro, valvole e limitatori morbidi non lasciano un bordo da trovare:
@@ -435,6 +449,9 @@ della sua stima del suono diretto.
 
 Quote $m$ fra 0,5 e 1 cambiano l'errore di 0,1 dB. Su 14 voci in sette stanze misurate (ACE) mai usate per addestrare o tarare: DSP +2,8 dB, PESQ +0,66; prodotto +3,8 dB, +1,11.
 
+**Dalla 0.2** il prodotto resta alle reti della 0.1. Quelle nuove sentono sia $Z$ sia $X$ e prendono da entrambi, bin per bin (capitolo 12.1): stesse 18 scene +4,0 dB, PESQ +1,04, ESTOI +0,135. *Late Tail Reduction* limita quanto della coda può andare via: con una rete
+conviene lasciarla scendere (18 dB: PESQ +0,89; 30 dB: +1,04; 40 dB: +1,06), il DSP non arriva comunque a 18.
+
 
 ## 10. Mouth De-Click
 
@@ -449,6 +466,22 @@ con lo stesso generatore i risultati sarebbero gonfiati (provato: AUC 0,998 cont
 
 **Toglierlo.** Solo l'eccesso sopra la mediana dei due lati, banda per banda. Senza click l'uscita è l'ingresso ritardato, bit per
 bit. Nessuna statistica di curtosi, di proposito.
+
+**Neural Repair (dalla 0.2, predefinito).** Una rete grande dice com'era la voce senza il click, e con quale probabilità $p$ in quel frame ce n'è uno. Si toglie la differenza fra registrazione e risposta, per una quota che dipende da $p$. In una stanza un click
+arriva spalmato e la rete non è mai sicura: una soglia a metà ($p=0{,}5$) la fermava quasi sempre. Ma *quanto* togliere lo dice già la risposta; $p$ serve solo a sapere dove non deve cambiare nulla. La soglia sta quindi sulla scala delle probabilità relative,
+in basso, con $\sigma$ il gradino morbido e $s$ la *Sensitivity*:
+
+$$ o=\sigma\!\left(\ln\frac{p}{1-p}\;;\;c-1{,}2,\;c+1{,}2\right),\qquad c=-5-12\,(s-0{,}5). $$
+
+Sotto $p=0{,}002$ l'uscita è l'ingresso, bit per bit.
+
+| 16 voci | asciutte: errore, PESQ, pause | nelle stanze |
+|---|---|---|
+| rilevatore piccolo e DSP | −2,1 dB, +0,15, −8,0 dB | −1,4 dB, +0,02, −1,1 dB |
+| rete, soglia a metà | +0,1 dB, +0,18, −5,7 dB | −0,4 dB, 0,00, −0,2 dB |
+| **rete, soglia sulle probabilità relative** | **−0,5 dB, +0,28, −9,3 dB** | **−1,4 dB, +0,15, −3,2 dB** |
+
+*Pause*: quanto resta di un click dove nessuno parla, che è dove si sente di più.
 
 ## 11. De-Breath
 
@@ -545,6 +578,14 @@ La riduzione massima scelta dall'utente continua a valere. Costa 40 numeri per f
 | **la stessa, pilota** | 26 | **−45 dB** |
 
 Su 64 scene di ogni genere, a pari passi: errore +0,51 ± 0,15 dB, PESQ e ESTOI uguali (+0,004 ± 0,012 e −0,0004 ± 0,0016). Non aiuta dove la rete scambia per rumore ciò che non conosce: una risata lunga può restare a −5 dB.
+
+### 12.2 Reti della stessa famiglia [originale]
+
+De-Wind e De-Noise insieme. La seconda rete non sente ciò che la prima ha lasciato, ma la registrazione $X$ come l'aveva sentita la prima. Con $Y_1$ e $Y_2$ le due risposte allo stesso frame e $P_1$, $P_2$ le loro potenze per bin, medie su dieci millisecondi:
+
+$$ Z=Y_2+\frac{P_2^2}{\beta P_1^2+P_2^2}\,(Y_1-Y_2),\qquad \beta=10 . $$
+
+Dove una delle due toglie nettamente di più conta quasi solo quella, dove sono d'accordo soprattutto De-Noise. Misure e casi in cui non vale: [neural_inference](../architecture/neural_inference.md).
 
 ## 13. Limiti dichiarati
 
