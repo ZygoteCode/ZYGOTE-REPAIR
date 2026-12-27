@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import shutil
 import sys
+import time
 
 import torch
 
@@ -96,8 +97,9 @@ def learned(t, steps=60):
         same = all(torch.equal(a, b) for a, b in zip(before, t.net.parameters()))
         check("an overflow changes nothing", same and not math.isfinite(size) and float(t.steps.scale) < 0.9e38, f"size of the slopes {size}")
         t.steps.scale = scale
-    values = []
+    values, since = [], 0.0
     for k in range(steps):
+        since = time.time() if k == steps // 2 else since
         scene.at, scene.state = 0, None
         for o in t.opts:
             for g in o.param_groups:
@@ -107,7 +109,7 @@ def learned(t, steps=60):
         size = float(t.steps(l))
         values.append(float(l))
     still = [n for n, p in t.net.named_parameters() if p.grad is None]
-    check("learns one set of scenes by heart", values[-1] < 0.75 * values[0] and math.isfinite(size), f"loss {values[0]:.3f} -> {values[steps // 2]:.3f} -> {values[-1]:.3f}")
+    check("learns one set of scenes by heart", values[-1] < 0.75 * values[0] and math.isfinite(size), f"loss {values[0]:.3f} -> {values[steps // 2]:.3f} -> {values[-1]:.3f}, {1000 * (time.time() - since) / (steps - steps // 2):.0f} ms per step")
     check("every weight gets a slope", not still, ", ".join(still[:4]) or "all of them")
 
 
@@ -129,15 +131,17 @@ def criticised(t):
     t.a.since, t.a.alone, values = 0.0, 2, []
     scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
     torch.cuda.reset_peak_memory_stats()
-    for scene.at in range(min(6, scene.rounds)):
-        scene.state = None
+    steps, since = 12, 0.0
+    for k in range(steps):
+        since = time.time() if k == steps // 2 else since
+        scene.at, scene.state = k % scene.rounds, None
         l = t.loss(t.net, scene)
         size = float(t.steps(l))
         values.append(float(l))
-        scene.at -= 1  # the loss has moved on by itself
     t.a.since, t.a.alone, t.heard = since, alone, 0
     check("the critic fits in and gives slopes", all(map(math.isfinite, values)) and math.isfinite(size) and float(t.apart) > 0,
-          f"loss {values[0]:.3f} -> {values[-1]:.3f}, sees a difference of {float(t.apart):.2f}, {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB")
+          f"loss {values[0]:.3f} -> {values[-1]:.3f}, sees a difference of {float(t.apart):.2f}, {1000 * (time.time() - since) / (steps - steps // 2):.0f} ms per step, {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB "
+          f"({torch.cuda.max_memory_reserved() / 2 ** 30:.1f} held)")
 
 
 @torch.no_grad()

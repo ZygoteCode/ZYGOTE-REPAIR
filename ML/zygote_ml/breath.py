@@ -132,8 +132,9 @@ def opening(y, events, other, rng, seconds=4.0):
     cut = max(0, a - int(rng.uniform(0.02, 0.6) * FS)) // HOP * HOP
     if len(y) - cut < 1.5 * FS:
         return None
-    near = lambda v: v is not None and v[0] >= cut
-    return y[cut: cut + int(seconds * FS)], [(b - cut, m) for b, m in events if b >= cut], (other[0] - cut, other[1]) if near(other) else None, cut // HOP
+    piece = y[cut: cut + int(seconds * FS)]
+    inside = lambda v: v is not None and cut <= v[0] < cut + len(piece) - 2 * HOP
+    return piece, [(b - cut, m) for b, m in events if inside((b, m))], (other[0] - cut, other[1]) if inside(other) else None, cut // HOP
 
 
 def place(split, rng):
