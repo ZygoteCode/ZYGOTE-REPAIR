@@ -199,8 +199,9 @@ class Mixer:
             self.events, self.crowds, self.speakers = pool("events", 4), pool("crowds", 5), pool("speakers", 6)
             # Every one of these readers sits in a room that is heard.
             self.readers = None if task == "reverb" else pool("readers", 10, (lambda n: n["pops"] < -28) if task == "wind" else None)
-            # Recorded at home, close to the microphone: a room is heard in them, and the air of a sigh.
-            self.outcries = pool("bursts", 11) if task not in ("reverb", "wind") and (CACHE / f"bursts.{split}.npy").exists() else None
+            # Recorded at home, close to the microphone: a room is heard in them, and with three in five the air of a sigh as well. Against wind the others stay: with the short clips of
+            # `speakers` alone, 1.3 hours, the network knew every laugh of the training by heart and took those of anybody else for wind.
+            self.outcries = pool("bursts", 11, (lambda n: n["pops"] < -28) if task == "wind" else None) if task != "reverb" and (CACHE / f"bursts.{split}.npy").exists() else None
             if task == "wind":
                 self.gusts = pool("gusts", 7)
             if task in ("bleed", "music", "noise"):
@@ -274,10 +275,12 @@ class Mixer:
         # Laughing, coughing, sighing; where the room is to go they are fewer, because some of them were recorded in one.
         # (With a quarter of the scenes 0.2 lost 2 % of the strong parts of 32 such sounds with nobody speaking beside them.)
         many = 0.35 if self.task != "reverb" else 0.12
+        self.odd = torch.zeros(b, n, device=self.device)  # where they are: what a network loses of them is counted by itself (losses.Kept)
         if self.more:  # sometimes nobody says a word, and they are all there is
             some = (self.chance(0.3 * many, b)[:, 0] > 0).nonzero()[:, 0]
             if len(some):
                 x = x.index_copy(0, some, self.utterances(len(some), n))
+                self.odd[some] = 1.0
         # Whispering, breathy and robot voices. No collection has them, and to a network that never heard them they are noise.
         kind = self.u(0, 1, b, 1)
         some = (kind[:, 0] < 0.17).nonzero()[:, 0]
@@ -292,6 +295,7 @@ class Mixer:
             y, there = self.uttering(x)
             some = self.chance(many, b)
             x = x * (1 - there * some * self.chance(0.7, b)) + y * some
+            self.odd = torch.maximum(self.odd, there * some)
         # Two people at once: both are wanted.
         some = (self.chance(pairs, b)[:, 0] > 0).nonzero()[:, 0]
         if len(some):
@@ -566,6 +570,7 @@ class Mixer:
 
     # ---- tasks
     def make(self, b, n):
+        self.odd = None  # scenes that were made before (pairs.py) do not tell
         signals = getattr(self, "make_" + self.task)(b, n)
         return self.limited(*signals) if self.more and self.task != "clip" else signals  # what is cut off has sharp corners: there the voice is limited before
 

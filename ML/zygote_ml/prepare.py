@@ -199,7 +199,7 @@ def burster(folder):
         return None
     y = np.concatenate(out)
     edge = quality(y)[1]
-    return (np.clip(y * 32768, -32767, 32767).astype(np.int16), dict(range=round(float(np.median(span)), 1), edge=round(float(edge)))) if edge >= 9000 else None
+    return (np.clip(y * 32768, -32767, 32767).astype(np.int16), dict(range=round(float(np.median(span)), 1), edge=round(float(edge)), pops=round(float(pops(y)), 1))) if edge >= 9000 else None
 
 
 def notes(path):

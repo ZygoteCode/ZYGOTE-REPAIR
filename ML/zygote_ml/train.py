@@ -149,11 +149,12 @@ class Scene:
         self.loudest = (self.top[:, None] * 2 * SIZE * self.scale ** 2).clamp(min=1e-6)  # top on the scale on which the losses work (losses.py)
         short = lambda v: (v * 32767).round().clamp(-32767, 32767).to(torch.int16)
         self.mix, self.target, self.other = short(mix), short(target), short(more[0]) if more else None
+        self.odd = None if mixer.odd is None or batch >= 16 else short(mixer.odd)
         self.cut = cut_off(self.mix.float(), self.other.float()) if mixer.task == "clip" else None  # where the plateaus are intact only these samples change
         self.whole = None if self.cut is None else intact(self.cut, self.other.float())
 
     def to(self, device):
-        for k in ("features", "low", "top", "scale", "usual", "loudest", "mix", "target", "other", "cut", "whole"):
+        for k in ("features", "low", "top", "scale", "usual", "loudest", "mix", "target", "other", "odd", "cut", "whole"):
             if getattr(self, k) is not None:
                 setattr(self, k, getattr(self, k).to(device))
         return self
@@ -166,6 +167,10 @@ class Scene:
         flag = torch.full_like(f[:, :, :1], 0.0 if self.chain.live else 1.0)
         frames = lambda x: self.chain.frames(x.float() / 32767, a + self.offset, self.count, before)
         return torch.cat([f, flag], 2), low, frames(self.mix), None if self.other is None else frames(self.other), frames
+
+    def laughing(self, frames, here, first=0):
+        """In which of the frames somebody laughs or coughs."""
+        return None if self.odd is None else frames(self.odd)[:, here][:, first:, 0].abs() > 0.5 * self.chain.front.window.sum()
 
     def sound(self):
         """The target where the overlap-add of this piece is complete, the samples of the piece that is, and what is known already."""
@@ -208,7 +213,14 @@ class Trainer:
         self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         torch.backends.cudnn.benchmark = True
         if self.dev.type == "cuda":  # what PyTorch keeps in reserve is missing elsewhere: where the memory of the card is full, everybody crawls
-            torch.cuda.set_per_process_memory_fraction(min(1.0, a.memory * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory))
+            # Nor more than is free: with the programs of a working day open that is 4.9 GB, and for the 0.4 GB that lay in the memory of the computer instead a step took four times as long.
+            room = max(3.0, torch.cuda.mem_get_info()[0] / 2 ** 30 - 0.1)
+            if room < a.memory:
+                print(f"{room:.1f} GB of the card are free: no more than that is taken", flush=True)
+            if room < 5.2 and a.batch >= 5:
+                a.batch -= 1  # 1520 steps in eight minutes instead of 940: when the memory is just enough, it is cleared and asked for again all the time
+                print(f"{a.batch} scenes at a time", flush=True)
+            torch.cuda.set_per_process_memory_fraction(min(1.0, min(a.memory, room) * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory))
         torch.set_num_threads(2)
         self.dir = RUNS / f"{a.task}-grid{'-live' if a.live else ''}{a.tag}"
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -252,35 +264,39 @@ class Trainer:
             self.critic.load_state_dict(s["critic"][0])
             self.critic.step.load_state_dict(s["critic"][1])
             self.heard = s["critic"][2]
-        self.kept, self.allowed, self.price = Kept(self.dev, self.chain.front.gather), None, torch.full((4,), 0.5, device=self.dev)
-        self.tally, self.running = None, torch.zeros(2, 4, device=self.dev)  # of the last piece; of the last two hundred
+        self.kept, self.allowed, self.price = Kept(self.dev, self.chain.front.gather), None, torch.full((8,), 2.0, device=self.dev)
+        self.held, self.limit = None, None  # what the validation loses, and may lose
+        self.tally, self.running, self.quick = None, torch.zeros(3, 8, device=self.dev), torch.zeros(3, 8, device=self.dev)  # of the last piece; of the last two hundred; of the last forty
+        self.push, self.settled = self.price.clone(), bool(state.exists() and not a.fresh and s.get("settled"))  # settled: the critic has come in altogether, and `best` is the best since then
         if a.hold:
             if state.exists() and not a.fresh and "hold" in s:
-                self.allowed, self.price, self.running = (v.to(self.dev) for v in s["hold"])
+                self.allowed, self.limit, self.price, self.running = (v.to(self.dev) for v in s["hold"])
             else:
-                self.allowed = self.reference(a.hold) + a.slack / 20
-            print("voice that may be lost, dB:", " ".join(f"{20 * v:.2f}" for v in self.allowed.tolist()), f"({a.hold}{f' and {a.slack:g} dB more' if a.slack else ''})", flush=True)
+                self.allowed, self.limit = (a.of * self.reference(a.hold, split) + a.slack / 100 for split in ("train", "valid"))
+            print("voice that may be gone, %:", self.eight(100 * self.allowed), f"({f'{100 * a.of:.0f} % of ' if a.of != 1 else ''}{a.hold}{f' and {a.slack:g} % more' if a.slack else ''}); of voices never heard:", self.eight(100 * self.limit), flush=True)
         (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "live": a.live, "parameters": nets.count(self.net), "operations": nets.operations(self.net),
                                                           "arguments": vars(a), "data": self.train_mix.sources()}, indent=1))
 
     @torch.no_grad()
-    def reference(self, run):
-        """What a network that is there already loses of the voice, in four regions, bels: on scenes of the training, like the figure it is compared with (voices a network has never
-        heard lose more, whichever network it is). It hears them in its own way. `input`: what is missing before any network, for one that has nobody before it."""
+    def reference(self, run, split="train"):
+        """What a network that is there already loses of the voice, a share for each of the eight classes (losses.Kept): on scenes of the training, like the figure it is compared with (voices a network has never
+        heard lose more, whichever network it is; split: `valid` says how much). It hears them in its own way. `input`: what is missing before any network, for one that has nobody before it."""
         mine, net = (self.delay, self.before, self.inputs), self.net
         if run != "input":
             q = torch.load(RUNS / run / "best.pt", map_location=self.dev, weights_only=True)
             net = nets.build(q["config"]).to(self.dev).eval()
             net.load_state_dict(nets.finished(q["mean"]))
             self.delay, self.before, self.inputs = net.delay, reach(net), wants(net)
-        mix, sums = Mixer(self.a.task, "train", self.dev, 4321, live=self.a.live), torch.zeros(2, 4, device=self.dev)
-        for _ in range(12):
-            scene = Scene(mix, self.chain, 4, self.delay, net.pace, **self.inputs)
+        many, seed, batch = (24, 4321, 4) if split == "train" else (4, 1234, 8)  # of the validation exactly the scenes on which the new one is judged (check)
+        mix, sums = Mixer(self.a.task, split, self.dev, seed, live=self.a.live), torch.zeros(3, 8, device=self.dev)
+        for _ in range(many):
+            scene = Scene(mix, self.chain, batch, self.delay, net.pace, **self.inputs)
             for i in range(scene.rounds):
                 if run == "input":
-                    _, _, X, _, frames = scene.piece(self.before)
+                    _, _, X, other, frames = scene.piece(self.before)
                     here = slice((self.before - self.delay) * self.chain.every, (self.before - self.delay + scene.count) * self.chain.every, self.chain.every)
-                    self.tally = torch.stack(self.kept(X[:, here], frames(scene.target)[:, here], scene.top[:, None] * SIZE ** 2))
+                    S = frames(scene.target)[:, here]
+                    self.tally = torch.stack(self.kept(X[:, here], S, scene.top[:, None] * SIZE ** 2, (X if other is None else other)[:, here] - S, scene.laughing(frames, here)))
                     scene.at += 1
                 else:
                     self.loss(net, scene, True)
@@ -288,17 +304,26 @@ class Trainer:
                     sums += self.tally
         self.delay, self.before, self.inputs = mine
         torch.cuda.empty_cache()
-        return sums[0] / sums[1].clamp(min=1)
+        return sums[2] / sums[1].clamp(min=1)
+
+    @staticmethod
+    def eight(v):
+        """Four regions of words and, where the scenes tell them apart, four of laughs and coughs."""
+        t = [f"{x:.2f}" for x in v.tolist()]
+        return " ".join(t[:4]) + (" | " + " ".join(t[4:]) if float(v[4:].abs().max()) > 0 else "")
 
     def bargain(self):
         """The price of the voice. A sum of losses with fixed weights says `so much voice for so much noise`, and every network found another bargain: in Live the voice that was
         lost went from 3.5 to 5.1 dB, in wind the lows of the voice from -1.7 to -4.0. Here the voice is no part of a bargain but a condition: the weight of every region rises as
         long as more of it is lost than the network of the release before loses, and falls when there is room (a dual ascent; Platt & Barr 1988). Scenes differ: over fifty pieces what
-        is lost wavers by a third, and the price ran after that; over two hundred it follows the network."""
+        is lost wavers by a third, and the price ran after that; over two hundred it follows the network. But a price alone comes too late: when the critic came in half way, more was
+        lost than allowed until the end (27 December 2026: in wind 14 % instead of 10). So what the last forty pieces lose too much pushes at once, and the price remembers (a
+        proportional part beside the integral one; Stooke, Achiam, Abbeel 2020). It rises faster than it falls: the condition is a limit, not a goal."""
         if self.allowed is None:
             return
-        now = self.running[0] / self.running[1].clamp(min=1e-3)
-        self.price = (self.price * torch.exp(0.15 * (now / self.allowed.clamp(min=0.01) - 1).clamp(-1, 1))).clamp(0.1, 30.0)
+        slow, quick = (t[2] / t[1].clamp(min=1e-3) / self.allowed.clamp(min=0.002) - 1 for t in (self.running, self.quick))
+        self.price = (self.price * torch.exp(0.15 * slow.clamp(-0.5, 1))).clamp(0.2, 20.0)
+        self.push = self.price * (1 + 2 * quick.clamp(0, 1))
 
     def weights(self):
         """What the figure of the validation is made of."""
@@ -347,8 +372,9 @@ class Trainer:
         price = 0.0
         if self.a.hold:
             top = scene.top[:, None] * SIZE ** 2
-            self.tally = torch.stack(self.kept((Y if voice is None else voice)[:, first * self.chain.every:: self.chain.every], wanted[:, here][:, first:], top))
-            price = (self.price * self.tally[0] / self.tally[1].clamp(min=1)).sum()
+            S = wanted[:, here][:, first:]
+            self.tally = torch.stack(self.kept((Y if voice is None else voice)[:, first * self.chain.every:: self.chain.every], S, top, (X if other is None else other)[:, here][:, first:] - S, scene.laughing(frames, here, first)))
+            price = (self.push * self.tally[0] / self.tally[1].clamp(min=1)).sum()
         y = self.chain.sound(Y)[:, whole]
         if known is not None:
             y = unclipped(y, *known)
@@ -375,10 +401,10 @@ class Trainer:
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
         total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event or self.a.task == "clip" else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.flutter * flutter + self.a.event * event + (0.0 if details else price)
         if self.a.hold and not details:
-            self.running = 0.995 * self.running + self.tally.detach()
+            self.running, self.quick = 0.995 * self.running + self.tally.detach(), 0.975 * self.quick + self.tally.detach()
         if self.critic is not None and not details and self.gone() >= self.a.since:
             total = total + self.criticised(y, s, scene, spectrum)
-        lost = 20 * self.tally[0].sum() / self.tally[1].sum().clamp(min=1) if self.a.hold else 0.0
+        lost = 100 * self.tally[2].sum() / self.tally[1].sum().clamp(min=1) if self.a.hold else 0.0
         return (total, bands, spectrum, clear, seen, 10 * error, heard, 10 * haze, 10 * holes, 10 * flutter, lost) if details else total
 
     def criticised(self, y, s, scene, spectrum):
@@ -418,7 +444,7 @@ class Trainer:
     @torch.no_grad()
     def check(self):
         """Mean over the pieces of the validation scenes after the first one."""
-        out = torch.zeros(11, device=self.dev)
+        out, held = torch.zeros(11, device=self.dev), torch.zeros(3, 8, device=self.dev)
         self.mean.eval()
         for s in self.valid:
             s.to(self.dev)
@@ -427,15 +453,17 @@ class Trainer:
                 t = torch.stack([v if torch.is_tensor(v) else torch.tensor(v, device=self.dev) for v in self.loss(self.mean, s, True)])
                 if i:
                     out += t / (len(self.valid) * (s.rounds - 1))
+                    held += self.tally if self.a.hold else 0
             s.state = None
             s.to("cpu")
         self.mean.train()
+        self.held = held[2] / held[1].clamp(min=1)
         return out.tolist()
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "weights": self.weights(), "config": self.net.config, "live": self.a.live, "generation": 3,
-                    **({"hold": [self.allowed, self.price, self.running]} if self.allowed is not None else {}), **({"critic": [self.critic.state_dict(), self.critic.step.state_dict(), self.heard]} if self.critic is not None and name == "last.pt" else {})}, t)
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "settled": self.settled, "weights": self.weights(), "config": self.net.config, "live": self.a.live, "generation": 3,
+                    **({"hold": [self.allowed, self.limit, self.price, self.running]} if self.allowed is not None else {}), **({"critic": [self.critic.state_dict(), self.critic.step.state_dict(), self.heard]} if self.critic is not None and name == "last.pt" else {})}, t)
         for wait in (0.2, 1, 5, 20, 60, 0):  # somebody may be reading the old one: a virus scanner, a program that judges it
             try:
                 t.replace(self.dir / name)
@@ -468,7 +496,7 @@ class Trainer:
             v = self.check()
             self.best = v[0]
             self.save("best.pt")
-            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} flutter {v[9]:.2f} lost {v[10]:.2f} dB)"
+            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} flutter {v[9]:.2f} gone {v[10]:.2f} %)"
             print(line, flush=True)
             log.write(line + "\n")
             since = time.time()
@@ -518,7 +546,7 @@ class Trainer:
                 self.train_mix.renew()
             if self.step % a.every == 0 or self.step == a.steps or self.spent >= a.minutes * 60:
                 v = self.check()
-                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} flutter {v[9]:.2f} lost {v[10]:.2f} dB) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
+                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} flutter {v[9]:.2f} gone {v[10]:.2f} %) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
                 line += f" gradient {np.median(norms) if norms else 0:.2f} ({100 * cut / count:.0f} % cut)"
@@ -526,10 +554,15 @@ class Trainer:
                     line += f" critic right in {100 * float(self.critic.wins):.0f} %, sees {float(self.apart):.2f}"
                 cut = 0
                 if self.allowed is not None:
-                    now = 20 * self.running[0] / self.running[1].clamp(min=1e-3)
-                    line += " voice lost " + " ".join(f"{x:.1f}/{20 * y:.1f}" for x, y in zip(now.tolist(), self.allowed.tolist())) + " dB at " + " ".join(f"{x:.1f}" for x in self.price.tolist())
-                if v[0] < self.best or self.heard > 2 * a.alone or a.hold:  # neither what a critic adds nor a condition is in the figure of the validation: with them the latest is the best
-                    self.best = v[0]
+                    now, over = 100 * self.running[2] / self.running[1].clamp(min=1e-3), self.held / self.limit.clamp(min=0.002) - 1
+                    line += f" voice gone {self.eight(now)} of {self.eight(100 * self.allowed)} % at " + " ".join(f"{x:.1f}" for x in self.price.tolist()) + f", of voices never heard {self.eight(100 * self.held)} of {self.eight(100 * self.limit)}"
+                # Neither what the critic adds nor the condition is in the figure of the validation. Before the critic has come in altogether the latest is the best; from then on the one
+                # with the best figure among those that keep to the condition with voices they have never heard. What they lose too much is added: a tenth more voice gone costs a hundredth.
+                figure = v[0] * (1 + 0.1 * float(over.clamp(0, 2).mean())) if self.allowed is not None else v[0]
+                settled = self.critic is None or self.heard > 2 * a.alone
+                if figure < self.best or not settled or not self.settled:
+                    self.settled = settled
+                    self.best = figure
                     self.save("best.pt")
                     line += " *"
                 print(line, flush=True)
@@ -570,7 +603,8 @@ def arguments():
     p.add_argument("--holes", type=float, default=0.0, help="weight of what should be heard and is missing, in bels")
     p.add_argument("--flutter", type=float, default=0.0, help="weight of levels that jump where those of the voice do not, in bels")
     p.add_argument("--hold", default="", help="a run whose loss of voice must not be exceeded, in any of four regions of frequency; `input`: that of the recording as it came")
-    p.add_argument("--slack", type=float, default=0.0, help="with --hold: dB of voice that may be lost beyond that")
+    p.add_argument("--of", type=float, default=1.0, help="with --hold: the share of that loss that may be lost")
+    p.add_argument("--slack", type=float, default=0.0, help="with --hold: %% of the voice that may be gone beyond that")
     p.add_argument("--heights", type=int, default=0, help="1: the network also hears how far every low bin stands above its own floor")
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--until", type=float, default=0, help="pause after so many minutes of the schedule: to compare two ways of training")

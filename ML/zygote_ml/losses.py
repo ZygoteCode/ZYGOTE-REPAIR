@@ -16,25 +16,33 @@ def compressed(X, c=0.3):
 class Kept:
     """What a network takes away of the voice, in bels, in four regions of frequency: under 400 Hz, to 1 kHz, to 2.5 kHz and above. The answer is laid on the voice by least
     squares, in bands and pieces of 64 ms; what the best fit is smaller than one is lost, whatever noise is left beside it. Only where the voice is within 25 dB of its loudest
-    band and 40 dB of its loudest moment: there nobody would forgive it."""
-    PIECE, EDGES = 12, (400.0, 1000.0, 2500.0)
+    band and 40 dB of its loudest moment, and only where it could be heard in the recording: a piece counts from 0 dB over the defect on, and fully from 6 dB on. What lies under
+    the defect goes with it whatever a filter does, and until this was left out the condition fought against the cleaning, while a laugh taken for noise, which is a mistake and no
+    bargain, hardly showed in the mean. Laughs, coughs and sighs are counted by themselves: beside ten times as much speech a network could buy them off."""
+    PIECE, EDGES, CLEAR = 12, (400.0, 1000.0, 2500.0), 6.0
     LEAST = 0.03  # of a share: what is gone altogether has to pull as well, but not without end
 
     def __init__(self, device, gather):
         c = torch.tensor(centres(), device=device)
         self.gather, self.region = gather, torch.stack([((c >= lo) & (c < hi)).float() for lo, hi in zip((0.0, *self.EDGES), (*self.EDGES, 1e9))])  # regions x bands
 
-    def __call__(self, answer, voice, top):
-        """answer, voice: batch x frames x bins, one frame per step; top: batch x 1, power of the mean band in the loudest moment of the voice (losses.veil), on the scale of the
-        frames. Returns (sum of what is lost, number of places) for every region."""
+    def __call__(self, answer, voice, top, defect, odd=None):
+        """answer, voice, defect (what the recording holds beside the voice): batch x frames x bins, one frame per step; top: batch x 1, power of the mean band in the loudest moment of the voice (losses.veil), on the scale of the
+        frames; odd: batch x frames, where somebody laughs or coughs. Returns (sum of what is lost, number of places, how many of them are gone: more than 6 dB
+        too low) for every region, of words and then of those. The first one has a slope wherever something is lost; the last one is what the condition is judged by: a place cannot be
+        more than gone, and one laugh that vanished altogether cannot outweigh the rest."""
         n = answer.shape[1] // self.PIECE * self.PIECE
         fold = lambda v: (v[:, :n] @ self.gather.T).reshape(len(v), n // self.PIECE, self.PIECE, -1).sum(2)
         re, im = fold(voice.real * answer.real + voice.imag * answer.imag), fold(voice.real * answer.imag - voice.imag * answer.real)
-        e = fold(voice.real ** 2 + voice.imag ** 2)
-        loud = ((e > e.amax(2, keepdim=True) * 10 ** -2.5) & (e.mean(2, keepdim=True) > top[:, :, None] * self.PIECE * 1e-4)).float()
+        e, d = (fold(v.real ** 2 + v.imag ** 2) for v in (voice, defect))
+        heard = (10 / self.CLEAR * torch.log10(e.clamp(min=1e-20) / d.clamp(min=1e-20))).clamp(0, 1)
+        loud = ((e > e.amax(2, keepdim=True) * 10 ** -2.5) & (e.mean(2, keepdim=True) > top[:, :, None] * self.PIECE * 1e-4)).float() * heard
         share = torch.sqrt(re ** 2 + im ** 2 + 1e-20) / e.clamp(min=1e-20)
         lost = (math.log10(1 + self.LEAST) - torch.log10(share.clamp(max=1) + self.LEAST)) * loud
-        return (lost @ self.region.T).sum((0, 1)), (loud @ self.region.T).sum((0, 1))
+        gone = (share < 0.5).float() * loud
+        o = lost.new_zeros(lost.shape[:2]) if odd is None else (odd[:, :n].reshape(len(lost), n // self.PIECE, self.PIECE).float().mean(2) > 0.5).float()
+        both = lambda v: torch.cat([((v @ self.region.T) * w[:, :, None]).sum((0, 1)) for w in (1 - o, o)])
+        return both(lost), both(loud), both(gone)
 
 
 class Resolutions:

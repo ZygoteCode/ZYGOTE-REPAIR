@@ -56,13 +56,31 @@ $$ V=\overline{\max(0,\ell(y)-\ell(s))},\qquad B=\overline{\max(0,\ell(s)-\ell(y
 
 **Componenti** (Xu et al. 2021). Il filtro è lineare: si applica alla sola voce e al solo difetto, e si giudicano separatamente. Confrontando la somma, il rumore rimasto può passare per voce mancante. Dove entrano due versioni della registrazione (De-Reverb, De-Clip) non esiste una scomposizione, e questa parte manca.
 
-**Vincolo sulla voce [originale nella forma].** I pesi fissi di una somma dicono "tanta voce per tanto rumore", e ogni rete trovava un altro compromesso. Ora la voce non si contratta. In quattro regioni $r$ (sotto 400 Hz, 1 kHz, 2,5 kHz, sopra) si misura quanta se ne perde: la risposta $Y$ proiettata sulla voce $S$, a bande e a
-pezzi di 64 ms, dove la voce è entro 25 dB dalla sua banda più forte:
+**Vincolo sulla voce che si sentiva [originale nella forma].** I pesi fissi di una somma dicono "tanta voce per tanto rumore", e ogni rete trovava un altro compromesso. Ora la voce non si contratta. In quattro regioni $r$ (sotto 400 Hz, 1 kHz, 2,5 kHz, sopra) si misura quanta se ne perde: la risposta $Y$ proiettata sulla voce $S$, a
+bande e a pezzi $k$ di 64 ms, dove la voce è entro 25 dB dalla sua banda più forte:
 
-$$ P_r=-\overline{\log_{10}\left(\frac{|\langle Y,S\rangle|}{\|S\|^2}\right)},\qquad L\leftarrow L+\sum_r\lambda_rP_r,\qquad \lambda_r\leftarrow\lambda_r\,e^{\,0{,}15\,\mathrm{clamp}(P_r/P_r^{0.2}-1,\,-1,\,1)} . $$
+$$ P_r=-\frac{\sum_kw_k\log_{10}\left(|\langle Y,S\rangle_k|/\|S\|_k^2\right)}{\sum_kw_k},\qquad w_k=\mathrm{clamp}\!\left(\frac{10\log_{10}\left(\|S\|_k^2/\|X-S\|_k^2\right)}{6\text{ dB}},\,0,\,1\right) . $$
 
-$P_r^{0.2}$ è ciò che perde la rete della 0.2 sulle stesse scene. Finché la nuova ne perde di più il prezzo $\lambda_r$ sale, quando c'è margine scende (ascesa duale: Platt e Barr 1988). De-Reverb ha un piccolo margine, perché il suo bersaglio è più asciutto; De-Clip in Live, che prima non c'era, non può perdere più voce di quanta ne manca già
-in ciò che riceve.
+Il peso $w_k$ è la correzione decisiva: un pezzo conta da 0 dB sopra il difetto in su, e per intero da 6 dB. La voce già coperta se ne va con il difetto qualunque cosa faccia un filtro, e finché contava anche lei il vincolo combatteva contro la pulizia. Un errore vero, una risata o un sussurro presi per rumore, nella media invece spariva.
+Prova: 12 situazioni difficili, voce che stava 6 dB o più sopra il rumore e che è calata di più di 6 dB. La misura senza peso metteva le tre reti in un altro ordine, quella nuova nello stesso.
+
+| | 0.2.1 | prova senza vincolo | prova vincolata |
+|---|---|---|---|
+| parti udibili perse | 5,5 % | 7,1 % | **3,9 %** |
+| $P$ con il peso, media delle regioni | 1,00 dB | 1,32 dB | **0,71 dB** |
+
+**Risate, tosse e sospiri hanno un limite proprio.** In una media sola una rete li può comprare: la prova sul vento perdeva meno parole della 0.2.1 (0,57 dB contro 0,61 sotto 400 Hz) e tre volte più risate (6,7 contro 2,2), e il conto tornava. Le scene sanno dove qualcuno ride o tossisce, quindi i limiti sono otto: quattro regioni per
+le parole e quattro per il resto.
+
+$P_r$ ha una pendenza ovunque si perda qualcosa, quindi è ciò che entra nella perdita. A giudicare è invece la **quota** $Q_r$ dei pezzi udibili calati di più di 6 dB: un pezzo non può essere più che perso, e una sola risata sparita del tutto non pesa quanto cento parole. Con $P_r$ anche come giudice, poche scene sfortunate a fine
+corsa hanno portato il prezzo da 14 a 200, e la rete ha smesso di pulire. La nuova rete non può superare $\bar Q_r$, una quota decisa nel piano di ciò che perde quella della 0.2.1 sulle stesse scene. Il prezzo $\lambda_r$, fra 0,2 e 20, sale finché la supera e scende, più piano, quando c'è margine (ascesa duale: Platt e
+Barr 1988). Da solo arriva tardi: quando a metà strada entrava il critico, il limite restava superato fino alla fine (nel vento, 14 % invece di 10). Perciò accanto alla memoria c'è una spinta immediata, su ciò che si perde di troppo negli ultimi quaranta pezzi (un regolatore proporzionale e integrale: Stooke, Achiam, Abbeel 2020):
+
+$$ L\leftarrow L+\sum_r\lambda_r\Bigl(1+2\,\mathrm{clamp}\bigl(Q_r^{40}/\bar Q_r-1,0,1\bigr)\Bigr)P_r,\qquad \lambda_r\leftarrow\lambda_r\,e^{\,0{,}15\,\mathrm{clamp}(Q_r^{200}/\bar Q_r-1,\,-0{,}5,\,1)} . $$
+
+**Voci mai sentite.** Lo stesso limite si controlla a ogni verifica anche sulle 32 scene tenute da parte, contro la rete vecchia sulle stesse scene. Dopo l'ingresso del critico resta la versione migliore fra quelle che lo rispettano, non l'ultima. Sul vento ha scoperto un difetto dei dati: le risate venivano da 832 clip brevi (1,3 ore),
+imparate a memoria. La raccolta grande era esclusa perché alcune persone soffiano nel microfono; misurate una per una (`pops`), 87 su 214 non lo fanno: 3,1 ore in più. Risate perse da voci mai sentite, sotto 400 Hz: 0.2.1 5,5 %, senza quelle persone 6,5 %, con loro **3,6 %**; parole 2,6, 2,0 e **1,4 %**.
+De-Clip in Live, che prima non c'era, non può perdere più voce di quanta ne manca già in ciò che riceve. De-Noise deve perderne un quinto di meno della 0.2.1.
 
 **Critico.** Una perdita che confronta con l'unica voce vera premia la media di tutte le voci possibili, e la media è più debole di ognuna. Nell'ultima parte dell'addestramento una seconda rete impara a distinguere le risposte dalle voci vere (tre spettri, uno per passo, coppie dallo stesso istante) e la sua quota è fissata
 dove le perdite si incontrano, sul suono finito. Non entra nel plug-in.
@@ -104,14 +122,22 @@ Pezzi mai provati prima, dai pesi della 0.2 (De-Reverb e De-Clip da una prova pr
 | | minuti | qualità | persa | 0.2.1 | voce pulita |
 |---|---|---|---|---|---|
 | De-Noise, Balanced, senza vincolo | 14 | **4,24** | 1,59 dB | 3,75, 1,61 dB | 4,24 |
-| De-Noise, Balanced, non più voce persa della 0.2.1 sulle scene di addestramento | 13 | 4,04 | **1,11 dB** | 3,75, 1,61 dB | 4,24 |
+| De-Noise, Balanced, primo vincolo: contava anche la voce già coperta | 13 | 4,04 | **1,11 dB** | 3,75, 1,61 dB | 4,24 |
+| **De-Noise, Balanced, vincolo sulla voce che si sentiva, 80 % della 0.2.1** | 9 | **4,19** | **1,47 dB** | 3,75, 1,61 dB | 4,24 |
 | De-Noise, Live, vincolata | 8 | 3,80 | 1,83 dB | 3,56, 2,12 dB | 4,24 |
-| De-Wind, Studio, righe dei bassi, vincolata | 12 | 3,90 | 3,18 dB | 3,55, 2,81 dB | 4,37 |
+| De-Wind, Studio, righe dei bassi, primo vincolo | 12 | 3,90 | 3,18 dB | 3,55, 2,81 dB | 4,37 |
+| De-Wind, Balanced, senza vincolo | 14 | 3,71 | 4,26 dB | 3,55, 2,81 dB | 4,37 |
+| De-Wind, Balanced, vincolo sulla voce che si sentiva | 9 | 3,68 | 2,97 dB | 3,55, 2,81 dB | 4,37 |
+| De-Wind, Balanced, con i limiti per le risate e i dati nuovi | 33 | 3,53 | 3,22 dB | 3,55, 2,81 dB | 4,37 |
 | De-Clip, Live (prima non c'era una rete) | 6 | 4,09 | 0,36 dB | 3,98, 0,37 dB | 4,24 |
 | De-Reverb, Balanced, vincolata (otto voci in stanze misurate) | 16 | 3,33 | 2,08 dB | 3,18, 1,12 dB | 4,49 |
 
-- **Sul rumore il vincolo era troppo stretto.** Quella rete perde meno voce di chiunque (i due migliori sistemi fuori linea: 1,28 e 2,00 dB) e lascia rumore che poteva togliere. La prova senza vincolo perde quanto la 0.2.1 e viene votata come la voce pulita: la notte riparte da lei e deve perderne 0,3 dB di meno.
-- **De-Reverb è il più lontano dal traguardo.** Il resto della stanza scende da −2,2 a −8,3 dB, ma la voce persa sale: più minuti, e un margine più piccolo (0,2 dB).
+- **Il voto più alto non bastava.** La prova senza vincolo sembrava la migliore: votata come la voce pulita, voce persa quanto la 0.2.1. Ma nelle situazioni di `stress.py` ne perdeva di più quasi ovunque: canto 4,6 % invece di 3,6, sussurro 7,3 invece di 5,6, risate e tosse 68 invece di 53. Il primo vincolo le proteggeva tutte e
+  lasciava rumore che si poteva togliere. Quello nuovo, che conta solo la voce che si sentiva, tiene insieme le due cose: pause a −47,8 dB (0.2.1 −38,6), e della voce udibile perde meno della 0.2.1 (5,0 % contro 5,5).
+- **Sul vento, in Balanced, il voto non sale più.** Ciò che resta del vento cala molto (voto per il rumore da 3,06 a 4,09, pause da −30 a −42 dB) e la voce udibile è pari alla 0.2.1 in 11 situazioni su 12, ma la qualità complessiva resta quella: con due soli frame futuri i bassi di una voce sotto il vento sono una stima. In
+  Studio, con dodici, la prova è a 3,90: lì vanno i minuti.
+- **De-Reverb ha un tetto, e non è 4,49.** Risposte ideali, calcolate conoscendo la voce asciutta, dietro la predizione del DSP: guadagni perfetti per ogni bin 3,8-4,0, per ogni banda 3,1. La prova da 16 minuti è a 3,33 con un errore di −6,4 dB, i guadagni perfetti arrivano a −7,3. Resta da guadagnare qualche decimo di voto; oltre
+  servirebbero le fasi esatte sotto 6 kHz (4,43), cioè una rete che la voce la inventa. Non è ciò che questo plug-in deve fare.
 - **De-Clip dopo una catena** era il caso in cui la 0.2 non faceva nulla. Otto voci tagliate a 6, 9 e 12 dB, qualità:
 
 | | com'era | 0.2.1 | prova, Balanced | prova, Live | voce pulita |
@@ -127,11 +153,11 @@ Pezzi mai provati prima, dai pesi della 0.2 (De-Reverb e De-Clip da una prova pr
 
 | | De-Noise | De-Reverb | De-Clip | De-Wind e De-Plosive | De-Bleed | somma |
 |---|---|---|---|---|---|---|
-| Balanced | 65 min | 75 | 45 | 45 | 20 | 250 |
-| Live | 45 | 30 | 30 | 20 | 12 | 137 |
-| Studio | 40 | 50 | come Balanced | 40 | come Balanced | 130 |
+| Balanced | 60 min | 60 | 45 | 30 | 20 | 215 |
+| Live | 45 | 25 | 30 | 30 | 12 | 142 |
+| Studio | 40 | 40 | come Balanced | 60 | come Balanced | 140 |
 
-Più 11 minuti per Z-WhereNet e 3 di giudizio: 530 minuti di scheda, e 10 di prova generale prima (`--rehearsal`). Ogni rete entra nel plug-in solo se batte quella che c'è, nel motore, su registrazioni mai viste.
+Più 11 minuti per Z-WhereNet e 5 di giudizio: 513 minuti di scheda. Ogni rete entra nel plug-in solo se batte quella che c'è, nel motore, su registrazioni mai viste.
 
 # Le reti della 0.2
 
@@ -205,6 +231,9 @@ Conseguenza da dichiarare: una parte del guadagno in PESQ ed ESTOI viene dal fat
 **`night.py --rehearsal`** percorre tutta la notte con mezzo minuto per rete, sotto altri nomi: caricamento, pesi di partenza presi dalla rete precedente, addestramento, cifre, situazioni difficili. Quello che si romperebbe alle tre di notte si rompe lì.
 
 Il 23 dicembre ha trovato quello che i controlli singoli non potevano vedere: una rete Live che sente due registrazioni non stava in memoria accanto al giudizio di quella prima. Ora sente una scena in meno per volta, e un addestramento a cui manca memoria per un momento aspetta e riprova.
+
+**La memoria della scheda si guarda prima.** Con i programmi di una giornata di lavoro aperti ne sono liberi 4,9 GB, e l'addestramento ne prendeva 5,3: il resto finiva nella memoria del computer, e i passi con il critico duravano quattro volte tanto. Ora prende ciò che è libero, e se è poco una scena in meno per volta: 1520 passi
+in otto minuti invece di 940.
 
 **L'orologio conta tutto**, anche caricamento e validazione: un addestramento finisce quando ha promesso. Se il computer è occupato i passi sono meno, i minuti no.
 

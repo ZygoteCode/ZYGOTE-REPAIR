@@ -1,10 +1,12 @@
 """Where a network against noise could do harm: kinds of voices and situations one by one, with material no training has heard.
 
     python -m zygote_ml.stress noise-voice-whisper noise-grid-b
+    python -m zygote_ml.stress --wind wind-grid-b wind-grid-b3        the same voices under recorded wind
 
-A better mean can hide a network that takes whispers for noise. For every kind: the gain in error (dB), how much of the voice is lost (share
-of its audible parts that end up more than 6 dB too low), and how much quieter the pauses become (dB). A new network is taken only if it
-loses no more than the one before in any row."""
+A better mean can hide a network that takes whispers for noise: the trial with the best votes of 27 December 2026 lost more of them, of singing and of laughs than the network it was to
+replace, and the one for wind twice as much. For every kind: the gain in error (dB); how much of the voice is lost (share of its parts that end up more than 6 dB too low), first of
+what could be heard in the recording, 6 dB or more over the defect, then of all; and how much quieter the pauses become (dB). A new network is taken only if it loses no more of what
+could be heard than the one before in the mean (to a tenth of a percent), and nowhere a percent more."""
 from __future__ import annotations
 
 import sys
@@ -74,6 +76,24 @@ def kinds(m):
 
 
 @torch.no_grad()
+def windy(device):
+    """The voices of scenes() under recorded wind, its lows raised as a capsule without a shield has them, from 3 dB louder than the voice to 9 dB below it."""
+    names, x = scenes(device)
+    keep = [i for i, n in enumerate(names) if n not in ("nobody speaks", "noise louder than the voice", "very quiet recording", "telephone")]
+    path = CACHE / "stress.wind.npy"
+    if not path.exists():
+        m, rows = Mixer("wind", "valid", device, 99), []
+        for i in keep:
+            s = torch.from_numpy(np.array(x[i][1])).to(device)
+            w = m.gusts.cut(*s.shape)
+            low = m.shaped_like(w, lambda f: 1 / (1 + (f[None] / 120) ** 2))
+            w = w / loudness(w)[:, None] + low / loudness(low)[:, None]
+            rows.append(torch.stack([s + w / loudness(w)[:, None] * loudness(s)[:, None] * 10 ** (-m.u(-3, 9, len(s), 1) / 20), s]).cpu())
+        np.save(path, torch.stack(rows).numpy())
+    return [names[i] for i in keep], np.load(path)
+
+
+@torch.no_grad()
 def scenes(device):
     path = CACHE / "stress.noise.npy"
     m = Mixer("noise", "valid", device, 4321)
@@ -86,36 +106,36 @@ def scenes(device):
 
 @torch.no_grad()
 def measure(x, s, y, front):
-    """(gain in error, share of the voice that is lost in %, change of the pauses in dB) of a batch."""
+    """(gain in error, share of the voice that is lost in %: of what could be heard, of all; change of the pauses in dB) of a batch."""
     a = SKIP * FS
     x, s, y = x[:, a:], s[:, a:], y[:, a:]
     P = lambda v: (lambda X: (X.real ** 2 + X.imag ** 2) @ front.gather.T)(front.stft(v))
-    px, ps, py = P(x), P(s), P(y)
+    px, ps, py, pd = P(x), P(s), P(y), P(x - s)
     whole = ps.sum(2)
     top = whole.amax(1, keepdim=True).clamp(min=1e-9)
     audible = (ps > ps.amax((1, 2), keepdim=True) * 1e-4) & (whole > top * 1e-3)[:, :, None]
-    lost = 100 * (audible & (py < ps * 0.25)).float().sum() / audible.sum().clamp(min=1)
+    share = lambda there: float(100 * (there & (py < ps * 0.25)).float().sum() / there.sum().clamp(min=1))
     pause = whole < top * 1e-4
     still = 10 * torch.log10((py.sum(2) * pause).sum(1) / (px.sum(2) * pause).sum(1).clamp(min=1e-12) + 1e-6)
     there = pause.sum(1) > 10
     e = lambda v: 10 * torch.log10((v - s).pow(2).sum(1) / s.pow(2).sum(1).clamp(min=1e-12) + 1e-4)
-    return float((e(x) - e(y)).mean()) if float(s.abs().max()) > 0 else float("nan"), float(lost), float(still[there].mean()) if bool(there.any()) else float("nan")
+    return float((e(x) - e(y)).mean()) if float(s.abs().max()) > 0 else float("nan"), share(audible & (ps > pd * 4)), share(audible), float(still[there].mean()) if bool(there.any()) else float("nan")
 
 
 def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    names, x = scenes(device)
-    x = torch.from_numpy(x).to(device)
+    runs = [a for a in sys.argv[1:] if a != "--wind"]
+    names, x = (windy if "--wind" in sys.argv else scenes)(device)
     front = Front(device)
-    runs = sys.argv[1:]
-    rows = {r: [measure(v[0], v[1], answer(r, v[0], (), device), front) for v in x] for r in runs}
-    print("%-30s" % "gain dB | voice lost % | pauses dB" + "".join("%-30s" % r[-28:] for r in runs))
-    worse = 0
+    rows = {r: [measure(v[0], v[1], answer(r, v[0], (), device), front) for v in (torch.from_numpy(np.array(q)).to(device) for q in x)] for r in runs}
+    print("%-38s" % "gain dB | heard, lost % | all | pauses dB" + "".join("%-40s" % r[-34:] for r in runs))
     for i, n in enumerate(names):
-        print("%-34s" % n + "".join("%+6.1f | %5.1f | %+6.1f      " % rows[r][i] for r in runs))
-        worse += len(runs) > 1 and rows[runs[-1]][i][1] > rows[runs[0]][i][1] + 0.5
+        print("%-38s" % n + "".join("%+6.1f | %5.1f | %5.1f | %+6.1f      " % rows[r][i] for r in runs))
+    print("%-38s" % "mean" + "".join("%+6.1f | %5.1f | %5.1f | %+6.1f      " % tuple(np.nanmean(np.array(rows[r]), 0)) for r in runs))
     if len(runs) > 1:
-        print(f"{runs[-1]} loses more of the voice than {runs[0]} in {worse} of {len(names)} situations")
+        # `laughing, coughing` comes from 21 short clips, and some of them are no voice at all (somebody eats an apple, a room rumbles): it is shown, but the other laughs decide.
+        a, b = (np.array(rows[r])[np.array(names) != "laughing, coughing", 1] for r in (runs[0], runs[-1]))
+        print(f"{runs[-1]} loses {b.mean():.1f} % of what could be heard, {runs[0]} {a.mean():.1f} %; a percent more in {int((b > a + 1).sum())} of {len(a)} situations: {'it may take its place' if b.mean() <= a.mean() + 0.1 and not (b > a + 1).any() else 'it may NOT take its place'}")
 
 
 if __name__ == "__main__":

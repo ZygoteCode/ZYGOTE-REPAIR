@@ -44,6 +44,9 @@ Le risposte impulsive misurate si alternano a 3 800 stanze calcolate dal progett
 mediana e la cui banda passa i 9 kHz; di ognuna solo le clip con almeno 45 dB. 214 persone (7,6 ore) addestrano, 9 servono per la validazione, 15 solo per le cifre finali. Tre dei trenta stati d'animo non sono usati. Scartate per la licenza: Nonspeech7k (CC BY-NC-SA), VIVAE (CC BY-NC), Deeply
 Nonverbal Vocalization (CC BY-NC-ND), VocalSound (CC BY-SA); per il contenuto ReCANVo (voci di persone che non parlano, registrate in casa e a scuola).
 
+**Le stesse persone anche contro il vento (28 dicembre 2026).** Per De-Wind e De-Plosive erano escluse tutte, perché l'aria di un sospiro che colpisce il microfono è proprio ciò che quelle reti devono togliere. Misurate una per una con lo stesso criterio dei lettori (`prepare.pops`: il centesimo più forte dei frame fra 12 e 60 Hz,
+contro la voce), 87 su 214 stanno sotto −28 dB: 3,1 ore che ora si usano, invece di 1,3 ore di clip brevi soltanto.
+
 **Qualità delle voci.** Dei 994 pezzi di LibriVox ne restano 719: servono almeno 44 dB fra le parti forti e il fondo e una banda oltre 9 kHz. Per la rete del riverbero contano solo i lettori le cui parole si spengono in fretta (almeno 320 dB al secondo): un bersaglio che contiene già una stanza insegnerebbe a lasciarla.
 
 **Difetti trovati nelle voci "pulite" (23 dicembre 2026), prima dell'addestramento della 0.2.**
