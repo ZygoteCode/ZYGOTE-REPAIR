@@ -40,6 +40,9 @@ Il tremolio conta anche a parità di velo (−0,33). Quanta voce manca, da solo,
 | nel vento il rumore attorno faceva parte del bersaglio | pause a −30 dB; la rete del rumore, sullo stesso vento, a −47 | tutto ciò che non è voce se ne va; la rete del vento nasce da quella del rumore |
 | De-Clip conosceva solo piatti intatti | nessun effetto dopo un passa-alto a 80 Hz | curve, catene e encoder veri; ogni campione può cambiare, ma solo se la rete dice che qualcosa è stato piegato |
 | la prima prova di quella rete rovinava il rumore forte mai tagliato | fino a +13 dB di cambiamento | rumore, stanze, strumenti e file codificati mai tagliati fra le scene; voci pulite di nuovo identiche bit per bit |
+| ogni somma di perdite contratta voce contro rumore | in Live la voce persa saliva da 3,5 a 5,1 dB, nel vento i bassi della voce da −1,7 a −4,0 | la voce diventa una condizione, non una voce del conto: vedi *Vincolo* |
+| i toni fermi (bobine, monitor, alimentatori, rete elettrica) quasi non ci sono nelle raccolte | passavano intatti attraverso ogni prova | `Mixer.whistles`: da uno a tre toni fermi, o la rete elettrica con 32 armoniche, in un ottavo dei rumori |
+| Z-BreathNet non aveva mai sentito l'inizio di una registrazione | il primo respiro restava a una regola | 4 secondi che cominciano con un respiro (`breath.py first`), con la memoria piena del primo frame come nel plug-in |
 
 ## Perdita
 
@@ -50,6 +53,14 @@ Con $\ell(x)$ il livello di una banda in bel, limitato in basso a un pavimento c
 $$ V=\overline{\max(0,\ell(y)-\ell(s))},\qquad B=\overline{\max(0,\ell(s)-\ell(y))},\qquad T=\overline{\left|\Delta_t\ell(y)-\Delta_t\ell(s)\right|} . $$
 
 **Componenti** (Xu et al. 2021). Il filtro è lineare: si applica alla sola voce e al solo difetto, e si giudicano separatamente. Confrontando la somma, il rumore rimasto può passare per voce mancante. Dove entrano due versioni della registrazione (De-Reverb, De-Clip) non esiste una scomposizione, e questa parte manca.
+
+**Vincolo sulla voce [originale nella forma].** I pesi fissi di una somma dicono "tanta voce per tanto rumore", e ogni rete trovava un altro compromesso. Ora la voce non si contratta. In quattro regioni $r$ (sotto 400 Hz, 1 kHz, 2,5 kHz, sopra) si misura quanta se ne perde: la risposta $Y$ proiettata sulla voce $S$, a bande e a
+pezzi di 64 ms, dove la voce è entro 25 dB dalla sua banda più forte:
+
+$$ P_r=-\overline{\log_{10}\left(\frac{|\langle Y,S\rangle|}{\|S\|^2}\right)},\qquad L\leftarrow L+\sum_r\lambda_rP_r,\qquad \lambda_r\leftarrow\lambda_r\,e^{\,0{,}15\,\mathrm{clamp}(P_r/P_r^{0.2}-1,\,-1,\,1)} . $$
+
+$P_r^{0.2}$ è ciò che perde la rete della 0.2 sulle stesse scene. Finché la nuova ne perde di più il prezzo $\lambda_r$ sale, quando c'è margine scende (ascesa duale: Platt e Barr 1988). De-Reverb ha 0,5 dB di margine, perché il suo bersaglio è più asciutto; De-Clip in Live, che prima non c'era, non può perdere più voce di quanta ne manca già
+in ciò che riceve.
 
 **Critico.** Una perdita che confronta con l'unica voce vera premia la media di tutte le voci possibili, e la media è più debole di ognuna. Nell'ultima parte dell'addestramento una seconda rete impara a distinguere le risposte dalle voci vere (tre spettri, uno per passo, coppie dallo stesso istante) e la sua quota è fissata
 dove le perdite si incontrano, sul suono finito. Non entra nel plug-in.
@@ -71,7 +82,8 @@ Ogni prova: 1200 passi dai pesi della 0.2, 5-14 minuti. Voti su 24 voci naturali
 Sul vento il tremolio è ciò che ancora manca: a pari difetto rimasto (−57 dB) e a pari voce persa, il miglior sistema fuori linea ha sussulti più piccoli del 25-30 %, soprattutto fra 100 e 400 Hz (1,28 dB da un frame all'altro contro 1,78). In 1200 passi la perdita non lo cambia: è incertezza della stima,
 e la curano più addestramento e, in Studio, 64 ms di futuro.
 
-Non hanno reso, e non ci sono più: un filtro più lungo con coefficienti liberi per i bassi (0,1 dB), e guadagni su righe da 11,7 Hz con un filtro in forma chiusa (0,2 dB, nessun voto): quel che manca nei bassi non è risoluzione.
+In Balanced non hanno reso un filtro più lungo con coefficienti liberi per i bassi (0,1 dB, tolto) e i guadagni su righe da 11,7 Hz (0,2 dB, nessun voto): con due soli frame futuri quel che manca nei bassi non è risoluzione. In Studio, con dodici, guadagni ideali su una finestra di 85 ms sotto 800 Hz alzavano invece il voto da 3,96 a 4,17 nel
+rumore e da 3,10 a 3,47 nel vento: le righe ([12.4](../mathematics/dsp_formulation.md)) stanno quindi solo nelle reti di Studio.
 
 Le reti di prova dentro il plug-in, in Balanced (32 ms, sul processore), su 24 registrazioni per difetto che non hanno scelto nulla:
 

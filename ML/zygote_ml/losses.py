@@ -5,12 +5,36 @@ import math
 
 import torch
 
-from .features import FS
+from .features import FS, centres
 
 
 def compressed(X, c=0.3):
     a = X.abs().clamp(min=1e-6)
     return a ** c, X / a * a ** c
+
+
+class Kept:
+    """What a network takes away of the voice, in bels, in four regions of frequency: under 400 Hz, to 1 kHz, to 2.5 kHz and above. The answer is laid on the voice by least
+    squares, in bands and pieces of 64 ms; what the best fit is smaller than one is lost, whatever noise is left beside it. Only where the voice is within 25 dB of its loudest
+    band and 40 dB of its loudest moment: there nobody would forgive it."""
+    PIECE, EDGES = 12, (400.0, 1000.0, 2500.0)
+    LEAST = 0.03  # of a share: what is gone altogether has to pull as well, but not without end
+
+    def __init__(self, device, gather):
+        c = torch.tensor(centres(), device=device)
+        self.gather, self.region = gather, torch.stack([((c >= lo) & (c < hi)).float() for lo, hi in zip((0.0, *self.EDGES), (*self.EDGES, 1e9))])  # regions x bands
+
+    def __call__(self, answer, voice, top):
+        """answer, voice: batch x frames x bins, one frame per step; top: batch x 1, power of the mean band in the loudest moment of the voice (losses.veil), on the scale of the
+        frames. Returns (sum of what is lost, number of places) for every region."""
+        n = answer.shape[1] // self.PIECE * self.PIECE
+        fold = lambda v: (v[:, :n] @ self.gather.T).reshape(len(v), n // self.PIECE, self.PIECE, -1).sum(2)
+        re, im = fold(voice.real * answer.real + voice.imag * answer.imag), fold(voice.real * answer.imag - voice.imag * answer.real)
+        e = fold(voice.real ** 2 + voice.imag ** 2)
+        loud = ((e > e.amax(2, keepdim=True) * 10 ** -2.5) & (e.mean(2, keepdim=True) > top[:, :, None] * self.PIECE * 1e-4)).float()
+        share = torch.sqrt(re ** 2 + im ** 2 + 1e-20) / e.clamp(min=1e-20)
+        lost = (math.log10(1 + self.LEAST) - torch.log10(share.clamp(max=1) + self.LEAST)) * loud
+        return (lost @ self.region.T).sum((0, 1)), (loud @ self.region.T).sum((0, 1))
 
 
 class Resolutions:

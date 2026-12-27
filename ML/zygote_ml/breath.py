@@ -2,7 +2,8 @@
 a minute on the processor, evaluated once per frame (5.3 ms).
 
     python -m zygote_ml.breath data      frames of voices with real breaths and other noises placed in the pauses
-    python -m zygote_ml.breath train     two versions: without future frames, and with 21 ms of them; writes the header
+    python -m zygote_ml.breath first     the same for short recordings that begin with a breath: nobody has spoken yet
+    python -m zygote_ml.breath train     two versions: without future frames, and with 21 ms of them; writes the header, if they are better than those that are there
 
 Voices: VCTK (CC BY 4.0) with breaths and other noises placed in their pauses: Freesound recordings of the DNS challenge (CC0), one
 tenth of the files kept for tests. And readers of LibriVox (public domain), who breathe by themselves: in the dry recording the
@@ -24,11 +25,13 @@ from zr import defects as D, material as M, scenes as SC  # noqa: E402
 from zr.render import Job, render  # noqa: E402
 
 FS, HOP = 48000, 256
-STORE = M.DATA / "breath_frames.npz"
+STORE, FIRST = M.DATA / "breath_frames.npz", M.DATA / "breath_first.npz"
+USED = M.DATA / "breath_models.pkl"  # the weights in the header
 HEADER = ROOT / "Source" / "DSP" / "Modules" / "BreathModel.h"
 INPUTS, INNER, HIDDEN = 37, 24, 48
 OFFSETS = (-46, -34, -24, -16, -11, -7, -4, -2, 0)
 PAST = -min(OFFSETS)
+SETTLED = 12  # frames before the module asks its network (BreathNet::now)
 
 
 def features(f):
@@ -94,8 +97,8 @@ def scenes(voices, rng, held_out):
     return out
 
 
-def label(frames, events, other, t60=0.0):
-    """1 breath, 0 voice or room, 2 consonant or another noise, -1 unknown (audible in a pause, but part of the recording)."""
+def label(frames, events, other, t60=0.0, silent=60):
+    """1 breath, 0 voice or room, 2 consonant or another noise, -1 unknown (audible in a pause, but part of the recording). silent: frames at the start that teach nothing."""
     n = len(frames["voicing"])
     centre = (np.arange(n) + 1) * HOP - 2 * HOP + HOP // 2
     voiced = (frames["voicing"] > 0.5) & (frames["active"] > 0.5)
@@ -116,8 +119,21 @@ def label(frames, events, other, t60=0.0):
     for a, m in events:
         y[(centre > a - 512) & (centre < a + m + 512 + 0.5 * t60 * FS)] = -1
         y[(centre > a + 0.08 * m) & (centre < a + 0.9 * m)] = 1
-    y[:60] = -1
+    y[:silent] = -1
     return y
+
+
+def opening(y, events, other, rng, seconds=4.0):
+    """The piece of a recording that begins up to 0.6 s before one of its breaths, in whole frames of the analysis: (samples, breaths, other noise, frames cut off), or None if it
+    has none. Most recordings begin like that; nobody has spoken yet, and there is nothing to compare a breath with."""
+    if not events:
+        return None
+    a, _ = events[int(rng.integers(len(events)))]
+    cut = max(0, a - int(rng.uniform(0.02, 0.6) * FS)) // HOP * HOP
+    if len(y) - cut < 1.5 * FS:
+        return None
+    near = lambda v: v is not None and v[0] >= cut
+    return y[cut: cut + int(seconds * FS)], [(b - cut, m) for b, m in events if b >= cut], (other[0] - cut, other[1]) if near(other) else None, cut // HOP
 
 
 def place(split, rng):
@@ -148,7 +164,7 @@ def readers(count, seconds, seed, split):
 def natural(job):
     """One share of the cuts with their own breaths: (features, labels, clip number). Many readers cut their breaths out: of the
     recordings without any only a few are of use."""
-    voices, split, seed, first = job
+    voices, split, seed, first, *early = job
     rng = np.random.default_rng(seed)
     dry = render([Job(x, sets=dict(breathOn=1, breathMode=1), report=True, frames=True) for _, x in voices], 1)
     wet, about = [], []
@@ -166,8 +182,15 @@ def natural(job):
         y = np.fft.irfft(X * (f / 1000) ** (rng.uniform(-3, 3) / 6.02), len(y))
         if rng.random() < 0.2:
             y = D.narrowed(y, 3400 * 5 ** rng.random())
-        wet.append((y * 0.06 / D.active_rms(y) * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32))
-        about.append((r["frames"], events, t60))
+        y, frames = (y * 0.06 / D.active_rms(y) * 10 ** (rng.uniform(-14, 6) / 20)).astype(np.float32), r["frames"]
+        if early:
+            piece = opening(y, events, None, rng)
+            if piece is None:
+                continue
+            y, events, _, gone = piece
+            frames = {k: v[gone:] for k, v in frames.items()}
+        wet.append(y)
+        about.append((frames, events, t60, SETTLED if early else 60))
     if not wet:
         return np.zeros((0, INPUTS), np.float32), np.zeros(0, int), np.zeros(0, int)
     out = render([Job(y, report=True, frames=True) for y in wet], 1)
@@ -176,7 +199,7 @@ def natural(job):
     return np.concatenate(X), np.concatenate(Y), np.concatenate([np.full(len(y), first + i) for i, y in enumerate(Y)])
 
 
-def again(frames, dry, events, t60):
+def again(frames, dry, events, t60, silent=60):
     """Labels as in label(), from what is known of the dry recording. A breath that the room covers is none: nobody hears it."""
     n = min(len(frames["voicing"]), len(dry["voicing"]))
     y = np.full(len(frames["voicing"]), -1)
@@ -201,7 +224,7 @@ def again(frames, dry, events, t60):
         left = band[start][None] - np.maximum(0, (k - start) * HOP / FS)[:, None] * 60 / max(t60, 0.15)
         heard = (band - left > 3).mean(1) > 0.25
         y[:n][i & (heard | (t60 < 0.2))] = 1
-    y[:60] = -1
+    y[:silent] = -1
     return y
 
 
@@ -222,8 +245,11 @@ def tsp(count, seconds):
 
 def part(job):
     """One share of the clips: (features, labels, clip number). Runs in a worker process."""
-    voices, held_out, seed, first = job
-    s = scenes(voices, np.random.default_rng(seed), held_out)
+    voices, held_out, seed, first, *early = job
+    rng = np.random.default_rng(seed)
+    s = scenes(voices, rng, held_out)
+    if early:
+        s = [(*p[:3], t60, SETTLED) for y, events, other, t60 in s if (p := opening(y, events, other, rng)) is not None]
     out = render([Job(y, report=True, frames=True) for y, *_ in s], 1)
     X = [features(r["frames"]) for _, r in out]
     Y = [label(r["frames"], *about) for (_, *about), (_, r) in zip(s, out)]
@@ -248,6 +274,23 @@ def make(workers=2):
     np.savez_compressed(STORE, **store)
 
 
+def make_first(workers=2):
+    """Recordings that begin with a breath, four seconds each: about four minutes of work."""
+    from concurrent.futures import ProcessPoolExecutor
+    t, store = time.time(), {}
+    speakers = SC.vctk(104, 9.0, seed=73)
+    speakers = tsp(20, 9.0) + speakers
+    with ProcessPoolExecutor(workers) as pool:
+        for name, voices, count in (("train", speakers[:-16] * 4, 600), ("valid", speakers[-16:] * 4, 120)):
+            jobs = [(voices[i:i + 8], name == "valid", 9000 + i, i, True) for i in range(0, len(voices), 8)]
+            books = readers(count, 9.0, 74, name)
+            more = [(books[i:i + 8], name, 13000 + i, len(voices) + i, True) for i in range(0, len(books), 8)]
+            X, Y, C = (np.concatenate(v) for v in zip(*pool.map(part, jobs), *pool.map(natural, more)))
+            store.update({name + "_x": X, name + "_y": Y.astype(np.int8), name + "_c": C.astype(np.int32)})
+            print(f"{name}: {len(np.unique(C))} beginnings, {len(Y)} frames, breath {np.mean(Y == 1):.3f}, consonants and noises {np.mean(Y == 2):.3f}, voice and room {np.mean(Y == 0):.3f}, {time.time() - t:.0f} s", flush=True)
+    np.savez_compressed(FIRST, **store)
+
+
 class Net(torch.nn.Module):
     def __init__(self, offsets):
         super().__init__()
@@ -256,8 +299,9 @@ class Net(torch.nn.Module):
         self.join = torch.nn.Linear(INNER * len(offsets), HIDDEN)
         self.last = torch.nn.Linear(HIDDEN, 1)
 
-    def forward(self, x, index):
-        e = torch.tanh(self.frame(torch.stack([x[index + o] for o in self.offsets], 1)))
+    def forward(self, x, index, begin):
+        """begin: of every frame of x the first one of its recording. Before that it had always sounded like this (BreathNet::push)."""
+        e = torch.tanh(self.frame(torch.stack([x[torch.maximum(index + o, begin[index])] for o in self.offsets], 1)))
         return self.last(torch.tanh(self.join(e.flatten(1))))[:, 0]
 
 
@@ -267,23 +311,51 @@ def auc(p, y):
     return (o[y].sum() - n * (n - 1) / 2) / (n * (~y).sum())
 
 
+def frames_of(d, name):
+    """(inputs, breath or not, frames that count, consonant or another noise, first frame of every recording)"""
+    x, y, c = (d[f"{name}_{k}"] for k in "xyc")
+    k = np.arange(len(y))
+    begin = np.maximum.accumulate(np.where(np.r_[True, c[1:] != c[:-1]], k, 0))
+    ok = (y >= 0) & (k + 4 < len(y))
+    ok[ok] = c[k[ok] + 4] == c[k[ok]]
+    return torch.tensor(x), torch.tensor((y == 1).astype(np.float32)), torch.tensor(k[ok]), torch.tensor(y == 2), torch.tensor(begin)
+
+
+@torch.no_grad()
+def figures(answer, data, early=0):
+    """What a network finds of breaths at 1 % of false frames, and what it takes of consonants and noises at 0.8, in %. early: only of the first so many frames of every recording."""
+    x, y, index, hard, begin = data
+    if early:
+        index = index[index - begin[index] < early]
+    p = answer(x, index, begin).numpy()
+    t, h = y[index].numpy() > 0.5, hard[index].numpy()
+    return dict(auc=auc(p, t), found=100 * float(np.mean(p[t] > np.quantile(p[~t], .99))), sure=100 * float(np.mean(p[t] > .7)), consonants=100 * float(np.mean(p[h] > .8)))
+
+
+def used(model):
+    """A network as it is stored: (offsets, layers), with the normalisation in its first layer."""
+    offsets, layers = model
+    net = Net(offsets)
+    with torch.no_grad():
+        for l, (w, b) in zip((net.frame, net.join, net.last), layers):
+            l.weight.copy_(torch.tensor(w))
+            l.bias.copy_(torch.tensor(b))
+    return lambda x, index, begin: torch.sigmoid(net(x, index, begin))
+
+
 def train(future, epochs=14, seed=1):
     torch.manual_seed(seed)
     torch.set_num_threads(1)  # small steps: several threads only wait for each other on a busy machine
-    d = np.load(STORE)
     offsets = OFFSETS + ((2, 4) if future else ())
-    data = {}
-    for n in ("train", "valid"):
-        x, y, c = (d[f"{n}_{k}"] for k in "xyc")
-        k = np.arange(len(y))
-        ok = (y >= 0) & (k >= PAST) & (k + 4 < len(y))
-        ok[ok] = (c[np.maximum(k[ok] - PAST, 0)] == c[k[ok]]) & (c[np.minimum(k[ok] + 4, len(y) - 1)] == c[k[ok]])
-        data[n] = (torch.tensor(x), torch.tensor((y == 1).astype(np.float32)), torch.tensor(k[ok]), torch.tensor(y == 2))
+    usual, early = np.load(STORE), np.load(FIRST)
+    a, b = frames_of(usual, "train"), frames_of(early, "train")
+    x, y, hard = (torch.cat([p, q]) for p, q in ((a[0], b[0]), (a[1], b[1]), (a[3], b[3])))
+    begin, index = torch.cat([a[4], b[4] + len(a[1])]), torch.cat([a[2], b[2] + len(a[1])])
+    # Every beginning is learned from twice: before the first word there are few frames, and there the network is alone.
+    index = torch.cat([index, b[2] + len(a[1])])
+    mean, scale = x.mean(0), x.std(0) + 1e-3
+    x = (x - mean) / scale
     net = Net(offsets)
-    mean, scale = data["train"][0].mean(0), data["train"][0].std(0) + 1e-3
-    norm = lambda x: (x - mean) / scale
-    x, y, index, hard = data["train"]
-    x = norm(x)
     opt = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-3)
     steps = epochs * (len(index) // 2048)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 6e-3, total_steps=steps + 1)
@@ -291,27 +363,32 @@ def train(future, epochs=14, seed=1):
     count = lambda m: float(m.sum())
     b, h = y[index] == 1, hard[index]
     w = torch.where(y == 1, 1.0 / count(b), torch.where(hard, 1.5 / count(h), 1.0 / count(~b & ~h))) * len(index) / 3.5
-    begin = time.time()
+    since = time.time()
     for e in range(epochs):
         for b in torch.randperm(len(index)).split(2048)[: len(index) // 2048]:
             i = index[b]
-            l = torch.nn.functional.binary_cross_entropy_with_logits(net(x, i), y[i] * 0.98 + 0.01, weight=w[i])
+            l = torch.nn.functional.binary_cross_entropy_with_logits(net(x, i, begin), y[i] * 0.98 + 0.01, weight=w[i])
             opt.zero_grad()
             l.backward()
             opt.step()
             sched.step()
-    print(f"{steps} steps, {time.time() - begin:.0f} s", flush=True)
-    vx, vy, vi, vh = data["valid"]
-    with torch.no_grad():
-        p = torch.sigmoid(net(norm(vx), vi)).numpy()
-    t, h = vy[vi].numpy() > 0.5, vh[vi].numpy()
-    print("against consonants and noises: AUC %.4f, false at 0.5: %.1f %%, at 0.8: %.1f %%" % (auc(np.r_[p[t], p[h]], np.r_[np.ones(t.sum()), np.zeros(h.sum())] > 0), 100 * np.mean(p[h] > .5), 100 * np.mean(p[h] > .8)))
-    print("future %d frames: AUC %.4f | breath frames found at 1 %% / 3 %% false: %.1f %% / %.1f %% | at 0.5: found %.1f %%, false %.2f %% | %d weights" % (
-        4 if future else 0, auc(p, t), 100 * np.mean(p[t] > np.quantile(p[~t], .99)), 100 * np.mean(p[t] > np.quantile(p[~t], .97)), 100 * np.mean(p[t] > .5), 100 * np.mean(p[~t] > .5), sum(q.numel() for q in net.parameters())))
     # the normalisation goes into the first layer
     w = net.frame.weight.detach() / scale
     b = net.frame.bias.detach() - w @ mean
-    return offsets, [(w.numpy(), b.numpy())] + [(l.weight.detach().numpy(), l.bias.detach().numpy()) for l in (net.join, net.last)]
+    model = offsets, [(w.numpy(), b.numpy())] + [(l.weight.detach().numpy(), l.bias.detach().numpy()) for l in (net.join, net.last)]
+    return model, f"{steps} steps, {time.time() - since:.0f} s"
+
+
+def better(tag, new, old):
+    """True if the new network finds more of the breaths before the first word, and loses nothing anywhere else."""
+    out = {}
+    for name, model in (("new", new), ("now", old)):
+        answer = used(model)
+        out[name] = figures(answer, frames_of(np.load(STORE), "valid")), figures(answer, frames_of(np.load(FIRST), "valid"), 190)
+        for where, f in zip(("usual", "first second"), out[name]):
+            print(f"{tag} {name}, {where}: AUC {f['auc']:.4f} | breaths found at 1 % false {f['found']:.1f} %, above 0.7 {f['sure']:.1f} % | consonants and noises above 0.8: {f['consonants']:.2f} %", flush=True)
+    (a, b), (c, d) = out["new"], out["now"]
+    return a["found"] >= c["found"] - 0.3 and a["consonants"] <= c["consonants"] + 0.1 and b["found"] > d["found"] and b["consonants"] <= d["consonants"] + 0.3
 
 
 def header(models):
@@ -331,10 +408,20 @@ def header(models):
 if __name__ == "__main__":
     if sys.argv[1] == "data":
         make()
+    elif sys.argv[1] == "first":
+        make_first()
     else:
         import pickle
         from concurrent.futures import ProcessPoolExecutor
+        now = pickle.loads(USED.read_bytes())
         with ProcessPoolExecutor(2) as pool:
-            models = dict(zip(("Now", "Ahead"), pool.map(train, (False, True))))
-        (M.DATA / "breath_models.pkl").write_bytes(pickle.dumps(models))
-        header(models)
+            made = dict(zip(("Now", "Ahead"), pool.map(train, (False, True))))
+        taken = dict(now)
+        for tag, (model, text) in made.items():
+            print(tag, text)
+            if better(tag, model, now[tag]):
+                taken[tag] = model
+            print(f"{tag}: {'the new one is taken' if taken[tag] is model else 'the one that is there stays'}", flush=True)
+        if any(taken[t] is not now[t] for t in taken):
+            USED.write_bytes(pickle.dumps(taken))
+            header(taken)

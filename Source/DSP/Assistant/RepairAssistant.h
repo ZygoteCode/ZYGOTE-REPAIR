@@ -28,6 +28,8 @@ struct DefectReading
     float spread = 100.0f;     // clip: distance between the loudest samples, dB; small when a saturation has pressed them together
     float crest = 0.0f;        // wind: how far the loudest gusts stand above the median of what was removed, dB
     bool blurred = false;      // clip: the recording was resampled or encoded after it had been cut
+    bool heard = false;        // clip: there is no flat top, but the network of the module (since 0.3) hears that something was cut or bent; removedDb is what it would change
+    float raised = 0.0f;       // clip: by how much that lifts the loudest samples, dB
     float value = 0.0f;        // hum: Hz, reverb: decay in seconds, clip: level in dBFS, noise: dB below the voice, S: dB too strong
 };
 using DefectReadings = std::array<DefectReading, kNumModules>;

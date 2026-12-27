@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/Fft.h"
+#include "DSP/Core/Tune.h"
 #include "DSP/Modules/Module.h"
 
 #include <array>
@@ -14,8 +15,9 @@ namespace zygote::repair
     of 10 Hz, together with what lies half-way to the neighbouring harmonics: that second value says how much voice
     there is at this moment. The amplitude is the value on which the readings of the last seconds agree, a location
     estimate with heavy-tailed errors whose scale is the measured voice: the pauses and the gaps between the partials
-    of a voice count, a partial that lies on the harmonic does not. The model is subtracted without latency; the
-    common rotation of all harmonics steers the frequency. */
+    of a voice count, a partial that lies on the harmonic does not. How many seconds count is decided anew each time: as many
+    as agree with the last one within its own uncertainty. A hum that stands still is known to a fiftieth, one that changes is
+    followed as before. The model is subtracted without latency; the common rotation of all harmonics steers the frequency. */
 class DeHum final : public TimeModule
 {
 public:
@@ -30,7 +32,7 @@ public:
 
 private:
     static constexpr int kHistory = 256;  // demodulated steps, power of two
-    static constexpr int kReadings = 256; // readings per harmonic, power of two (about 5 s)
+    static constexpr int kReadings = 512; // readings per harmonic, power of two (about 10 s)
     struct alignas (16) Lines
     {
         std::array<float, kMaxHarmonics> re {}, im {};
@@ -46,6 +48,7 @@ private:
     struct Harmonic
     {
         double re = 0, im = 0; // amplitude in the coordinates of the hum
+        double longRe = 0, longIm = 0; // the same over five seconds
         bool valid = false;
     };
     struct Channel
@@ -54,27 +57,80 @@ private:
         std::vector<Lines> history;    // demodulated steps
         std::vector<Readings> reading; // one set per harmonic
         std::array<Harmonic, kMaxHarmonics> harmonic {};
+        std::array<std::array<double, 3>, kMaxHarmonics> newest {}; // the last reading: re, im, around
         // Is the hum still there? A gate or a cut takes it away at once; the model would then put it into the silence.
         float inPower = 0.0f, humPower = 0.0f, present = 1.0f;
         int zeros = 0;
     };
 
-    [[nodiscard]] Fit refine (const Readings& r, int count, double dynamic, double floor, double re, double im, int passes) const noexcept;
+    using Ages = std::array<float, kReadings>; // weight of the age of a reading, oldest first
+    [[nodiscard]] Fit refine (const Readings& r, const Ages& ages, int count, double dynamic, double floor, double re, double im, int passes) const noexcept;
+    /** Eight periods of the hum under a window: what stands on a harmonic, and half-way to its neighbours. */
+    struct Shape
+    {
+        int span = 60; // steps
+        std::array<float, kHistory> flat {}, cosine {}, sine {};
+        void design (double hz, double fs, int step) noexcept;
+        /** The next estimate comes after this many steps. */
+        [[nodiscard]] int every() const noexcept { return span / 8 > 4 ? span / 8 : 4; }
+    };
+    /** Demodulation at one of the two frequencies of the mains, from the first sample on: when a hum has been found, it is known already. */
+    struct Prelude
+    {
+        double hz = 50.0, phase = 0.0;
+        Lines osc, rot; // oscillators and their rotation per sample
+        std::array<Lines, kMaxChannels> sum {};
+        std::array<std::vector<Lines>, kMaxChannels> steps; // ring of kPast
+    };
+
     void begin (double frequency) noexcept;      // starts a new model
     void endStep (int channels, const ParamSet& p) noexcept;
+    void listen (int channels) noexcept;         // one reading of every harmonic from the last steps
     void estimate (int channels, const ParamSet& p) noexcept;
-    void detect (const ParamSet& p) noexcept;
+    /** Which of the lines 1, 2, 3 .. are there. A hum of the mains has lines of every kind. If all of them, or all but one, are multiples of the same number, it may as well be a sung
+        note, or the ripple of a rectifier. */
+    struct Family
+    {
+        std::array<int, 8> outside {}; // how many are no multiple of 2, 3 .. 7
+        void add (int number) noexcept
+        {
+            for (int d = 2; d < 8; ++d)
+                outside[(std::size_t) d] += number % d != 0 ? 1 : 0;
+        }
+        [[nodiscard]] bool mixed() const noexcept
+        {
+            for (int d = 2; d < 8; ++d)
+                if (outside[(std::size_t) d] < 2)
+                    return false;
+            return true;
+        }
+    };
+    void startListening() noexcept;                                                   // the prelude begins anew
+    void hearEarly (const float* const* x, int channels, int i) noexcept;             // one sample, before anything is found
+    struct Standing // of a line that is taken for one of the hum
+    {
+        double certain = 0.0, power = 0.0;
+        double agree = 0.0; // share of the readings that do not contradict the mean
+        /** It keeps its phase: not a few readings close together do, but nearly all. */
+        [[nodiscard]] bool still() const noexcept { return certain > ZR_TUNED (humStill, 25.0) && agree > ZR_TUNED (humAgree, 0.85); }
+    };
+    [[nodiscard]] int readEarly (int k, int channels) noexcept;
+    [[nodiscard]] Standing standing (int k, int h, double off, int number) const noexcept;
+    [[nodiscard]] double judgeEarly (int mode, int channels, int& which) noexcept;    // Hz, 0 if nothing is certain yet
+    [[nodiscard]] bool keepsPhase (double frequency, int channels) noexcept;
+    void adopt (Prelude& from, double frequency, int channels, const ParamSet& p) noexcept; // a model that knows what the prelude has heard
+    void detect (int channels, const ParamSet& p) noexcept;
     [[nodiscard]] double quickLook (int mode, double manual) noexcept; // Hz, 0 if nothing is certain yet
     void catchUp (int channels, const ParamSet& p) noexcept;           // a new model hears what has been played already
-    void loadOscillators() noexcept;
-    void shapeWindow() noexcept;
+    static void turnOn (double hz, double fs, double phase, float* oscR, float* oscI, float* rotR, float* rotI) noexcept;
+    void loadOscillators() noexcept { turnOn (hz, fs, phase, oscR.data(), oscI.data(), rotR.data(), rotI.data()); }
 
     double fs = 48000.0;
-    int step = 128, fill = 0, stepIndex = 0, stepsSince = 0, span = 60, harmonics = 16;
+    int step = 128, fill = 0, stepIndex = 0, stepsSince = 0, harmonics = 16;
     std::array<Channel, kMaxChannels> channel;
     alignas (16) std::array<float, kMaxHarmonics> oscR {}, oscI {}, rotR {}, rotI {}, share {}, shareSlope {};
-    std::array<float, kHistory> window {}, windowCos {}, windowSin {};
-    std::array<float, kReadings> decay {}; // weight of the age of a reading, oldest first
+    Shape shape;
+    Ages decay {}, slowly {};
     double phase = 0.0, hz = 50.0, age = 0.0;
     double offset = 0.0; // phase of the hum against the oscillators, in units of the fundamental
     int readings = 0, readingPos = 0;
@@ -83,6 +139,14 @@ private:
     std::array<std::vector<float>, kMaxChannels> recent;
     int recentPos = 0, sinceLook = 0, provisional = 0; // provisional: slow looks that have not confirmed a quick find yet
     bool quickly = false;                              // the model began with a quick find
+
+    // Before that: both frequencies of the mains, from the first sample on and for as long as nothing has been found.
+    static constexpr int kPast = 768, kEarlyLines = 16; // steps kept (2 s), harmonics that decide
+    std::array<Prelude, 2> prelude;
+    std::array<Shape, 2> preludeShape; // their windows
+    int early = 0, earlyFill = 0; // steps heard; samples of the running one
+    bool listening = false;
+    std::vector<float> earlyRe, earlyIm, earlyAround; // [harmonic][reading]
 
     // Detection of the fundamental: averaged spectrum of a decimated copy.
     static constexpr int kSpectrum = 4096, kTapsPerPhase = 12;

@@ -9,7 +9,7 @@ import math
 
 import torch
 
-from .features import BINS, HOP, SIZE, Front, Pitch, live_windows
+from .features import BINS, HOP, SIZE, Fine, Front, Pitch, live_windows
 
 LOW = 128
 
@@ -29,9 +29,34 @@ def closing(gain):
     return (gain / KNEE).clamp(max=1) ** 2
 
 
+class Lines:
+    """The filter that belongs to 64 gains on lines 11.7 Hz apart, from -4 to 750 Hz (features.py, Fine). A frame of a bin is a sum of partials, and each of them turns
+    from frame to frame by an angle of its own; a gain G for the line with the angle a is the filter over the frames n that has h(n) = G exp(i a n) / 16, and
+    the lines around a bin simply add up. With all gains at one everything but the answered frame cancels: what is good passes exactly.
+    Eight frames on both sides make a window of 107 ms. Only a network that answers at least eight frames late can have it: those of Studio. (Balanced has two coming frames; there
+    it brought nothing.)"""
+    BINS, SIDE = 16, 8
+
+    def __init__(self, device):
+        n = torch.arange(-self.SIDE, self.SIDE + 1, dtype=torch.float64)  # frames older than the answered one
+        weight = torch.where(n.abs() == self.SIDE, 0.5, 1.0) * (0.5 + 0.5 * torch.cos(math.pi * n / (self.SIDE + 1)))
+        m = (torch.arange(2 * self.SIDE, dtype=torch.float64) - self.SIDE + 0.5) / 4  # places of the lines around a bin, in bins
+        k = torch.arange(self.BINS, dtype=torch.float64)
+        self.turn = (torch.exp(0.5j * math.pi * m[:, None] * n) * weight / 16).to(torch.complex64).to(device)  # lines x frames
+        self.bin = torch.exp(0.5j * math.pi * k[:, None] * n).to(torch.complex64).to(device)  # bins x frames
+        self.which = (4 * k[:, None].long() + torch.arange(2 * self.SIDE) - self.SIDE + 2).clamp(0, 4 * self.BINS - 1).to(device)  # bins x lines
+
+    def __call__(self, frame, gains):
+        """frame(i): the frames i steps older than eight steps before the answered ones, batch x n x bins; gains: batch x n x 64. The lowest 16 bins of the answered frames."""
+        h = torch.view_as_real(self.turn)
+        g = gains[:, :, self.which]  # batch x n x bins x lines
+        h = torch.complex(g @ h[:, :, 0], g @ h[:, :, 1]) * self.bin
+        return (h * torch.stack([frame(i)[:, :, : self.BINS] for i in range(h.shape[3])], 3)).sum(3)
+
+
 def reach(net):
     """Steps of context the filters of a network want in front of the answered one."""
-    return first_tap(net.delay, net.ORDER) + net.ORDER - 1 + net.rotor
+    return max(first_tap(net.delay, net.ORDER) + net.ORDER - 1 + net.rotor, net.delay + Lines.SIDE if net.fine else 0)
 
 
 def cut_off(first, came):
@@ -83,7 +108,7 @@ class Chain:
     def __init__(self, device, live=False):
         self.live = live
         self.front = Front(device, live)
-        self.front.pitch = Pitch(device)
+        self.front.pitch, self.front.fine, self.lines = Pitch(device), Fine(device), Lines(device)
         self.hop = 64 if live else HOP
         self.every = HOP // self.hop  # frames per step of the network
         self.synthesis = live_windows()[1].to(device) if live else self.front.window * 0.5
@@ -100,7 +125,7 @@ class Chain:
         x = torch.nn.functional.pad(x, (max(0, -a), max(0, need - max(0, a) - x.shape[1])))
         return torch.fft.rfft(x.unfold(1, SIZE, self.hop) * self.front.window)
 
-    def apply(self, X, gains, q, before, delay, other=None, share=None, rotor=0, add=0, rest=None, law=0):
+    def apply(self, X, gains, q, before, delay, other=None, share=None, rotor=0, add=0, rest=None, law=0, far=None):
         """X: frames(...) with `before` steps of context; gains: batch x steps x 40; q: batch x order x 2 x steps x LOW: a filter over
         `order` frames with the answered one in the middle, or beginning with the newest frame if that is nearer. other: the same
         frames of a second version of the recording; the last coefficient is for its answered frame, and share (batch x steps x
@@ -115,6 +140,7 @@ class Chain:
 
         rest: batch x steps x 40, how much of every band passes as it came: of the recording, or of the mixture of both versions that share says.
 
+        far: batch x steps x 80, for networks of Studio: gains for the 64 lines of the lows, and how much their answer counts in the lowest 16 bins (Lines).
         law: the closing of small gains."""
         e, t = self.every, gains.shape[1]
         hold = (lambda v, d: v.repeat_interleave(e, d)) if e > 1 else (lambda v, d: v)
@@ -150,6 +176,9 @@ class Chain:
             if turning:
                 size = size * together / together.abs().clamp(min=1e-9)
             low = low + torch.complex(hold(q[:, -1, 0], 1), hold(q[:, -1, 1], 1)) * size
+        if far is not None:
+            fine = self.lines(lambda i: at(delay - Lines.SIDE + i), far[:, :, : 4 * Lines.BINS])
+            low = torch.cat([low[:, :, : Lines.BINS] + far[:, :, 4 * Lines.BINS:] * (fine - low[:, :, : Lines.BINS]), low[:, :, Lines.BINS:]], 2)
         if rest is not None:
             good = at(delay)[:, :, :LOW]
             if other is not None:

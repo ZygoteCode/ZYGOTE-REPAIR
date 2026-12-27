@@ -335,7 +335,8 @@ int DeClip::configure (const ParamSet& p, Quality q, int) noexcept
     {
         // Hybrid waits for the sparse frames anyway, and Neural for the network: the autoregressive solution may look twice as far ahead.
         // The network makes more of a better solution (+0.4 dB, +0.02 PESQ), although it has learned from the shorter one.
-        reach = (int) std::lround (((method == 3 || method == kNeural ? 256 : 128) << length) * rate);
+        // In Live every millisecond counts: there the network gets the short one it has learned from.
+        reach = (int) std::lround (((method == 3 || (method == kNeural && q != Quality::Live) ? 256 : 128) << length) * rate);
         hop = (int) std::lround ((length == 0 ? 64 : 128) * (method == 3 ? 2 : 1) * rate);
     }
     latency = solved = reach + hop;

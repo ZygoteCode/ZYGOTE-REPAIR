@@ -24,7 +24,7 @@ serve: De-Clip soltanto i campioni tagliati, Mouth De-Click soltanto dove la ret
 | Studio, altri moduli | la stessa di Balanced | 10,7 ms |
 | Musica | solo De-Reverb: strumenti invece di voci | 10,7 ms |
 
-Una qualità senza rete propria usa quella di Balanced. In Live, senza, lavora il DSP. Le due reti di Studio sono arrivate con la 0.2.1; le prime due addestrate non rendevano niente, e
+Una qualità senza rete propria usa quella di Balanced. In Live, senza, lavora il DSP (per De-Clip c'è una rete di Live dalla 0.3). Le due reti di Studio sono arrivate con la 0.2.1; le prime due addestrate non rendevano niente, e
 si sa [perché](../machine_learning/training_strategy.md).
 
 **Due modi di accoppiare i frame [originale].** Una rete che pensa una volta per due frame li può accoppiare in due modi: 1-2, 3-4, … oppure 2-3, 4-5, … Le reti di Studio li usano tutti e due: lo stesso modello lavora due volte, sfasato di un frame. Ogni frame riceve
@@ -67,6 +67,8 @@ Stessa struttura, altre regole attorno. Il motore le riconosce dalla versione de
 - **Una risposta sola anche in Studio.** La media di una risposta aperta e di una chiusa rifà il velo. Voti stimati su 24 voci nel rumore con la prima rete di prova: 3,68 con una risposta; 3,46-3,59 con cinque modi di unirne due. Il carico della rete in Studio si dimezza.
 - **De-Reverb**: la predizione davanti alla rete comincia dopo 21 ms invece di 48, perché la rete vuole la voce asciutta.
 - **De-Clip** può cambiare ogni campione, ma solo dopo che la rete ha detto che qualcosa è stato piegato (sale in 30 ms, dura due secondi). Senza quel sì esce ciò che è entrato, bit per bit, con i soli campioni tagliati ricostruiti. Dove i piatti sono intatti valgono le regole di prima.
+- **De-Clip ha una rete anche in Live**, addestrata per le finestre di Live: 5,3 ms in più dell'autoregressivo, 13,3 in tutto.
+- **I bassi in Studio** ([dsp_formulation 12.4](../mathematics/dsp_formulation.md)): 64 righe distanti 11,7 Hz sotto 750 Hz, viste su sedici frame e tolte su diciassette. Circa 15 000 moltiplicazioni per frame e altrettante nella rete, nessuna latenza in più. Il file dice con un numero se la rete le usa.
 - **Mouth De-Click non usa più una rete grande.** Una da 17 441 pesi dice dove sta un click, il resto è calcolo ([capitolo 10](../mathematics/dsp_formulation.md)). Circa 26 milioni di moltiplicazioni al secondo per canale invece di 1,6 miliardi.
 
 Provate e scartate: far scendere piano la chiusura (nessuna differenza nei voti) e tenere fermo dopo la rete il livello delle bande (peggio: 3,77-3,82 invece di 3,86, perché spiana anche la voce).

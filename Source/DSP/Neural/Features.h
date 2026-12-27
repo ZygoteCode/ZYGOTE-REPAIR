@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Neural/Lows.h"
 #include "DSP/Neural/PitchPicture.h"
 #include "DSP/Modules/Module.h"
 #include "DSP/Spectral/BandMap.h"
@@ -29,6 +30,7 @@ public:
         for (auto* v : { &pastRe, &pastIm })
             v->assign (n * kMaxLag, 0.0f);
         picture.prepare();
+        lines.prepare();
     }
 
     /** today: for a network since version 0.2. What lies above 24 kHz none has ever heard; those of 0.1 get it, for sessions that have to sound as
@@ -59,6 +61,7 @@ public:
         std::fill (values.begin(), values.end() - 1, 0.0f);
         lowest.fill (0.0f);
         picture.reset();
+        lines.reset();
         pitches.fill (0.0f);
         lowPower.fill (0.0f);
         root.fill (0.0f);
@@ -144,6 +147,8 @@ public:
         average = s * average + (1.0f - s) * sum / (float) kBands;
         const float loud = std::log10 (average + 1.0e-12f);
         loudness = steps == 0 ? loud : std::max (loud, loudness - 0.25f * (float) stepSeconds);
+        if (lows)
+            lines.push (re, im, norm * reference, loudness);
         if (steps == 0)
             floor = level;
         const float drift = (float) stepSeconds * (0.15f + 1.5f * std::exp (-(float) (steps * stepSeconds) / 0.7f));
@@ -222,6 +227,14 @@ public:
     void setTurns (bool yes) noexcept { turns = yes; }
     /** The network hears a picture of the pitch as well. Before reset(). */
     void setPitch (bool yes) noexcept { pitch = yes; }
+    /** The network hears the lines of the lows as well, as they were so many steps ago. Before reset(). */
+    void setLows (bool yes, int late) noexcept
+    {
+        lows = yes;
+        lines.setLate (late);
+    }
+    /** 64 values (Lows.h), null if nobody wants them. */
+    [[nodiscard]] const float* linesOfLows() const noexcept { return lows ? lines.get() : nullptr; }
     /** 64 values (PitchPicture.h), null if nobody wants them. */
     [[nodiscard]] const float* pitchPicture() const noexcept { return pitch ? pitches.data() : nullptr; }
     /** Channels of the recording itself in low(). */
@@ -280,8 +293,9 @@ private:
     Low lowPower {}, root {}, calm {}, lowFloor {}, lastRe {}, lastIm {}, unitRe {}, unitIm {};
     std::array<std::array<Low, 2>, (std::size_t) (kEdge + 1)> lowSnapshots {};
     float unsettled = 1.0f;
-    bool heights = false, turns = false, pitch = false;
+    bool heights = false, turns = false, pitch = false, lows = false;
     PitchPicture picture;
+    LowsView lines;
     std::array<float, (std::size_t) PitchPicture::kValues> pitches {};
 };
 } // namespace zygote::repair

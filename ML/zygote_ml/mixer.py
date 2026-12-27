@@ -272,7 +272,7 @@ class Mixer:
         """A quarter sings: held notes that fade are what a network takes for noise first, and this is a plug-in for music."""
         x = self.spoken(b, n, singing)
         # Laughing, coughing, sighing; where the room is to go they are fewer, because some of them were recorded in one.
-        # (0.2 had them in a quarter of the scenes, and still took a third of the strong parts of a laugh nobody speaks beside.)
+        # (With a quarter of the scenes 0.2 lost 2 % of the strong parts of 32 such sounds with nobody speaking beside them.)
         many = 0.35 if self.task != "reverb" else 0.12
         if self.more:  # sometimes nobody says a word, and they are all there is
             some = (self.chance(0.3 * many, b)[:, 0] > 0).nonzero()[:, 0]
@@ -477,8 +477,29 @@ class Mixer:
         f = torch.linspace(0, FS / 2, n // 2 + 1, device=self.device).clamp(min=5.0)
         return torch.fft.irfft(torch.fft.rfft(x) * torch.sqrt(power(f)), n)
 
+    def whistles(self, b, n):
+        """Tones that stand still: a coil, a monitor, a charger, a fridge, the mains with their harmonics. The collections of noises hold few of them, and what a network has not met
+        it leaves where it is: steady tones under a voice went through every trial of 0.3. A voice is never like that: its partials move, and there are many of them."""
+        t = torch.arange(n, device=self.device) / FS
+        turn = lambda *shape: self.u(0, 2 * math.pi, *shape)
+        y = torch.zeros(b, n, device=self.device)
+        for k in range(3):
+            f, slow = 10 ** self.u(2.2, 4.2, b, 1), self.u(0.02, 0.5, b, 1)  # 160 Hz to 16 kHz
+            far = 10 ** self.u(-4.0, -2.5, b, 1) * self.chance(0.5, b)  # how far it wanders: up to 0.3 %, once in 2 to 50 s
+            phase = 2 * math.pi * f * (t - far / (2 * math.pi * slow) * torch.cos(2 * math.pi * slow * t + turn(b, 1))) + turn(b, 1)
+            swell = 1 + self.u(0, 0.6, b, 1) * self.chance(0.4, b) * torch.sin(2 * math.pi * self.u(0.1, 6, b, 1) * t + turn(b, 1))
+            y = y + torch.sin(phase) * swell * (1.0 if k == 0 else 10 ** (self.u(-16, 0, b, 1) / 20) * self.chance(0.4, b))
+        mains = torch.where(self.chance(0.6, b) > 0, 50.0, 60.0) * (1 + self.u(-0.002, 0.002, b, 1))
+        h = torch.arange(1, 33, device=self.device)[None]
+        size = h ** -self.u(0.2, 1.8, b, 1) * torch.where(h % 2 == 1, torch.ones(b, 1, device=self.device), self.u(0, 1, b, 1)) * 10 ** (self.n(b, 32) * 4 / 20)
+        start, z = turn(b, 32), torch.zeros(b, n, device=self.device)
+        for i in range(32):
+            z = z + size[:, i: i + 1] * torch.sin(2 * math.pi * mains * (i + 1) * t + start[:, i: i + 1])
+        size = lambda v: v / v.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
+        return torch.where(self.chance(0.35, b) > 0, size(z), size(y))
+
     def sounds(self, b, n):
-        """Recorded noise, sometimes two at once, sometimes synthetic hiss or rumble."""
+        """Recorded noise, sometimes two at once, sometimes synthetic hiss or rumble, sometimes a tone that stands still in it."""
         x, y = self.noise.cut(2 * b, n).chunk(2)
         x = x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
         y = y / y.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4)
@@ -500,6 +521,10 @@ class Mixer:
                 if len(some):
                     v = convolve(self.band(len(some), n), self.responses(len(some))[0])
                     x = x.index_copy(0, some, v / v.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-4) + x[some] * self.u(0, 0.5, len(some), 1))
+        some = (self.chance(0.12, b)[:, 0] > 0).nonzero()[:, 0]
+        if len(some):
+            r = x[some] / x[some].pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
+            x = x.index_copy(0, some, self.whistles(len(some), n) + r * self.u(0, 2, len(some), 1))
         x = self.colour(x, 6.0)
         return x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
 

@@ -4,7 +4,7 @@ reconstruction, the reverberant one after the linear prediction. The plug-in eng
     python -m zygote_ml.pairs clip 12              twelve hours -> ML/cache/pairs.clip.<split>.npy
     python -m zygote_ml.pairs reverb 16
     python -m zygote_ml.pairs music 5
-    python -m zygote_ml.pairs reverb-live 6        for the networks of Live
+    python -m zygote_ml.pairs reverb-live 6        for the networks of Live, and clip-live
     python -m zygote_ml.pairs mouth 6              here the first row is the target: the voice without its own clicks
     python -m zygote_ml.pairs music 4 --first 100  only the first hundred scenes of the four hours, the rest another time
 
@@ -31,6 +31,7 @@ SECONDS = 16
 WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1, "revLinearDelay": 4}),
         "music": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),  # a prediction takes held notes for echoes: the network decides
         "reverb-live": (dict(reverbOn=1, reverbEngine=0, quality=0), {"revLinearOnly": 1, "revLinearDelay": 4}),  # the prediction in the frames of Live comes out a little different
+        "clip-live": (dict(clipOn=1, clipMethod=1, quality=0), {}),
         "mouth": (dict(mouthOn=1, mouthEngine=0, mouthReduction=30, mouthRepair=100), {})}  # the small detector and the signal processing
 
 
@@ -119,7 +120,7 @@ def main():
                 x, s = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(1, n)] for _ in range(b))))
             torch.cuda.empty_cache()  # while the processor renders, the card belongs to others
             m.renew()
-            if task == "clip":  # a third of them went through an encoder after the damage was done
+            if task.startswith("clip"):  # a third of them went through an encoder after the damage was done
                 def one(k):
                     q = np.random.default_rng(7 * at + 100003 * k + (split == "valid"))
                     loud = np.abs(x[k])[np.abs(x[k]) > 0.966 * np.abs(x[k]).max()]

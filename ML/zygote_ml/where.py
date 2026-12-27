@@ -2,6 +2,7 @@
 samples knows better than any network (Source/DSP/Modules/MouthDeClick.cpp, restore).
 
     python -m zygote_ml.where train                               five minutes on the graphics card, writes ML/runs/where-Where.pt and where-Live.pt
+    python -m zygote_ml.where train --minutes 10 --steps 100000 --take     the same beside those that are in use: a new one takes their place, also in the header, only if it is better
     python -m zygote_ml.where header                              Source/DSP/Modules/MouthWhere.h
 
 What it hears: the levels of twelve bands in frames of 2.7 ms, against the loudest moment of the last seconds. Four layers of 32 units look 30 ms back in all; the answer
@@ -153,9 +154,29 @@ def train(a):
         if step % 200 == 0 or step == a.steps:
             print(f"step {step} {time.time() - t0:.0f} s  {figures(*nets['Where'], held, skip)}", flush=True)
     RUNS.mkdir(exist_ok=True)
+    taken = 0
     for k, (net, late) in nets.items():
-        torch.save({"net": net.state_dict(), "ahead": late}, RUNS / f"where-{k}{a.tag}.pt")
-        print(f"{k}: {figures(net, late, held, skip)} {sum(p.numel() for p in net.parameters())} weights", flush=True)
+        new, path = figures(net, late, held, skip), RUNS / f"where-{k}{a.tag}.pt"
+        print(f"{k}: {new} {sum(p.numel() for p in net.parameters())} weights", flush=True)
+        if a.take:
+            s = torch.load(path, map_location=dev, weights_only=True)
+            old = Where().to(dev)
+            old.load_state_dict(s["net"])
+            now = figures(old, s["ahead"], held, skip)
+            good = new.found[1e-3] > now.found[1e-3] + 0.5 and new.found[3e-4] >= now.found[3e-4] and new.releases[1e-3] <= now.releases[1e-3] + 0.3
+            print(f"{k}, in use: {now}\n{k}: {'the new one is taken' if good else 'the one in use stays'}", flush=True)
+            if not good:
+                continue
+            path.replace(path.with_name(f"where-{k}{a.tag}-before.pt"))
+            taken += 1
+        torch.save({"net": net.state_dict(), "ahead": late}, path)
+    if taken:
+        header()
+
+
+class Figures(str):
+    """The text, and the numbers in it: share of the clicks found and of the releases taken for one, %, by the share of frames that are wrong."""
+    found, releases = {}, {}
 
 
 @torch.no_grad()
@@ -163,11 +184,14 @@ def figures(net, late, held, skip):
     z, y, w = (torch.cat(v) for v in zip(*[(net(x)[:, late + skip:].flatten(), l[:, skip: l.shape[1] - late].flatten(), q[:, skip: q.shape[1] - late].flatten()) for x, l, q in held]))
     yes, no, onset = z[y == 1], z[y == 0], z[(y == 0) & (w > 1)]
     at = no.sort().values
-    out = []
+    out, found, releases = [], {}, {}
     for f in (3e-3, 1e-3, 3e-4):
         t = at[int(len(at) * (1 - f))]
-        out.append(f"{1000 * f:g} in 1000 wrong: found {100 * float((yes > t).float().mean()):.1f} % (at {float(t):.1f}; releases {100 * float((onset > t).float().mean()):.1f} %)")
-    return " | ".join(out)
+        found[f], releases[f] = 100 * float((yes > t).float().mean()), 100 * float((onset > t).float().mean())
+        out.append(f"{1000 * f:g} in 1000 wrong: found {found[f]:.1f} % (at {float(t):.1f}; releases {releases[f]:.1f} %)")
+    text = Figures(" | ".join(out))
+    text.found, text.releases = found, releases
+    return text
 
 
 def header():
@@ -191,5 +215,6 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--batch", type=int, default=24)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--take", action="store_true")
     a = p.parse_args()
     train(a) if a.what == "train" else header()

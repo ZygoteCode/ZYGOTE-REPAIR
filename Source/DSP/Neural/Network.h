@@ -97,6 +97,8 @@ struct NetworkModel
     [[nodiscard]] bool filterTurns() const noexcept { return kind == Kind::Grid && grid.rotor > 0; }
     /** It says of every band how much of it passes as it came. */
     [[nodiscard]] bool sparesBands() const noexcept { return kind == Kind::Grid && grid.untouched > 0; }
+    /** It hears the lowest 750 Hz through sixteen frames, and gives a gain for each of their 64 lines (Lows.h). */
+    [[nodiscard]] bool hearsLows() const noexcept { return kind == Kind::Grid && grid.fine > 0; }
     /** What its small gains let through closes altogether. */
     [[nodiscard]] bool closes() const noexcept { return kind == Kind::Grid && grid.law > 0; }
     /** Version of the family: 1 (0.1), 2 (0.2), 3 (0.3: dry targets, its room prediction begins after 21 ms). */
@@ -124,8 +126,8 @@ public:
     [[nodiscard]] const NetworkModel* get() const noexcept { return model.get(); }
 
     /** One frame. features: 121 values, the last one 0 or 1: the output belongs to this frame, or to the one kAhead frames
-        before it (Voice); low: 128 values for each of model->lowChannels(); pitch: 64 values, for a network that hears them. */
-    void run (const float* features, const float* low, const float* pitch = nullptr) noexcept;
+        before it (Voice); low: 128 values for each of model->lowChannels(); pitch, lines: 64 values each, for a network that hears them. */
+    void run (const float* features, const float* low, const float* pitch = nullptr, const float* lines = nullptr) noexcept;
 
     /** Results for the last frame. */
     [[nodiscard]] const float* bandGains() const noexcept { return outGains.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }
@@ -138,11 +140,14 @@ public:
     /** Share of every band that passes as it came, if the network says so. */
     [[nodiscard]] const float* untouched() const noexcept { return outUntouched.data() + (std::ptrdiff_t) turn * NetworkModel::kBands; }
 
+    /** 64 gains for the lines of the lows, and how much their answer counts in the lowest 16 bins. */
+    [[nodiscard]] const float* lows() const noexcept { return outLines.data() + (std::ptrdiff_t) turn * Lows::kValues; }
+
 private:
     void runGroups (const std::vector<Gru>& cells, int groups, std::vector<float>& state, float* x) noexcept;
     std::shared_ptr<const NetworkModel> model;
     std::vector<float> h, coreState, fineState, scratch, shuffled, previousLow, e1, e2, e3, narrow, q0, q1, q2, outFilter;
-    std::vector<float> outGains, outShares, outUntouched;
+    std::vector<float> outGains, outShares, outUntouched, outLines;
     GridState grid;
     int turn = 0, filterSize = 0; // which of the frames of a step the results are for
     float outPresence = 0.0f, outAmount = 0.0f;

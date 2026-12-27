@@ -1,6 +1,6 @@
 """Trains the networks one after the other. The later ones begin with the weights of an earlier one.
 
-    python -m zygote_ml.night balanced3 live3 studio3    the networks of version 0.3; they begin with the weights of 0.2.1
+    python -m zygote_ml.night small3 balanced3 live3 studio3    the networks of version 0.3; they begin with the weights of 0.2.1
     python -m zygote_ml.night balanced3 --hours 6        the same in another time: every run gets its share
     python -m zygote_ml.night balanced3 --rehearsal      all of it with half a minute of training each, under other names, and nothing
                                                         left behind: what would break at three in the morning breaks here
@@ -56,27 +56,36 @@ PLAN = {
 }
 # Version 0.3. What the trials of 27 December 2026 chose: small gains that close (--law), haze and holes counted in decibels, what the filter makes of the voice alone and of the
 # defect alone (--parts; where two versions of the recording come in there is no such thing), levels that jump where the voice does not (--flutter), and a critic for the last
-# part of the time. Nothing of PESQ any more.
+# part of the time. Nothing of PESQ any more. The voice is no part of the bargain (--hold): none may lose more of it, in four regions of frequency, than the network of 0.2.1 in its
+# place. The target of De-Reverb is drier than that of 0.2 and that of De-Clip knows more kinds of damage: they get a little room (--slack). Below 750 Hz those of Studio hear and
+# filter through 107 ms (--fine), without a sample of latency more.
 NEW3 = ["--law", "1", "--haze", "0.5", "--holes", "0.8", "--flutter", "0.8", "--keep", "0.5", "--clear", "0.15", "--ear", "0", "--ratio", "0.08", "--critic", "0.5", "--since", "0.55", "--alone", "300", "--known", "5", "--calm", "1", "--lr", "7e-4", "--memory", "5.3"]
 B3 = [*SHAPE, "--blocks", "5", "--batch", "7", *NEW3]
 S3 = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "3", *NEW3]
-L3 = [*NEW, "--live", "--blocks", "5", "--batch", "5", "--frames", "1024", *NEW3]
+L3 = [*NEW, "--live", "--blocks", "5", "--batch", "4", "--frames", "1024", *NEW3]  # with five scenes the critic did not fit in beside them, and a step took three times as long
+ALONE = ["--parts", "1", "--rest", "1"]  # one recording comes in: what the filter does to the voice and to the defect is counted apart
 PLAN.update({
-    "balanced3": [("noise-grid-b3", "noise", [*B3, "--parts", "1", "--rest", "1", "--tag=-b3"], 90, "noise-grid-b", "noise-grid-b"),
-                  ("reverb-grid-b3", "reverb", [*B3, "--tag=-b3"], 50, "reverb-grid-b", "reverb-grid-b"),
-                  ("clip-grid-b3", "clip", [*B3, "--law", "0", "--tag=-b3"], 45, "clip-grid-b", "clip-grid-b"),
+    "balanced3": [("noise-grid-b3", "noise", [*B3, *ALONE, "--hold", "noise-grid-b", "--tag=-b3"], 90, "noise-grid-b", "noise-grid-b"),
+                  ("reverb-grid-b3", "reverb", [*B3, "--hold", "reverb-grid-b", "--slack", "0.5", "--tag=-b3"], 50, "reverb-grid-b", "reverb-grid-b"),
+                  ("clip-grid-b3", "clip", [*B3, "--law", "0", "--hold", "clip-grid-b", "--slack", "0.2", "--tag=-b3"], 45, "clip-grid-b", "clip-grid-b"),
                   # The noise network knows what a pause is; begun with it the one for wind leaves -48 dB there instead of -30, begun with its own weights of 0.2 only -38.
-                  ("wind-grid-b3", "wind", [*B3, "--parts", "1", "--rest", "1", "--tag=-b3"], 45, "noise-grid-b3", "wind-grid-b"),
-                  ("bleed-grid-b3", "bleed", [*B3, "--parts", "0.5", "--rest", "1", "--tag=-b3"], 20, "bleed-grid-b", "bleed-grid-b")],
-    "live3": [("noise-grid-live3", "noise", [*L3, "--parts", "1", "--rest", "1", "--tag=3"], 60, "noise-grid-live", "noise-grid-live"),
-              ("reverb-grid-live3", "reverb", [*L3, "--batch", "4", "--tag=3"], 25, "reverb-grid-live", "reverb-grid-live"),
-              ("wind-grid-live3", "wind", [*L3, "--parts", "1", "--rest", "1", "--tag=3"], 20, "noise-grid-live3", "wind-grid-live"),
-              ("bleed-grid-live3", "bleed", [*L3, "--parts", "0.5", "--rest", "1", "--tag=3"], 12, "bleed-grid-live", "bleed-grid-live")],
-    "studio3": [("noise-grid-s3", "noise", [*S3, "--parts", "1", "--rest", "1", "--tag=-s3"], 60, "noise-grid-s2", "noise-grid-s2"),
-                ("reverb-grid-s3", "reverb", [*S3, "--tag=-s3"], 40, "reverb-grid-s2", "reverb-grid-s2"),
+                  ("wind-grid-b3", "wind", [*B3, *ALONE, "--hold", "wind-grid-b", "--tag=-b3"], 45, "noise-grid-b3", "wind-grid-b"),
+                  ("bleed-grid-b3", "bleed", [*B3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-b", "--tag=-b3"], 20, "bleed-grid-b", "bleed-grid-b")],
+    "live3": [("noise-grid-live3", "noise", [*L3, *ALONE, "--hold", "noise-grid-live", "--tag=3"], 60, "noise-grid-live", "noise-grid-live"),
+              ("reverb-grid-live3", "reverb", [*L3, "--batch", "3", "--hold", "reverb-grid-live", "--slack", "0.5", "--tag=3"], 25, "reverb-grid-live", "reverb-grid-live"),
+              # Until 0.2 De-Clip had no network in Live. What is missing of the voice before it is all that may be missing after it.
+              ("clip-grid-live3", "clip", [*L3, "--batch", "3", "--law", "0", "--hold", "input", "--tag=3"], 30, "noise-grid-live3", ""),
+              ("wind-grid-live3", "wind", [*L3, *ALONE, "--hold", "wind-grid-live", "--tag=3"], 20, "noise-grid-live3", "wind-grid-live"),
+              ("bleed-grid-live3", "bleed", [*L3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-live", "--tag=3"], 12, "bleed-grid-live", "bleed-grid-live")],
+    "studio3": [("noise-grid-s3", "noise", [*S3, *ALONE, "--fine", "1", "--hold", "noise-grid-s2", "--tag=-s3"], 60, "noise-grid-s2", "noise-grid-s2"),
+                ("reverb-grid-s3", "reverb", [*S3, "--fine", "1", "--hold", "reverb-grid-s2", "--slack", "0.5", "--tag=-s3"], 40, "reverb-grid-s2", "reverb-grid-s2"),
                 # Under wind the lows of a voice are a guess, and 64 ms of what comes help more there than anywhere else.
-                ("wind-grid-s3", "wind", [*S3, "--parts", "1", "--rest", "1", "--tag=-s3"], 30, "noise-grid-s3", "wind-grid-b3")],
+                ("wind-grid-s3", "wind", [*S3, *ALONE, "--fine", "1", "--hold", "wind-grid-b", "--tag=-s3"], 30, "noise-grid-s3", "wind-grid-b3")],
 })
+# The two small networks that say where a breath and where a click of the mouth is: (name, command, minutes). Each is judged beside the one in the plug-in and takes its place, in
+# the header as well, only if it is better.
+SMALL = {"small3": [("where", ["zygote_ml.where", "train", "--minutes", "10", "--steps", "100000", "--take"], 10.8),
+                    ("breath", ["zygote_ml.breath", "train"], 2.5)]}
 JUDGING = 0.2  # minutes of the card for the figures of one network: 20 s for noise, 6 for the others
 WAITS = (20, 60, 180, 600, 1200, 1800, 3600)  # seconds before a broken run is started again; the others come first
 # keep: what losing voice costs beside the difference as such. 1.5 instead of 0.6 halved the parts of a singing voice that were lost (9.1 to 4.4 %) for 0.4 dB
@@ -89,7 +98,7 @@ def done(run):
 
 
 def possible(task, init, live=False):
-    made = task + "-live" if live and task == "reverb" else task
+    made = task + "-live" if live and task in ("reverb", "clip") else task
     pairs = task not in ("clip", "reverb", "music", "mouth") or all((CACHE / f"pairs.{made}.{split}.json").exists() for split in ("train", "valid"))  # begun is enough
     return pairs and (not init or done(init))
 
@@ -98,7 +107,7 @@ def recorded(task, live=False):
     """How much of the recordings a network learns from is there, 0 to 1."""
     if task not in ("clip", "reverb", "music", "mouth"):
         return 1.0
-    made = task + "-live" if live and task == "reverb" else task
+    made = task + "-live" if live and task in ("reverb", "clip") else task
     try:
         d = json.loads((CACHE / f"pairs.{made}.train.json").read_text())
     except (OSError, ValueError):
@@ -152,6 +161,23 @@ def judged(run, task, before, count, results, lock):
     return t
 
 
+def small(names, say, results):
+    """The small networks, one after the other. A run that breaks costs the others nothing."""
+    for name, command, minutes in [p for n in names for p in SMALL.get(n, [])]:
+        if (RUNS / f"{name}3.done").exists() or (RUNS / "stop").exists():
+            continue
+        say(f"{name}, {minutes:.0f} min")
+        r = subprocess.run([sys.executable, "-W", "ignore", "-u", "-m", *command], capture_output=True, text=True)
+        (RUNS / f"{name}3.txt").write_text(r.stdout + r.stderr, encoding="utf-8")
+        if r.returncode:
+            say(f"{name}: ended with code {r.returncode}, see ML/runs/{name}3.txt")
+            continue
+        (RUNS / f"{name}3.done").write_text(time.strftime("%Y-%m-%d %H:%M"))
+        with open(results, "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%d.%m. %H:%M')} {name}\n" + "\n".join(l for l in r.stdout.splitlines() if not l.startswith("step")) + "\n\n")
+        say(f"{name}: done")
+
+
 def rehearsed(plan):
     """The same plan under other names, with half a minute for every network."""
     other = {p[0]: p[0] + "-r" for p in plan}
@@ -167,7 +193,11 @@ def status():
     if not (RUNS / "night.json").exists():
         return print("no night has begun")
     n, clocks, left = json.loads((RUNS / "night.json").read_text()), json.loads((RUNS / "clock.json").read_text()), 0.0
-    for run, _, _, minutes, _, _ in [p for name in n["parts"] for p in PLAN[name]]:
+    for name, _, minutes in [p for part in n["parts"] for p in SMALL.get(part, [])]:
+        there = (RUNS / f"{name}3.done").exists()
+        left += 0 if there else minutes
+        print(f"{name:18} {'done' if there else f'waits, {minutes:.0f} min':18}")
+    for run, _, _, minutes, _, _ in [p for name in n["parts"] for p in PLAN.get(name, [])]:
         minutes, spent = minutes * n["scale"], clocks.get(run, 0) / 60
         lines = (RUNS / run / "log.txt").read_text(encoding="utf-8").strip().splitlines() if (RUNS / run / "log.txt").exists() else []
         if not done(run):
@@ -188,23 +218,25 @@ def main():
         return status()
     rehearsal = "--rehearsal" in words
     hours = float(words[words.index("--hours") + 1]) if "--hours" in words else 0.0
-    names = [w for w in words if w in PLAN]
+    names = [w for w in words if w in PLAN or w in SMALL]
     if not names:
-        sys.exit("which part of the plan? " + ", ".join(PLAN))
-    plan = [p for name in names for p in PLAN[name]]
+        sys.exit("which part of the plan? " + ", ".join([*PLAN, *SMALL]))
+    plan = [p for name in names for p in PLAN.get(name, [])]
     if rehearsal:
         plan, hours = rehearsed(plan), 0.0
         clean(plan)
     results, count = RUNS / ("results-rehearsal.txt" if rehearsal else "results.txt"), "4" if rehearsal else "80"
-    scale = hours * 60 / sum(p[3] for p in plan) if hours else 1.0
+    scale = hours * 60 / max(1, sum(p[3] for p in plan)) if hours else 1.0
     say = lambda *a: print(time.strftime("%d.%m. %H:%M"), *a, flush=True)
     to_do = [p for p in plan if not done(p[0])]
     minutes, judging = scale * sum(p[3] for p in to_do), JUDGING * len(to_do)
-    say(f"{len(to_do)} networks, {minutes:.0f} minutes of training and {judging:.0f} of judging: until {time.strftime('%d.%m. %H:%M', time.localtime(time.time() + 60 * (minutes + judging)))}")
+    little = 0 if rehearsal else sum(p[2] for n in names for p in SMALL.get(n, []) if not (RUNS / f"{p[0]}3.done").exists())
+    say(f"{len(to_do)} networks, {minutes:.0f} minutes of training and {judging:.0f} of judging, small ones {little:.0f}: until {time.strftime('%d.%m. %H:%M', time.localtime(time.time() + 60 * (minutes + judging + little)))}")
     if not rehearsal:
         if not checked(plan, say):
             sys.exit("nothing was started")
         (RUNS / "night.json").write_text(json.dumps({"parts": names, "scale": scale, "begun": time.strftime("%Y-%m-%d %H:%M")}))
+        small(names, say, results)
     failed, judges, lock = collections.Counter(), [], threading.Lock()
     for run, task, _, _, _, before in plan:  # finished before a stop, but never judged
         if done(run) and not (RUNS / run / "judged.json").exists():

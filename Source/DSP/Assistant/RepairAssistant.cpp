@@ -51,8 +51,8 @@ DefectType defectOf (ModuleId m) noexcept
     return DefectType::Sibilance;
 }
 
-/** Settings a module measures with: its own detector at the usual sensitivity. */
-ParamSet probe (ModuleId m, const ParamSet& base) noexcept
+/** Settings a module measures with: its own detector at the usual sensitivity. asked: De-Clip with its network. */
+ParamSet probe (ModuleId m, const ParamSet& base, bool asked = false) noexcept
 {
     ParamSet p;
     p.set (Param::Quality, (double) Quality::Balanced);
@@ -62,7 +62,7 @@ ParamSet probe (ModuleId m, const ParamSet& base) noexcept
     p.set (Param::NoiseMode, 1.0);
     p.set (Param::NoiseReduction, 24.0);
     p.set (Param::ReverbEngine, 0.0);
-    p.set (Param::ClipMethod, 1.0);
+    p.set (Param::ClipMethod, asked ? 4.0 : 1.0);
     p.set (Param::MouthEngine, 0.0);
     p.set (Param::WindEngine, 0.0);
     p.set (Param::WindReduction, 20.0);
@@ -203,8 +203,22 @@ struct Examination
     Audio repaired; // by the settings of the probe
 };
 
-/** One module on one recording. */
-bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, bool music, Examination& e, const Alive& alive)
+/** Level that one of 2000 samples exceeds, dB, of those that sound at all. */
+float peaksOf (const Audio& x, int from)
+{
+    std::vector<float> loud;
+    loud.reserve (x[0].size());
+    for (std::size_t t = (std::size_t) from; t < x[0].size(); ++t)
+        loud.push_back (std::abs (x[0][t]));
+    if (loud.empty())
+        return -120.0f;
+    const float floor = 0.001f * *std::max_element (loud.begin(), loud.end()) + 1.0e-6f;
+    std::erase_if (loud, [floor] (float v) { return v < floor; });
+    return loud.empty() ? -120.0f : (float) gainToDb (middle (loud, 0.9995));
+}
+
+/** One module on one recording. asked: see probe(). */
+bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* const* side, double fs, const ParamSet& base, bool music, Examination& e, const Alive& alive, bool asked = false)
 {
     const int channels = (int) in.size(), n = (int) in[0].size(), skip = std::min (n / 4, (int) (1.0 * fs)); // the trackers settle
     const auto i = (std::size_t) m;
@@ -212,7 +226,7 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     std::vector<DefectEvent> events;
     std::vector<float> values, reductions;
     std::uint64_t read = 0;
-    const bool complete = render (engine, probe (m, base), in, side, e.repaired, alive, [&] (int at) {
+    const bool complete = render (engine, probe (m, base, asked), in, side, e.repaired, alive, [&] (int at) {
         const auto& t = engine.telemetry();
         if (at >= skip)
         {
@@ -355,6 +369,7 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
             for (int t = skip; t < n; ++t)
                 over += std::abs (x[(std::size_t) t]) > 1.02f * fastDbToGain (r.value) ? 1 : 0;
         r.blurred = r.value > -100.0f && over > 8;
+        r.raised = asked ? peaksOf (e.repaired, skip) - peaksOf (in, skip) : 0.0f;
     }
     else if (! values.empty())
         r.value = middle (std::vector<float> (values.begin() + (std::ptrdiff_t) (values.size() / 2), values.end()));
@@ -366,10 +381,29 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     return true;
 }
 
-/** Settings and words for one reading. network: the module has one, so network and signal processing can work together. today: it is one that
-    lets a good recording pass as it is (since version 0.2), so it may be asked earlier and for more. */
-Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today, bool music)
+/** Without a flat top nothing was cut off, as far as the samples can tell. But a high-pass, another rate or an encoder behind the damage takes the flat tops away, and a preamplifier that
+    bends never had any. The network of De-Clip has learned from such recordings since 0.3, and leaves a good one as it is: what it would change says how bad it is. */
+bool listenForDamage (RepairEngine& engine, const Audio& in, double fs, const ParamSet& base, bool music, Examination& e, const Alive& alive)
 {
+    if (music || e.reading.busy >= 0.002f || ! engine.hasNetwork (ModuleId::DeClip))
+        return true;
+    Examination n;
+    if (! examine (engine, ModuleId::DeClip, in, nullptr, fs, base, music, n, alive, true))
+        return false;
+    n.reading.heard = true;
+    n.reading.spread = e.reading.spread;
+    n.reading.severity = RepairAssistant::severityOf (ModuleId::DeClip, n.reading);
+    // A soft curve that the spread of the loudest samples gives away can be undone without latency: the network has to hear at least as much.
+    if (n.reading.severity >= 0.1f && n.reading.severity >= e.reading.severity)
+        e.reading = n.reading;
+    return true;
+}
+
+/** Settings and words for one reading. network: the module has one, so network and signal processing can work together. generation: of that network (NetworkModel::generation);
+    since the second one they let a good recording pass as it is, so they may be asked earlier and for more. */
+Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generation, bool music)
+{
+    const bool today = network && generation >= 2;
     const char* const whom = music ? "music" : "voice";
     Suggestion s;
     s.module = m;
@@ -384,6 +418,15 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today,
     switch (m)
     {
         case ModuleId::DeClip:
+            if (r.heard)
+            {
+                s.found = text ("Overdriven: the damage lies %.0f dB below the voice, and no peak is flat any more", std::max (0.0f, -r.removedDb));
+                set (Param::ClipShape, 0);
+                set (Param::ClipMethod, 4);
+                set (Param::ClipAuto, 1);
+                s.reason = "A network that has learned from overdriven voices hears it, and gives every sample back what is missing. Adds 45 ms of latency, 13 in Live.";
+                break;
+            }
             if (r.busy < 0.002f)
             {
                 s.found = text ("Rounded peaks: the loudest samples lie within %.1f dB", r.spread);
@@ -393,13 +436,14 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today,
             }
             s.found = text ("Clipped at %.1f dB, %.0f %% of the time", r.value, 100.0 * r.busy);
             set (Param::ClipMethod, network ? 4 : (clear ? 3 : 1));
-            if (r.blurred && r.value > -23.5f)
+            // (A network since 0.3 repairs every sample of such a recording by itself, but only as long as nobody sets a level by hand.)
+            if (r.blurred && r.value > -23.5f && generation < 3)
             {
                 // By itself the module needs some peaks to find such a level: this way the first word is repaired as well.
                 set (Param::ClipAuto, 0);
                 set (Param::ClipThreshold, r.value);
             }
-            s.reason = network ? "The missing peaks are rebuilt from the samples around them, and a network that knows voices corrects them. Adds 45 ms of latency."
+            s.reason = network ? "The missing peaks are rebuilt from the samples around them, and a network that knows voices corrects them. Adds 45 ms of latency" + std::string (generation >= 3 ? ", 13 in Live." : ".")
                                : (clear ? "Hybrid: two reconstructions of the missing peaks check each other. Adds a tenth of a second of latency." : "Rebuilds the missing peaks from the samples around them.");
             break;
         case ModuleId::DeCrackle:
@@ -502,7 +546,11 @@ float RepairAssistant::severityOf (ModuleId m, const DefectReading& r) noexcept
     };
     switch (m)
     {
-        case ModuleId::DeClip: return r.busy >= 0.002f ? grade (r.busy, 0.002f, 0.03f, 0.12f, 0.22f) : grade (-r.spread, -3.9f, -3.2f, -2.2f, -1.2f);
+        case ModuleId::DeClip:
+            // Good voices are changed by -41 dB at most, those in rooms by -48, damaged ones by -25 and more; and what was cut off comes back higher.
+            if (r.heard)
+                return std::min (grade (r.removedDb, -36.0f, -28.0f, -18.0f, -8.0f), grade (r.raised, 0.2f, 0.5f, 1.5f, 3.0f));
+            return r.busy >= 0.002f ? grade (r.busy, 0.002f, 0.03f, 0.12f, 0.22f) : grade (-r.spread, -3.9f, -3.2f, -2.2f, -1.2f);
         case ModuleId::DeCrackle: return grade (r.perMinute, 680.0f, 860.0f, 1600.0f, 2300.0f);
         // Many that stand out, and audible ones: a dry voice has sharp edges of its own.
         case ModuleId::DeClick: return std::min (grade (r.strong, 12.0f, 30.0f, 70.0f, 180.0f), grade (r.removedDb, -52.0f, -47.0f, -42.0f, -33.0f));
@@ -583,6 +631,11 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
             {
                 if (! examine (engine, m, now, side, fs, settings, music, e, alive))
                     return report;
+                const auto* const net = networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic].get();
+                const bool within = m == ModuleId::MouthDeClick && settings.choice (Param::Networks) == 0; // its network is a part of the module
+                const int generation = within ? 3 : (net == nullptr ? 0 : net->generation);
+                if (m == ModuleId::DeClip && generation >= 3 && ! listenForDamage (engine, now, fs, settings, music, e, alive))
+                    return report;
                 if (m == kRound[0])
                 {
                     report.voice = e.voice;
@@ -591,9 +644,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (music && m == ModuleId::DeNoise)
                     report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
-                const auto* const net = networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic].get();
-                const bool within = m == ModuleId::MouthDeClick && settings.choice (Param::Networks) == 0; // its network is a part of the module
-                auto s = decide (m, e.reading, within || net != nullptr, within || (net != nullptr && net->kind == NetworkModel::Kind::Grid), music);
+                auto s = decide (m, e.reading, within || net != nullptr, generation, music);
                 // Gusts of wind stand up to 16 dB above its median, the blast of a P 23 dB and more above whatever rumbles under it.
                 // Then the blasts are looked for first, before anything has been taken away, and the wind once more in what is left.
                 if (m == ModuleId::DeWind && s.use && e.reading.crest > 18.0f && ! bursts)
@@ -649,10 +700,13 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         for (int k = next++; k < kNumModules && alive(); k = next++)
         {
             const auto m = kRound[k];
+            const bool heard = m == ModuleId::DeClip && report.before[(std::size_t) m].heard;
+            engine.setNetworks (ModuleId::DeClip, heard ? networks[(std::size_t) m] : NetworkSet {}); // who heard the damage has to say whether it is gone
             Examination e;
-            if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)) && examine (engine, m, now, side != nullptr ? later : nullptr, fs, settings, music, e, alive))
+            if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)) && examine (engine, m, now, side != nullptr ? later : nullptr, fs, settings, music, e, alive)
+                && (! heard || listenForDamage (engine, now, fs, settings, music, e, alive)))
             {
-                if (m == ModuleId::DeClip && report.before[(std::size_t) m].busy >= 0.002f)
+                if (m == ModuleId::DeClip && ! e.reading.heard && (heard || report.before[(std::size_t) m].busy >= 0.002f))
                 {
                     // Rebuilt peaks stay a little lower than the lost ones: that is not a saturation.
                     e.reading.spread = 100.0f;

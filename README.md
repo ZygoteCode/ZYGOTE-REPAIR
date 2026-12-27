@@ -153,7 +153,7 @@ side-chain for De-Bleed.
   De-Plosive and De-Breath listen for a voice and would take a kick drum for wind; taking a room away from music gains little (+0.4 dB, PESQ +0.22).
 - *Neural* in De-Bleed keeps the voice in front and takes what sounds behind it. Two voices at the same distance cannot be told apart without a
   side-chain.
-- Very loud babble, a second voice that should go, and laughter or coughing with nobody speaking (half of it is lost) are cases where a network can be wrong: compare with *Hybrid*.
+- Very loud babble and a second voice that should go are cases where a network can be wrong: compare with *Hybrid*.
 - Windows VST3 only.
 
 ## Building

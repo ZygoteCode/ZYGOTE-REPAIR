@@ -35,7 +35,7 @@ void GridState::reset (int first) noexcept
     waiting = first;
 }
 
-bool GridState::run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched) noexcept
+bool GridState::run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched, const float* linesOfLows, float* outLines) noexcept
 {
     const auto& f = kernels();
     const int d = m.width, s = m.across, l = m.channels * GridModel::kLow, most = d * m.parts;
@@ -53,6 +53,8 @@ bool GridState::run (const GridModel& m, const float* features, const float* pic
         to = std::copy (measured.begin(), measured.end(), to);
         if (m.pitch > 0)
             to = pictureOfPitch != nullptr ? std::copy (pictureOfPitch, pictureOfPitch + GridModel::kPitches, to) : std::fill_n (to, GridModel::kPitches, 0.0f);
+        if (m.fine > 0)
+            to = linesOfLows != nullptr ? std::copy (linesOfLows, linesOfLows + Lows::kLines, to) : std::fill_n (to, Lows::kLines, 0.0f);
         *to = features[kMeasures];
     }
     if (m.pace > 1)
@@ -206,6 +208,19 @@ bool GridState::run (const GridModel& m, const float* features, const float* pic
         perBand (m.shares, m.even, outShares);
     if (m.untouched > 0)
         perBand (m.spared, m.sparing, outUntouched);
+    if (m.fine > 0 && outLines != nullptr)
+    {
+        const int each = Lows::kLines / GridModel::kDeep, rows = m.pace * GridModel::kPerDeep;
+        for (int p = 0; p < GridModel::kDeep; ++p)
+            for (int n = 0; n < rows; ++n)
+            {
+                const auto row = (std::size_t) (p * rows + n);
+                const int i = n % GridModel::kPerDeep;
+                float* to = outLines + (std::ptrdiff_t) (n / GridModel::kPerDeep) * Lows::kValues;
+                to[i < each ? p * each + i : Lows::kLines + p * (GridModel::kPerDeep - each) + i - each] = m.lining[row] + f.dot (m.lines.data() + (std::ptrdiff_t) row * 2 * d, e.data() + (std::ptrdiff_t) p * 2 * d, 2 * d);
+            }
+        f.sigmoid (outLines, m.pace * Lows::kValues);
+    }
     float sum = 0.0f;
     for (int p = 0; p < k; ++p)
         sum += f.dot (m.presence.data(), e.data() + (std::ptrdiff_t) p * 2 * d, 2 * d);

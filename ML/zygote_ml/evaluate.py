@@ -71,11 +71,11 @@ def opened(p, seconds):
 @torch.no_grad()
 def respond(net, chain, mix, more=(), gated=False):
     """What a network makes of recordings, sample for sample in their place. gated: see opened()."""
-    from .train import hear
+    from .train import hear, wants
     grid = isinstance(net, nets.Grid)
     delay, pace = (net.delay, net.pace) if grid else (nets.AHEAD, 1)
     order = net.ORDER
-    rotor, inputs = (net.rotor, dict(heights=net.heights, phases=net.phases, pitch=net.pitch)) if grid else (0, {})
+    rotor, inputs = (net.rotor, wants(net)) if grid else (0, {})
     before = reach(net) if grid else first_tap(delay, order) + order - 1
     out = []
     whole = -(-mix.shape[1] // HOP) + delay + 5  # frames; the network wants whole steps
@@ -93,7 +93,7 @@ def respond(net, chain, mix, more=(), gated=False):
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        Y = chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, *((rest[0], net.law) if grid else ()))
+        Y = chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, *((rest[0], net.law, rest[1]) if grid else ()))
         if gated:
             first = X[:, (before - delay) * chain.every:][:, : Y.shape[1]]
             Y = first + opened(sure[:, :, 0], HOP / 48000).repeat_interleave(chain.every, 1)[:, :, None] * (Y - first)

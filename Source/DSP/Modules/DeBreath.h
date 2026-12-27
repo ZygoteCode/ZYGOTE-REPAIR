@@ -9,16 +9,16 @@ namespace zygote::repair
 {
 /** Z-BreathNet: probability that a frame of the shared voice analysis belongs to a breath. 37 values of a frame go through
     24 units, the results of frames up to 245 ms back (and, when the look-ahead allows it, 21 ms ahead) through 48 more.
-    Trained by ML/zygote_ml/breath.py; the weights are in BreathModel.h. About 25000 multiplications per frame. The network of version
-    0.1, half as large, stays for the sessions of that version. */
+    Trained by ML/zygote_ml/breath.py; the weights are in BreathModel.h. About 25000 multiplications per frame. The networks of versions
+    0.1, half as large, and 0.2 stay for the sessions of those versions. */
 class BreathNet
 {
 public:
     static constexpr int kAhead = 4; // frames
 
     void reset() noexcept;
-    /** The network of version 0.1 instead of the present one. */
-    void use (bool firstVersion) noexcept;
+    /** The network of an earlier version, 1 (0.1) or 2 (0.2), or the present one, 0 (Param::Networks). */
+    void use (int version) noexcept;
     void push (const VoiceFrame& v) noexcept;
     /** Of the newest frame, from what came before it. */
     [[nodiscard]] float now() const noexcept;
@@ -27,7 +27,7 @@ public:
 
 private:
     static constexpr int kInner = 24, kHistory = 64;
-    bool first = false;
+    int used = 0;
     std::array<std::array<float, kInner>, kHistory> before {}, wide {}; // first layer of the two versions
     int count = 0;
 };

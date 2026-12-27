@@ -12,7 +12,7 @@ Segni: **[misurato qui]** su REPAIR, oggi; **[letto]** nella fonte indicata; **[
 | 1 | **Regolatore di forza**: quanto può togliere ogni modulo, tratto per tratto | niente voce mangiata sui passaggi facili, niente fondo su quelli difficili | ascoltatori (Fraunhofer 2020-21), e nostre misure | 0,1-1 M di pesi, una risposta ogni 1-4 s | **sì, per primo** |
 | 2 | **Soglie cercate al computer**, fuori dal plug-in, contro la voce vera | taratura migliore di quella a mano | ascoltatori (Giacobello 2014) | zero nel plug-in | **sì** (lo si fa già per i preset) |
 | 3 | **Diritto di veto** su click, rumori di bocca, esplosive | meno consonanti e chiusure glottidali "riparate" | indiretta | 20-100 mila pesi | **sì, dopo una prova** |
-| 4 | **Risate, tosse, grida, note tenute** riconosciute come voce | niente risate cancellate | il difetto è certo, il rimedio va misurato | zero se sta nell'addestramento | **sì, nei dati e nella perdita** |
+| 4 | **Risate, tosse, grida, note tenute** riconosciute come voce | niente risate cancellate | da noi il difetto è piccolo (2-3 % perso) | zero se sta nell'addestramento | **già nei dati**; un rilevatore non serve |
 | 5 | **Rete che guida un filtro classico** (pettine sull'altezza nei bassi) | bassi più puliti sotto la voce | ascoltatori, su altri sistemi | 5-300 mila | da provare |
 | 6 | **Misuratore dei difetti** per l'assistente (rumore, stanza, banda, codec) | nulla da solo: serve al punto 1 | errori misurati, non ascolto | 50-300 mila | dopo il punto 1 |
 | 7 | **Adattarsi al file** (rumore, stanza, voce di chi parla) | poco | mezzo decibel; peggio se il campione è sbagliato | piccolo | per ultimo |
@@ -58,10 +58,10 @@ Il DSP trova un click, una rete piccola guarda 20-50 ms attorno e può solo dire
 
 ## 4. Risate, tosse, grida
 
-[misurato qui] De-Noise perde il 30 % delle parti forti di una risata isolata in Balanced, il 40 % in Live. [letto] È la lamentela più ripetuta contro Adobe v2, Descript e Krisp.
+[misurato qui] Su 32 risate, colpi di tosse e sospiri registrati bene De-Noise della 0.2.1 perde il 2,2 % delle parti forti, le reti di prova della 0.3 fra 2,8 e 3,1. (Una prima misura diceva 30-40 %: era sbagliata. Fra le clip di prova c'erano bocconi di mela e rimbombi, che è giusto togliere.) [letto] È la lamentela più ripetuta
+contro Adobe v2, Descript e Krisp.
 
-Un rilevatore di risate da solo non basta: quelli pubblicati ne mancano circa il 40 %. Il posto giusto è l'addestramento: sono voce, fanno parte del bersaglio, e perderle costa. Un rilevatore può venire dopo, e solo per alzare il
-pavimento dell'attenuazione, mai come interruttore.
+Un rilevatore di risate non serve: quelli pubblicati ne mancano circa il 40 %. Il posto giusto è l'addestramento, e lì già ci sono: sono voce, fanno parte del bersaglio, e perderle costa.
 
 ## 5. Una rete che guida un filtro classico
 

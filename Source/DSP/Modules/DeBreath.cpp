@@ -4,6 +4,7 @@
 #include "DSP/Core/Tune.h"
 #include "DSP/Modules/BreathModel.h"
 #include "DSP/Modules/BreathModel01.h"
+#include "DSP/Modules/BreathModel02.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,7 @@ namespace zygote::repair
 namespace
 {
 constexpr int kInputs = breathmodel::kInputs;
-static_assert (kInputs == breathmodel01::kInputs);
+static_assert (kInputs == breathmodel01::kInputs && kInputs == breathmodel02::kInputs);
 
 /** One of the two networks of a version: with or without frames that come later. */
 struct Half
@@ -36,7 +37,14 @@ struct Version
     }
 constexpr Version kPresent { breathmodel::kInner, breathmodel::kHidden, ZR_BREATH_HALF (breathmodel, Now), ZR_BREATH_HALF (breathmodel, Ahead) };
 constexpr Version kFirst { breathmodel01::kInner, breathmodel01::kHidden, ZR_BREATH_HALF (breathmodel01, Now), ZR_BREATH_HALF (breathmodel01, Ahead) };
+constexpr Version kSecond { breathmodel02::kInner, breathmodel02::kHidden, ZR_BREATH_HALF (breathmodel02, Now), ZR_BREATH_HALF (breathmodel02, Ahead) };
 #undef ZR_BREATH_HALF
+[[nodiscard]] constexpr const Version& versionOf (int used) noexcept { return used == 1 ? kFirst : (used == 2 ? kSecond : kPresent); }
+/** What BreathNet counts on. */
+[[nodiscard]] constexpr bool fits (const Version& v, int inner, int history, int ahead) noexcept
+{
+    return inner >= v.inner && v.ahead.offsets[v.ahead.count - 1] == ahead && history > ahead - v.ahead.offsets[0];
+}
 
 /** The same 37 values as features() in ML/zygote_ml/breath.py. */
 std::array<float, (std::size_t) kInputs> describe (const VoiceFrame& v) noexcept
@@ -91,11 +99,11 @@ float lastLayers (const History& h, int newest, const Half& m, const Version& v)
 }
 } // namespace
 
-void BreathNet::use (bool firstVersion) noexcept
+void BreathNet::use (int version) noexcept
 {
-    if (firstVersion == first)
+    if (version == used)
         return;
-    first = firstVersion;
+    used = version;
     reset();
 }
 
@@ -109,9 +117,8 @@ void BreathNet::reset() noexcept
 
 void BreathNet::push (const VoiceFrame& v) noexcept
 {
-    static_assert (kInner >= kPresent.inner && kInner >= kFirst.inner && kAhead == kPresent.ahead.offsets[kPresent.ahead.count - 1] && kAhead == kFirst.ahead.offsets[kFirst.ahead.count - 1]);
-    static_assert (kHistory > kAhead - kPresent.ahead.offsets[0] && kHistory > kAhead - kFirst.ahead.offsets[0], "the first layer has to remember every frame that is asked for");
-    const auto& m = first ? kFirst : kPresent;
+    static_assert (fits (kPresent, kInner, kHistory, kAhead) && fits (kFirst, kInner, kHistory, kAhead) && fits (kSecond, kInner, kHistory, kAhead), "the first layer has to remember every frame that is asked for");
+    const auto& m = versionOf (used);
     const auto x = describe (v);
     const auto slot = (std::size_t) (count++ % kHistory);
     firstLayer (x, m.now, m.inner, before[slot]);
@@ -126,13 +133,13 @@ void BreathNet::push (const VoiceFrame& v) noexcept
 
 float BreathNet::now() const noexcept
 {
-    const auto& m = first ? kFirst : kPresent;
+    const auto& m = versionOf (used);
     return count < 12 ? 0.0f : lastLayers (before, (count - 1) % kHistory, m.now, m);
 }
 
 float BreathNet::ahead() const noexcept
 {
-    const auto& m = first ? kFirst : kPresent;
+    const auto& m = versionOf (used);
     return count < 12 ? 0.0f : lastLayers (wide, (count - 1 - kAhead) % kHistory, m.ahead, m);
 }
 
@@ -352,7 +359,7 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
 {
     const auto& p = *context.params;
     hop = context.voice->hopSize();
-    net.use (p.choice (Param::Networks) == 1); // sessions of version 0.1 keep their sound
+    net.use (p.choice (Param::Networks)); // sessions of earlier versions keep their sound
     const int size = (int) line[0].size();
     for (int c = 0; c < channels; ++c)
         for (int i = 0, at = pos; i < n; ++i, at = at + 1 == size ? 0 : at + 1)

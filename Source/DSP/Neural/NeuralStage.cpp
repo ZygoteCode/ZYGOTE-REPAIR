@@ -68,6 +68,7 @@ void NeuralStage::configure (const SpectralLayout& l) noexcept
         f.setHeights (used != nullptr && (*used)[0].get()->hearsHeights());
         f.setTurns (used != nullptr && (*used)[0].get()->hearsTurns());
         f.setPitch (used != nullptr && (*used)[0].get()->hearsPitch());
+        f.setLows (used != nullptr && (*used)[0].get()->hearsLows(), delay - Lows::kSide);
     }
     if (changed || before != used)
         reset();
@@ -179,7 +180,7 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                 for (std::size_t w = 0; w < ways; ++w)
                 {
                     auto& net = (*pairs[w])[d];
-                    net.run (features[d].get(), features[d].low(), features[d].pitchPicture());
+                    net.run (features[d].get(), features[d].low(), features[d].pitchPicture(), features[d].linesOfLows());
                     features[d].bands().spread (net.bandGains(), gain[w][d].data());
                     if (two)
                         features[d].bands().spread (net.shares(), share[w][d].data());
@@ -204,6 +205,8 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
             float* re = w == 0 ? yr : otherRe.data();
             float* im = w == 0 ? yi : otherIm.data();
             apply (net, gain[w][d].data(), part, filtered, limit, c, delay, re, im);
+            if (filtered && net.get()->hearsLows())
+                deepen (net.lows(), limit, c, re, im);
             if (net.get()->sparesBands())
                 spare (rest[w][d].data(), part, limit, c, re, im);
             if (net.get()->closes())
@@ -257,6 +260,29 @@ void NeuralStage::spare (const float* r, const float* w, float limit, int c, flo
         const float a = limit + (1.0f - limit) * w[k], b = 1.0f - a;
         yr[k] += r[k] * (a * xr[k] + b * sr[k] - yr[k]);
         yi[k] += r[k] * (a * xi[k] + b * si[k] - yi[k]);
+    }
+}
+
+void NeuralStage::deepen (const float* values, float limit, int c, float* yr, float* yi) const noexcept
+{
+    const auto& t = Lows::tables();
+    const float wet = 1.0f - limit;
+    std::array<float, (std::size_t) Lows::kTaps> hr, hi;
+    const float* xr = frameRe (c, delay);
+    const float* xi = frameIm (c, delay);
+    for (int k = 0; k < Lows::kBins; ++k)
+    {
+        t.filter (values, k, hr.data(), hi.data());
+        float a = 0.0f, b = 0.0f;
+        for (int i = 0; i < Lows::kTaps; ++i)
+        {
+            const float x = frameRe (c, delay - Lows::kSide + i)[k], y = frameIm (c, delay - Lows::kSide + i)[k];
+            a += hr[(std::size_t) i] * x - hi[(std::size_t) i] * y;
+            b += hr[(std::size_t) i] * y + hi[(std::size_t) i] * x;
+        }
+        const float trust = values[Lows::kLines + k];
+        yr[k] += trust * (limit * xr[k] + wet * a - yr[k]);
+        yi[k] += trust * (limit * xi[k] + wet * b - yi[k]);
     }
 }
 

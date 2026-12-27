@@ -114,6 +114,9 @@ media semplice. In questa modalità la soluzione autoregressiva guarda avanti 51
 **Neural (dalla 0.2, predefinito).** Una rete sente la soluzione autoregressiva e la registrazione tagliata, e dice com'era la voce. Ne prende la risposta solo chi è stato tagliato, e nessuno scende sotto il livello di taglio; il resto esce bit per
 bit. La rete aspetta comunque 32 ms, quindi la soluzione autoregressiva può guardare avanti il doppio (512 campioni invece di 256, latenza totale 2176): ne ha imparata una più corta, ma di una migliore fa di più.
 
+**In Live (dalla 0.3).** Fino alla 0.2 qui lavorava l'autoregressivo da solo: la rete aspettava 32 ms. Una rete addestrata per Live sente e risponde attraverso le finestre di Live (finestra lunga 21 ms che finisce ripida, un frame ogni 1,3 ms, sintesi degli ultimi 5,3 ms). La soluzione autoregressiva resta quella corta.
+Latenza totale 640 campioni, 13,3 ms, invece di 384.
+
 **Quanto vicino al livello è "tagliato".** Dove il livello si conosce esattamente, i campioni tagliati ci stanno sopra entro un centesimo di decibel. Il margine di 0,2 dB dei metodi più vecchi dà via campioni buoni: per Neural è
 $0{,}02+0{,}3\,s^3$ dB con $s$ la *Severity* (0,06 dB al valore predefinito). Con rumore fino a −58 dB sui pianerottoli regge; più in alto, o dopo un filtro, il livello si cerca comunque nella densità delle ampiezze.
 
@@ -321,7 +324,27 @@ $$ \rho=\max_{\vartheta}\frac{\sum_h\operatorname{Re}\{Z_h^*Z_h'\,e^{-jh\varthet
 4. nessuna cresce o cala: una nota lo fa, la rete elettrica no.
 
 L'angolo dà la frequenza esatta. Il modello di ogni armonica riascolta poi i 240 ms già passati e parte sapendo. La scoperta vale tre secondi; se lo sguardo lento non la conferma, decade. Ronzio da −26 dB dopo mezzo secondo (prima 0 dB per due secondi), e di
-fabbrica 48 armoniche invece di 16: resto −32 dB invece di −23.
+fabbrica 48 armoniche invece di 16.
+
+**Sotto una voce che parla subito (dalla 0.3) [originale].** Se la voce comincia dal primo campione, un quarto di secondo non mostra quasi niente e gli spettri hanno bisogno di due secondi. Ma il ronzio ha una cosa che nient'altro ha: tiene la fase dal primo campione, in tutte le sue righe insieme.
+Il modulo demodula quindi 50 e 60 Hz da subito, prima di sapere se c'è un ronzio. Con $z_h[i]$ la lettura della riga $h$ al tempo $t_i$ e $v_h[i]$ la voce che le sta intorno, per ogni scarto $\delta$ entro ±0,14 Hz:
+
+$$ \hat A_h(\delta)=\frac{\sum_iw_i\,z_h[i]\,e^{-j2\pi h\delta t_i}}{\sum_iw_i},\qquad w_i=\frac1{v_h[i]+|z_h[i]e^{-j2\pi h\delta t_i}-\hat A_h|^2},\qquad C_h=\frac{|\hat A_h|^2}{\widehat{\operatorname{var}}(\hat A_h)} . $$
+
+È un ronzio se per uno stesso $\delta$ almeno quattro righe hanno $C_h>12$ e nessun numero da 2 a 7 divide tutte quelle righe meno una: una nota tenuta ha solo multipli, più al massimo una riga per caso. Appena trovato, il modello riceve tutte le letture dei due secondi già sentiti, girate di $\delta$, e
+parte da quelle: prima partiva dai primi istanti e poteva scambiare una parziale della voce per ronzio.
+
+**Quanta memoria: la più lunga che non viene smentita (dalla 0.3).** Un secondo di letture basta a seguire un ronzio che cambia, ma di uno fermo se ne può sapere di più. Accanto alla stima $\hat A$ con $\tau\approx1$ s se ne tiene una con memoria cinque volte più lunga, $\hat A_L$ (dieci secondi di letture). Vale finché le due
+distano meno della loro incertezza, come nell'intersezione degli intervalli di confidenza (Goldenshluger e Nemirovski 1997):
+
+$$ \hat A\leftarrow\hat A+s\,(\hat A_L-\hat A),\qquad s=1-\operatorname{smoothstep}\!\left(\frac{|\hat A_L-\hat A|^2}{\widehat{\operatorname{var}}(\hat A)+\widehat{\operatorname{var}}(\hat A_L)};\,1,\,4\right) . $$
+
+Se l'ampiezza cambia, le due si allontanano e si torna alla memoria corta. 48 voci (metà parla dal primo campione) con ronzio da 10 a 30 dB sotto la voce, resto del ronzio in dB per ogni mezzo secondo dal secondo in poi, e 480 registrazioni senza ronzio:
+
+| | 0,5 s | 1 s | 1,5 s | 2 s | 2,5 s | 3 s | quarto peggiore a 1,5 s | mezzi secondi peggiorati | cantanti toccati | note toccate |
+|---|---|---|---|---|---|---|---|---|---|---|
+| prima | −9,6 | −13,1 | −15,6 | −19,9 | −22,2 | −23,9 | −0,8 | 3 | 10 di 140 | 11 di 140 |
+| **adesso** | **−11,9** | **−17,2** | **−20,4** | **−25,0** | **−26,2** | **−27,4** | **−15,8** | **0** | **3** | **9** |
 
 ## 6. De-Plosive
 
@@ -647,6 +670,25 @@ $$ c(g)=\min\left(1,\;\frac{g}{0{,}3}\right)^2 . $$
 
 Sopra −10 dB non cambia nulla. Sotto, ciò che la rete abbassa di 20 dB scende di 40: nessuno sente la mancanza di una voce 20 dB sotto ciò che la circonda. La rete impara *con* la legge, quindi sa che un dubbio costa. *Reduction* al massimo vuol dire tutto: non resta più nessuna quota della registrazione sotto
 la risposta.
+
+### 12.4 I bassi: quattro volte la risoluzione, nessuna latenza in più [originale]
+
+**Il problema.** Una finestra di 21 ms non distingue la fondamentale di una voce dal vento che le sta accanto: tre quarti dell'errore che resta nel vento registrato sta sotto 400 Hz. E il livello che misura del vento salta di 5 dB da un frame all'altro. Una finestra lunga separa, ma costa latenza e una seconda trasformata.
+
+**Vedere.** Una parziale al posto $p$ (in bin) gira da un frame all'altro di $\tfrac{\pi}{2}p$, perché finestra e passo stanno in rapporto quattro. I sedici frame di un bin, ognuno riportato indietro del giro di una riga, si sommano solo per quella riga:
+
+$$ L_{k,d}=\Big|\sum_{j=0}^{15}\sin\!\big(\tfrac{\pi(j+\frac12)}{16}\big)\,X_{t-j}[k]\,e^{\,i\frac{\pi}{2}p_{k,d}\,j}\Big|^2,\qquad p_{k,d}=k+\tfrac{d-1{,}5}{4},\quad d=0..3 . $$
+
+Sono 64 righe distanti 11,7 Hz sotto 750 Hz, senza una seconda trasformata: circa quattromila moltiplicazioni per frame.
+
+**Togliere.** La rete dà un guadagno $G_m$ per ogni riga. Un guadagno per la riga che gira di $a_m$ è il filtro $G_m\,w_n\,e^{ia_mn}/16$ sui frame $n=-8..8$ attorno a quello risposto, e le righe attorno a un bin si sommano:
+
+$$ Y_t[k]=\sum_{n=-8}^{8}X_{t-n}[k]\;\frac{w_n}{16}\sum_{m}G_m\,e^{\,i\,a_m n} . $$
+
+Con tutti i $G_m=1$ la somma su $m$ è zero per ogni $n\neq0$: ciò che è buono passa esatto. Un'ultima quota per bin dice quanto conta questa risposta rispetto al filtro su cinque frame. Un filtro lungo con coefficienti liberi era stato provato prima, e non si imparava: sedici numeri complessi per bin devono essere
+giusti al centesimo, un guadagno fra 0 e 1 no.
+
+Servono otto frame futuri: solo le reti di Studio li hanno già (12 frame, 64 ms). La latenza resta 85 ms. In Balanced, con due frame futuri, non rendeva niente.
 
 **De-Clip senza piatti.** Dopo un passa-alto, un cambio di frequenza o un encoder nessun campione dice più se è sbagliato. Dove i piatti non sono intatti (qualcosa supera il livello di oltre 0,05 dB) ogni campione prende la risposta della rete, che ha imparato quelle catene e che cos'è una registrazione buona. Dove
 sono intatti vale la regola del capitolo 1.

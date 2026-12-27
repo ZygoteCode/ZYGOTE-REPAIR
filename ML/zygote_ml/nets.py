@@ -4,7 +4,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from .features import BANDS, PITCHES
+from .features import BANDS, FINE, PITCHES, SPREAD
 from .features import FEATURES as MEASURES
 
 FEATURES = MEASURES + 1  # the last one says how far the output lies behind the newest frame: 0 (now) or 1 (two frames)
@@ -139,10 +139,16 @@ class Grid(nn.Module):
     exactly `take the frame as it is`: on recordings that were good already every network left an error 23 to 25 dB below the voice, however long
     it had been trained. Now that error is multiplied by what is not passed.
 
+    fine: for networks that answer at least eight frames late (Studio). The parts below 750 Hz also hear the fine view of the lows (features.py), and give a gain for every one of its
+    64 lines, 11.7 Hz apart, besides the filter over five frames; and for every bin how much the answer of the lines counts. Five frames hold a fundamental and the wind beside it
+    in one bin; the seventeen of the lines do not (chain.py, Lines). A longer filter with free coefficients was tried first and not learned: sixteen complex numbers per bin have
+    to be right to a hundredth, a gain between 0 and 1 does not.
+
     law: what the gain of a band lets through below -10 dB falls three times as fast (chain.py)."""
     LOW, ORDER = 128, 5
+    DEEP = 4  # parts below 750 Hz, four bins each
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0, law=0):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0, law=0, fine=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
@@ -164,8 +170,10 @@ class Grid(nn.Module):
         times = pace + 1
         base = self.LOW * self.channels * times
         self.pitch = pitch  # every part also hears the picture of the pitch (features.py)
-        n = base + pace * 3 * BANDS + pitch * PITCHES + 1
-        self.law = law
+        n = base + pace * 3 * BANDS + pitch * PITCHES + fine * FINE + 1
+        self.fine, self.law = fine, law
+        if fine and self.delay < 8:
+            raise ValueError("the fine view of the lows needs eight coming frames")
         mask = torch.zeros(k, n)
         from .features import centres
         c = centres()
@@ -183,6 +191,10 @@ class Grid(nn.Module):
         at = base + pace * 3 * BANDS
         mask[:, at: at + pitch * PITCHES] = 1
         mask[:, -1] = 1
+        if fine:
+            for i in range(self.DEEP):
+                a, w = self.parts[i]
+                mask[i, at + pitch * PITCHES + max(0, SPREAD * (a - 1)): at + pitch * PITCHES + min(FINE, SPREAD * (a + w + 1))] = 1
         # Only the inputs a part hears have weights; shorter lists are filled up with places that stay at zero.
         self.heard = [torch.nonzero(m)[:, 0].tolist() for m in mask]
         most = max(map(len, self.heard))
@@ -202,6 +214,9 @@ class Grid(nn.Module):
         w = max(q for _, q in self.parts)
         self.coefficients = nn.Parameter(torch.randn(len(self.parts), w * rows, 2 * d) * 0.02)
         self.shift = nn.Parameter(torch.zeros(len(self.parts), w * rows))
+        if fine:  # of every low part: the gains of its 16 lines, and how much they count in its four bins
+            self.lines = nn.Parameter(torch.randn(self.DEEP, 20 * pace, 2 * d) * 0.02)
+            self.lining = nn.Parameter(torch.tensor([1.0] * 16 + [-1.5] * 4).repeat(self.DEEP, pace))
         # A gain per band, from the two parts nearest to it.
         middle = [(a + q / 2) * 46.875 for a, q in self.parts] + [sum(c[b] for b in g) / len(g) for g in self.groups]
         near = torch.tensor([sorted(range(k), key=lambda i: abs(middle[i] - c[b]))[:2] for b in range(BANDS)])
@@ -219,7 +234,7 @@ class Grid(nn.Module):
             self.spared = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
             self.sparing = nn.Parameter(torch.full((BANDS * pace,), -2.0))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched, law=law)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched, law=law, fine=fine)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
@@ -271,17 +286,22 @@ class Grid(nn.Module):
         q = q.reshape(low_parts, t, b, r, order, 2, w)
         q = torch.cat([q[i, ..., :size] for i, (_, size) in enumerate(self.parts)], 5)  # steps x recordings x frames of a step x order x 2 x 128
         q = q.permute(1, 3, 4, 0, 2, 5).reshape(b, order, 2, whole, self.LOW)
+        far = None
+        if self.fine:  # recordings x frames x (64 lines, 16 bins)
+            far = torch.sigmoid(torch.baddbmm(self.lining[:, None], h[: self.DEEP], self.lines.transpose(1, 2))).reshape(self.DEEP, t, b, r, 20)
+            far = far.permute(2, 1, 3, 0, 4).reshape(b, whole, self.DEEP, 20)
+            far = torch.cat([far[:, :, :, :16].flatten(2), far[:, :, :, 16:].flatten(2)], 2)
         near = h[self.near.reshape(-1)].reshape(BANDS, 2, t * b, 2 * d)
         value = lambda weights, offset: (torch.einsum("jnfd,rjnd->frj", near, weights.reshape(r, BANDS, 2, -1)) + offset.reshape(r, BANDS)).reshape(t, b, r, BANDS).transpose(0, 1).reshape(b, whole, BANDS)
         g = torch.sigmoid(value(self.gains, self.level))
         p = torch.sigmoid(self.presence(h.mean(0))).reshape(t, b, 1).transpose(0, 1).repeat_interleave(r, 1)
         one = torch.sigmoid(value(self.shares, self.even)) if self.aid else torch.ones_like(p)
         rest = torch.sigmoid(value(self.spared, self.sparing)) if self.untouched else None
-        return (g, p, q, one, rest, out) if keep else (g, p, q, one, rest)
+        return (g, p, q, one, rest, far, out) if keep else (g, p, q, one, rest, far)
 
 
 def build(config):
-    c = {k: v for k, v in config.items() if k not in ("long", "fine")}  # tried and given up on 27 December 2026
+    c = {k: v for k, v in config.items() if k != "long"}  # tried and given up on 27 December 2026
     return {"band": BandNet, "voice": VoiceNet, "grid": Grid}[c.pop("kind")](**c)
 
 
@@ -314,7 +334,7 @@ def adopt(net, weights, config):
                 if i < last:
                     return (i,)
                 i -= last
-                return ("pitch", i) if i < of.pitch * PITCHES else ("flag",)
+                return ("pitch", i) if i < of.pitch * PITCHES else ("flag",) if i == of.pitch * PITCHES + of.fine * FINE else ("fine", i - of.pitch * PITCHES)
 
             v.zero_()
             for part, (new, old) in enumerate(zip(net.heard, before.heard)):
@@ -335,7 +355,7 @@ def operations(net):
     """Multiplications per step of a Grid in the plug-in."""
     d, k, a = net.enter.shape[1], net.count, net.over[0].hidden_size
     block = 3 * d * 2 * d + d * d + 2 * 3 * a * (a + d) + 2 * a * d
-    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid + net.add) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid + net.untouched)))
+    return int((net.tops * k + (len(net.along) - net.tops) * len(net.parts)) * block + net.mask.sum().item() * d + k * 2 * d * d + net.pace * (net.LOW * (net.ORDER + net.aid + net.add) * 2 * 2 * d + BANDS * 4 * d * (1 + net.aid + net.untouched) + net.fine * net.DEEP * 20 * 2 * d))
 
 
 def count(net):

@@ -1,4 +1,5 @@
 #include "DSP/Assistant/RepairAssistant.h"
+#include "Support/Networks.h"
 #include "Support/Signals.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -144,6 +145,42 @@ TEST_CASE ("The assistant fixes a clipping level that a filter has blurred", "[a
     INFO ("level " << wanted << " dB, threshold " << p.get (Param::ClipThreshold));
     CHECK (p.get (Param::ClipThreshold) < wanted);
     CHECK (p.get (Param::ClipThreshold) > wanted - 3.0);
+}
+
+TEST_CASE ("The assistant asks the network of De-Clip where no flat top is left", "[assistant][blurred]")
+{
+    // Cut off, and then through the high-pass of an interface: no two samples of a plateau are equal, and the loudest samples lie far apart again.
+    const double fs = 48000.0;
+    auto x = spoken ((int) (9.0 * fs), fs);
+    float peak = 0.0f, low = 0.0f, last = 0.0f;
+    for (const float v : x)
+        peak = std::max (peak, std::abs (v));
+    for (auto& v : x)
+    {
+        const float cut = std::clamp (v, -0.3f * peak, 0.3f * peak);
+        low = 0.97f * (low + cut - last);
+        last = cut;
+        v = low;
+    }
+    const auto run = [&] (float odds, int generation) {
+        RepairAssistant assistant;
+        assistant.networks[(size_t) ModuleId::DeClip][(size_t) Quality::Balanced] = doublingNetwork (odds, generation);
+        const float* both[2] { x.data(), x.data() };
+        return assistant.run (both, 2, (int) x.size(), fs, nullptr, {});
+    };
+    const auto sure = run (6.0f, 3), unsure = run (-6.0f, 3), before = run (6.0f, 2);
+    const auto& r = sure.before[(size_t) ModuleId::DeClip];
+    INFO (readings (sure) << "changed by " << r.removedDb << " dB, peaks " << r.raised << " dB higher");
+    REQUIRE (sure.valid);
+    CHECK (r.heard);
+    CHECK (r.raised > 3.0f);
+    CHECK (used (sure, ModuleId::DeClip));
+    const auto p = RepairAssistant::applied ({}, sure.suggestions);
+    CHECK (p.choice (Param::ClipMethod) == 4);
+    CHECK (p.choice (Param::ClipShape) == 0);
+    CHECK (p.on (Param::ClipAuto));
+    CHECK_FALSE (unsure.before[(size_t) ModuleId::DeClip].heard);
+    CHECK_FALSE (before.before[(size_t) ModuleId::DeClip].heard); // the networks of 0.2 know flat tops only
 }
 
 TEST_CASE ("The assistant tells blasts of P and B from wind", "[assistant][plosive]")

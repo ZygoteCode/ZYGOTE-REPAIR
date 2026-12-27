@@ -158,6 +158,31 @@ class Pitch:
         return torch.cat(out)
 
 
+FINE, SPREAD, LONG = 64, 4, 16  # lines of the fine view, lines per bin, frames it is taken from
+
+
+class Fine:
+    """The lowest 750 Hz with four times the resolution of a frame: lines 11.7 Hz apart, from sixteen frames. A window of 21 ms cannot tell the fundamental of a voice from the
+    wind beside it, and what it measures of the wind jumps by 5 dB from frame to frame; over 100 ms they are two lines, and both stand still. No second transform is needed: a
+    partial turns from frame to frame by an angle that belongs to its exact frequency, so the frames of one bin, each turned back by the angle of a line, add up for that
+    line only. Level against the running loudness, like the levels of the bins."""
+
+    def __init__(self, device):
+        k, j = torch.arange(FINE // SPREAD, dtype=torch.float64), torch.arange(LONG, dtype=torch.float64)
+        at = k[:, None] - 0.5 + (torch.arange(SPREAD, dtype=torch.float64)[None] + 0.5) / SPREAD  # place of every line, in bins
+        w = torch.sin(math.pi * (j + 0.5) / LONG)
+        self.turns = (torch.exp(0.5j * math.pi * at[:, :, None] * j) * w / w.sum()).to(torch.complex64).to(device)  # bin x line x frames back
+        self.bins = FINE // SPREAD
+
+    def __call__(self, X, loudness, late=0):
+        """X: batch x frames x bins, 256 samples apart -> batch x frames x 64, as it was `late` frames before every frame: the sixteen frames then lie around the one that is
+        answered."""
+        x = torch.nn.functional.pad(X[:, :, : self.bins], (0, 0, LONG - 1, 0)).unfold(1, LONG, 1).flip(3)  # newest first
+        z = torch.einsum("btkj,kdj->btkd", x, self.turns)
+        v = (torch.log10((z.real ** 2 + z.imag ** 2).flatten(2) / (SIZE * SIZE) + 1e-12) - loudness) / 1.5
+        return torch.nn.functional.pad(v, (0, 0, late, 0), value=-8.0)[:, : v.shape[1]] if late else v
+
+
 def exponential(x, a, dim=1):
     """y[t] = a y[t-1] + (1 - a) x[t], computed with a cascade of doubling steps (parallel, exact to rounding)."""
     y, k = x * (1 - a), 1

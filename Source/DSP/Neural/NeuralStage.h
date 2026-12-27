@@ -111,6 +111,9 @@ private:
         bin; limit: what always remains of the original. */
     void close (const float* gain, float limit, int channel, float* yr, float* yi) const noexcept;
 
+    /** The lowest 16 bins once more, through seventeen frames (Lows.h), as far as the network trusts that answer. values: 64 gains and 16 shares. */
+    void deepen (const float* values, float limit, int channel, float* yr, float* yi) const noexcept;
+
     [[nodiscard]] const float* frameRe (int channel, int back) const noexcept { return pastRe[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
     [[nodiscard]] const float* frameIm (int channel, int back) const noexcept { return pastIm[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DSP/Neural/Lows.h"
+
 #include <cstddef>
 #include <vector>
 
@@ -22,6 +24,8 @@ struct GridModel
     int rotor = 0; // 1: its filter turns with the voice (NeuralStage::apply)
     int untouched = 0; // 1: it says of every band how much of it passes as it came (NeuralStage::spare)
     int law = 0; // 1: what a small gain lets through closes altogether (NeuralStage::close)
+    int fine = 0; // 1: it hears the lowest 750 Hz through sixteen frames, and filters them through seventeen (Lows.h)
+    static constexpr int kDeep = 4, kPerDeep = Lows::kValues / kDeep; // parts below 750 Hz, four bins each: 16 lines and 4 shares
     int tops = 0; // so many blocks work on all parts, those after them on the lowest ones alone; 0: every block on all of them
 
     struct Entrance // of one part: some of the inputs
@@ -57,8 +61,9 @@ struct GridModel
     std::vector<float> shares;   // as gains
     std::vector<float> even;     // as level
     std::vector<float> spared, sparing; // as gains and level
+    std::vector<float> lines, lining;   // [kDeep][pace kPerDeep][2 width], and offsets
 
-    [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + pitch * kPitches + 1; }
+    [[nodiscard]] int inputs() const noexcept { return (pace + 1) * channels * kLow + pace * 3 * kBands + pitch * kPitches + fine * Lows::kLines + 1; }
     /** Complex coefficients for every low bin: the frames of the filter, the second version of the recording, the added part. */
     [[nodiscard]] int coefficients() const noexcept { return order + aid + add; }
     /** Frames between the newest one and the one the answer belongs to. */
@@ -78,10 +83,11 @@ public:
     void prepare (const GridModel& m);
     /** first: frames of the first step that count as heard (silence). */
     void reset (int first = 0) noexcept;
-    /** One frame. features: 121 values; pictureOfPitch: 64, if the network hears them; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
+    /** One frame. features: 121 values; pictureOfPitch, linesOfLows: 64 each, if the network hears them; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
         the first for this moment and the others for those that follow: 40 gains each, [coefficients()][re, im][128] coefficients each, with
-        an aid 40 shares of the first version each, 40 shares that pass untouched if it says so, and a presence for all of them. */
-    bool run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched) noexcept;
+        an aid 40 shares of the first version each, 40 shares that pass untouched if it says so, 64 gains and 16 shares for the lows if it filters them, and a presence for all
+        of them. */
+    bool run (const GridModel& m, const float* features, const float* pictureOfPitch, const float* low, float* outGains, float& outPresence, float* outFilter, float* outShares, float* outUntouched, const float* linesOfLows = nullptr, float* outLines = nullptr) noexcept;
 
 private:
     std::vector<float> input, picked, h, turned, y, a, b, side, joined, e, aside; // work

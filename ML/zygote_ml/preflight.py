@@ -111,6 +111,35 @@ def learned(t, steps=60):
     check("every weight gets a slope", not still, ", ".join(still[:4]) or "all of them")
 
 
+def held(t):
+    """The condition on the voice: what the network of the release before loses has to be a sensible number, and a network that loses more has to pay more."""
+    allowed = [20 * float(v) for v in t.allowed]
+    good = all(math.isfinite(v) and 0 <= v < 12 for v in allowed)
+    price, running = t.price.clone(), t.running.clone()
+    t.running = torch.stack([t.allowed * torch.tensor([2.0, 2.0, 0.5, 0.5], device=t.dev), torch.ones(4, device=t.dev)])
+    t.bargain()
+    moves = (t.price > price).tolist() == [True, True, False, False]
+    t.price, t.running = price, running
+    check("the voice has a price", good and moves, f"allowed to be lost: {' '.join(f'{v:.2f}' for v in allowed)} dB below 400 Hz, 1, 2.5 kHz and above")
+
+
+def criticised(t):
+    """The critic comes in after more than half of the time: what does not fit into the card then ends a night in the middle of it."""
+    since, alone = t.a.since, t.a.alone
+    t.a.since, t.a.alone, values = 0.0, 2, []
+    scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
+    torch.cuda.reset_peak_memory_stats()
+    for scene.at in range(min(6, scene.rounds)):
+        scene.state = None
+        l = t.loss(t.net, scene)
+        size = float(t.steps(l))
+        values.append(float(l))
+        scene.at -= 1  # the loss has moved on by itself
+    t.a.since, t.a.alone, t.heard = since, alone, 0
+    check("the critic fits in and gives slopes", all(map(math.isfinite, values)) and math.isfinite(size) and float(t.apart) > 0,
+          f"loss {values[0]:.3f} -> {values[-1]:.3f}, sees a difference of {float(t.apart):.2f}, {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB")
+
+
 @torch.no_grad()
 def pieces(t):
     """A network that answers a scene in pieces has to say what it says to the whole of it."""
@@ -128,6 +157,8 @@ def pieces(t):
         e = max(float((g - whole[0]).abs().max()), float((q - whole[2]).abs().max()))
         if net.untouched:
             e = max(e, float((torch.cat([o[4] for o in out], 1) - whole[4]).abs().max()))
+        if net.fine:
+            e = max(e, float((torch.cat([o[5] for o in out], 1) - whole[5]).abs().max()))
         check(f"pieces of {frames} frames answer like the whole", e < 2e-3, f"largest difference {e:.1e}")
     with torch.autocast("cuda", torch.float16, enabled=t.dev.type == "cuda"):
         half = net(x, low)
@@ -159,7 +190,11 @@ def main():
     check("latency", late <= 5120, f"answers for the frame {t.delay} before the newest one, {late} samples at 48 kHz, {late / 48:.1f} ms")
     perfect(t)
     pieces(t)
+    if a.hold:
+        held(t)
     learned(t)
+    if a.critic:
+        criticised(t)
     stopped(t)
     folder = t.dir
     del t

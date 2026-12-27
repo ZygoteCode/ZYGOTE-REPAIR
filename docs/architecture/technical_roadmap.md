@@ -46,7 +46,7 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 
 - Nessuna prova d'ascolto con un gruppo di persone e nessuna prova in una DAW reale finora. Il materiale per l'ascolto cieco è pronto ([listening_tests](../validation/listening_tests.md)).
 - **Studio** ha reti proprie solo per De-Noise e De-Reverb. Costano 85 ms, e il 21 e 27 % di un core invece di 6 e 11 %: per il missaggio, non per parlare.
-- De-Noise perde metà di una risata o di una tosse che sta da sola.
+- Di una risata o di una tosse che sta da sola De-Noise perde il 2-3 % (misura rifatta il 27 dicembre 2026 su 32 clip pulite; la prima, "metà", contava anche rumori veri).
 - De-Clip, tagli pesanti (6 dB): sull'intelligibilità un concorrente resta avanti. De-Noise e De-Wind: davanti c'è solo un modello molto più grande che lavora fuori linea sulla scheda video.
 - Mouth De-Click nelle stanze aiuta (PESQ +0,15), ma la metà che all'asciutto.
 - De-Click scambia di rado un colpo di voce fortissimo per un click.

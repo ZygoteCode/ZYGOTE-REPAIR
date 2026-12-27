@@ -4,6 +4,7 @@
 #include "DSP/Neural/NeuralStage.h"
 #include "Support/AllocationCounter.h"
 #include "Support/EngineHelpers.h"
+#include "Support/Networks.h"
 #include "Support/Signals.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -385,114 +386,6 @@ TEST_CASE ("Network features: at 96 kHz ultrasound tells a network nothing, but 
     loud.bands().spread (answer.data(), gain.data());
     CHECK (gain[700] == 0.25f);
     CHECK (gain[1024] == 0.25f);
-}
-
-namespace
-{
-/** A network that answers every frame with the same gain: enough to see where the answer goes. */
-std::shared_ptr<const NetworkModel> constantNetwork (float gain, float presence = 0.5f)
-{
-    auto m = std::make_shared<NetworkModel>();
-    m->kind = NetworkModel::Kind::Band;
-    m->task = "noise";
-    m->groups = m->layers = 1;
-    const int w = NetworkModel::kUnits;
-    const auto dense = [] (Dense& d, int rows, int cols, float bias) {
-        d.w.size (rows, cols);
-        d.bias.assign ((size_t) rows, bias);
-    };
-    dense (m->enter, w, NetworkModel::kFeatures, 0.0f);
-    dense (m->gains, NetworkModel::kBands, w, std::log (gain / (1.0f - gain)));
-    dense (m->presence, 1, w, std::log (presence / (1.0f - presence)));
-    m->core.resize (1);
-    auto& g = m->core[0];
-    g.units = w;
-    g.input.size (3 * w, w);
-    g.hidden.size (3 * w, w);
-    g.biasInput.assign ((size_t) (3 * w), 0.0f);
-    g.biasHidden.assign ((size_t) (3 * w), 0.0f);
-    return m;
-}
-/** A network of the kind Grid whose weights are zero: whatever it hears, it answers `take the frame as it is`, of the first version of the
-    recording or of the second. Or `the mean of all frames of the filter`, which may turn with the voice. */
-enum class Filter
-{
-    One,
-    Mean,
-    TurningMean
-};
-std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, int pace, bool aid, bool second = false, Filter filter = Filter::One)
-{
-    auto m = std::make_shared<NetworkModel>();
-    m->kind = NetworkModel::Kind::Grid;
-    m->task = "noise";
-    m->live = live;
-    auto& g = m->grid;
-    g.width = g.across = 8;
-    g.blocks = 2;
-    g.look = look;
-    g.plain = look > 1 ? 1 : 0; // the first block looks at nothing but the present
-    g.still = live ? 0 : 2;
-    g.pace = pace;
-    g.aid = aid ? 1 : 0;
-    g.channels = aid ? 5 : 3;
-    g.rotor = filter == Filter::TurningMean ? 1 : 0;
-    g.parts = 24;
-    g.lowParts = 16;
-    const auto d = (size_t) g.width, k = (size_t) g.parts;
-    const auto zeros = [] (std::vector<float>& v, size_t n) { v.assign (n, 0.0f); };
-    g.entrance.resize (k);
-    for (auto& e : g.entrance)
-    {
-        e.from.assign (8, 0);
-        zeros (e.w, 8 * d);
-    }
-    zeros (g.offset, k * d);
-    g.block.resize ((size_t) g.blocks);
-    for (auto& b : g.block)
-    {
-        zeros (b.ahead, look > 0 ? (size_t) (look + 1) * d : 0);
-        for (auto* v : { &b.scale1, &b.shift1, &b.scale2, &b.shift2, &b.afterB, &b.joinB })
-            zeros (*v, d);
-        for (auto* v : { &b.timeIn, &b.timeOn, &b.forward, &b.backward })
-            zeros (*v, 3 * d * d);
-        for (auto* v : { &b.timeInB, &b.timeOnB, &b.forwardB, &b.backwardB })
-            zeros (*v, 3 * d);
-        zeros (b.after, d * d);
-        zeros (b.overIn, 6 * d * d);
-        zeros (b.overInB, 6 * d);
-        zeros (b.join, 2 * d * d);
-    }
-    zeros (g.lastScale, d);
-    zeros (g.lastShift, d);
-    zeros (g.wide, 2 * d * d);
-    zeros (g.wideB, 2 * d);
-    const int taps = g.coefficients(), answered = second ? g.order : g.delay() - m->firstTap();
-    for (int p = 0; p < g.lowParts; ++p)
-    {
-        GridModel::Part part;
-        part.bin = 8 * p;
-        part.bins = 8;
-        zeros (part.w, (size_t) (pace * 2 * taps * 8) * 2 * d);
-        zeros (part.b, (size_t) (pace * 2 * taps * 8));
-        for (int f = 0; f < pace; ++f)
-            for (int i = 0; i < 8; ++i)
-                for (int o = 0; o < g.order; ++o)
-                    if (filter != Filter::One)
-                        part.b[(size_t) ((f * taps + o) * 2 * 8 + i)] = 1.0f / (float) g.order;
-                    else if (o == 0)
-                        part.b[(size_t) ((f * taps + answered) * 2 * 8 + i)] = 1.0f;
-        g.low.push_back (std::move (part));
-    }
-    const auto bands = (size_t) (pace * GridModel::kBands);
-    g.near.assign (2 * GridModel::kBands, 0);
-    zeros (g.gains, bands * 4 * d);
-    g.level.assign (bands, 30.0f); // a gain of one
-    zeros (g.presence, 2 * d + 1);
-    zeros (g.shares, aid ? bands * 4 * d : 0);
-    g.even.assign (aid ? bands : 0, second ? -30.0f : 30.0f);
-    return m;
-}
 }
 
 TEST_CASE ("Network features: what was known before a cut is known after it", "[neural][silence]")
@@ -1042,7 +935,7 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
     const auto a = run (1, 1, 0, 2, plain), b = run (4, 1, 0, 1, late), c = run (4, 2, 1, 1, later), d = run (4, 0, 0, 2, live);
     CHECK (late == plain + 3 * window / 2);
     CHECK (later == plain + 5 * window / 2);
-    CHECK (live == plain); // no room for the network
+    CHECK (live == plain); // in Live only a network that was made for it
     CHECK (d == a);
     double worst = 0.0, changed = 0.0;
     for (int i = 24000; i < 90000; ++i)
@@ -1054,6 +947,173 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
     }
     CHECK (changed > 0.05);
     CHECK (worst < 2.0e-4);
+}
+
+TEST_CASE ("De-Clip in Live: a network made for it hears and answers through its own windows, 5.3 ms later", "[neural][engine][declip]")
+{
+    const double fs = GENERATE (48000.0, 44100.0);
+    const float odds = GENERATE (-6.0f, 6.0f); // whether it calls the recording bent: a network that changes nothing gives the same either way
+    const int n = 96000, window = transformSize (fs);
+    INFO (fs << " Hz, odds " << odds);
+    auto cut = voice (n, fs);
+    float top = 0.0f;
+    for (const float v : cut)
+        top = std::max (top, std::abs (v));
+    for (auto& v : cut)
+        v = std::clamp (v, -0.3f * top, 0.3f * top);
+    const auto m = std::make_shared<NetworkModel> (*passingNetwork (true, 0, 1, true));
+    m->generation = 3;
+    m->grid.presence.back() = odds;
+    NetworkSet set;
+    set[(size_t) Quality::Live] = m;
+    const auto run = [&] (int method, int& latency) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, 0 }, { Param::ClipSeverity, 0 } }));
+        engine.prepare (fs, 512);
+        engine.setNetworks (ModuleId::DeClip, set);
+        engine.applyNow();
+        engine.reset();
+        latency = engine.latency();
+        auto left = cut, right = cut;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 512 <= n; at += 512)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 512);
+        }
+        CHECK (counter.allocations() == 0);
+        return left;
+    };
+    int plain = 0, late = 0;
+    const auto a = run (1, plain), b = run (4, late);
+    CHECK (late == plain + window / 4);
+    double worst = 0.0, changed = 0.0;
+    for (int i = 24000; i < 90000; ++i)
+    {
+        const double want = a[(size_t) (i - window / 4)];
+        worst = std::max (worst, std::abs (b[(size_t) i] - want));
+        changed = std::max (changed, std::abs (want - cut[(size_t) (i - late)]));
+    }
+    CHECK (changed > 0.05);
+    CHECK (worst < 2.0e-4);
+}
+
+TEST_CASE ("The lines of the lows: a tone lights up the one it belongs to, and stands still there", "[neural][lows]")
+{
+    // Line i lies at (i - 1.5) / 4 bins.
+    constexpr int size = 1024, hop = 256, line = 14;
+    const double f = (line - 1.5) / 4.0 * 48000.0 / size;
+    RealFft fft;
+    fft.prepare (size);
+    StftWindow w;
+    w.design (size, hop, 0);
+    LowsView view;
+    view.prepare();
+    view.setLate (0);
+    view.reset();
+    std::vector<float> x ((size_t) size), re ((size_t) size / 2 + 1), im (re.size());
+    float least = 100.0f, most = -100.0f;
+    for (int t = 0; t < 80; ++t)
+    {
+        for (int i = 0; i < size; ++i)
+            x[(size_t) i] = 0.1f * (float) std::sin (kTwoPi * f * (t * hop + i) / 48000.0) * w.analysis[(size_t) i];
+        fft.forward (x.data(), re.data(), im.data());
+        view.push (re.data(), im.data(), 1.0f / ((float) size * (float) size), 0.0f);
+        if (t < 20)
+            continue;
+        const float* v = view.get();
+        for (int i = 0; i < Lows::kLines; ++i)
+        {
+            INFO ("frame " << t << ", line " << i);
+            if (i != line)
+                CHECK (v[line] > v[i]);
+            if (std::abs (i - line) >= 4)
+                CHECK (v[line] - v[i] > 1.2f); // 18 dB
+        }
+        least = std::min (least, v[line]);
+        most = std::max (most, v[line]);
+    }
+    CHECK (most - least < 0.01f);
+    // The same, as it was some steps ago.
+    LowsView now, before;
+    for (auto* p : { &now, &before })
+        p->reset();
+    before.setLate (5);
+    std::vector<std::vector<float>> seen;
+    const auto noise = gaussian (2 * Lows::kBins * 40, 91, 1.0f);
+    for (int t = 0; t < 40; ++t)
+    {
+        const float* r = noise.data() + 2 * t * Lows::kBins;
+        for (auto* p : { &now, &before })
+            p->push (r, r + Lows::kBins, 1.0f, 0.0f);
+        seen.emplace_back (now.get(), now.get() + Lows::kLines);
+        if (t >= 5)
+            CHECK (std::equal (seen[(size_t) t - 5].begin(), seen[(size_t) t - 5].end(), before.get()));
+    }
+}
+
+TEST_CASE ("The lines of the lows filter what one frame cannot tell apart, and what is good passes exactly", "[neural][engine][lows]")
+{
+    // A network of Studio, twelve frames late, whose lowest 750 Hz go through the lines alone. All gains at one, or none for the four lines around 140.6 Hz.
+    const int n = 96000;
+    const auto network = [] (bool hole) {
+        const auto m = std::make_shared<NetworkModel> (*passingNetwork (false, 2, 2, false));
+        auto& g = m->grid;
+        g.still = 8;
+        g.fine = 1;
+        const auto rows = (size_t) (GridModel::kDeep * g.pace * GridModel::kPerDeep);
+        g.lines.assign (rows * 2 * (size_t) g.width, 0.0f);
+        g.lining.assign (rows, 30.0f);
+        if (hole)
+            for (int f = 0; f < g.pace; ++f)
+                for (int i = 12; i < 16; ++i)
+                    g.lining[(size_t) (f * GridModel::kPerDeep + i)] = -30.0f;
+        return m;
+    };
+    const auto run = [&] (bool hole, const std::vector<float>& x) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 }, { Param::NoiseReduction, 48 }, { Param::Quality, 2 } }));
+        engine.prepare (48000.0, 256);
+        engine.setNetwork (ModuleId::DeNoise, network (hole));
+        engine.applyNow();
+        engine.reset();
+        REQUIRE (engine.latency() == 4096); // 85 ms, as every network of Studio
+        auto left = x, right = x;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 256 <= n; at += 256)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 256);
+        }
+        CHECK (counter.allocations() == 0);
+        return left;
+    };
+    const auto clean = voice (n, 48000.0);
+    const auto same = run (false, clean);
+    double error = 0.0, power = 1.0e-20;
+    for (int i = 12000; i < 95000; ++i)
+    {
+        error += std::pow ((double) same[(size_t) i] - clean[(size_t) (i - 4096)], 2.0);
+        power += std::pow ((double) clean[(size_t) (i - 4096)], 2.0);
+    }
+    CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
+
+    // Two tones one bin apart: a frame of 21 ms has both in the same bins.
+    std::vector<float> tones ((size_t) n);
+    for (int i = 0; i < n; ++i)
+        tones[(size_t) i] = 0.1f * (float) (std::sin (kTwoPi * 140.625 * i / 48000.0) + std::sin (kTwoPi * 187.5 * i / 48000.0));
+    const auto left = run (true, tones);
+    const auto size = [&] (double f) {
+        double a = 0.0, b = 0.0;
+        for (int i = 24000; i < 24000 + 61440; ++i) // whole periods of both
+        {
+            a += left[(size_t) i] * std::cos (kTwoPi * f * i / 48000.0);
+            b += left[(size_t) i] * std::sin (kTwoPi * f * i / 48000.0);
+        }
+        return 20.0 * std::log10 (std::sqrt (a * a + b * b) * 2.0 / 61440.0 / 0.1 + 1.0e-12);
+    };
+    CHECK (size (140.625) < -30.0);
+    CHECK (std::abs (size (187.5)) < 0.2);
 }
 
 TEST_CASE ("De-Clip since 0.3: without flat tops the network may change every sample, if it says that something was bent", "[neural][engine][declip]")
@@ -1071,12 +1131,7 @@ TEST_CASE ("De-Clip since 0.3: without flat tops the network may change every sa
         v = low;
     }
     const auto run = [&] (float odds, int version) {
-        const auto twice = std::make_shared<NetworkModel> (*passingNetwork (false, 0, 2, true)); // everything below 6 kHz twice as loud
-        for (auto& part : twice->grid.low)
-            for (auto& v : part.b)
-                v *= 2.0f;
-        twice->grid.presence.back() = odds;
-        twice->generation = version;
+        const auto twice = doublingNetwork (odds, version);
         RepairEngine engine;
         engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, 4 }, { Param::Quality, 1 } }));
         engine.prepare (48000.0, 512);
@@ -1120,11 +1175,7 @@ TEST_CASE ("De-Clip: a network may raise every sample that was cut off, and no o
     auto cut = clean;
     for (auto& v : cut)
         v = std::clamp (v, -level, level);
-    // Twice everything below 6 kHz.
-    const auto loud = std::make_shared<NetworkModel> (*passingNetwork (false, 0, 2, true));
-    for (auto& part : loud->grid.low)
-        for (auto& v : part.b)
-            v *= 2.0f;
+    const auto loud = doublingNetwork (0.0f, 1);
     const auto run = [&] (int method, int& latency) {
         RepairEngine engine;
         engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, 1 } }));
