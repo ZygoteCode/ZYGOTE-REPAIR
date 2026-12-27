@@ -453,7 +453,7 @@ void DeBleed::answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noex
         trust[i] = (float) smoothstep (leak[i], ZR_TUNED (leakLow, 0.02), ZR_TUNED (leakHigh, 0.2));
     }
     map.spread (trust.data(), weight.data());
-    stage.process (frame, fastDbToGain ((float) -reductionDb));
+    stage.process (frame, stage.generation() >= 3 ? remains (reductionDb, 40.0) : fastDbToGain ((float) -reductionDb));
     for (int c = 0; c < frame.channels; ++c)
     {
         const float* xr = stage.originalRe (c);
@@ -476,7 +476,7 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     const int choice = p.choice (Param::BleedModel), channels = frame.channels;
     const bool network = choice >= 3 && stage.ready();
     if (network && choice == 3)
-        return answer (frame, bins, p.get (Param::BleedLeakage));
+        return answer (frame, bins, remains (p.get (Param::BleedLeakage), 40.0));
     // With both, the reference comes first and the network cleans what its filter left.
     const int model = choice == 4 ? 0 : choice;
     const bool detector = frame.wantDetector;

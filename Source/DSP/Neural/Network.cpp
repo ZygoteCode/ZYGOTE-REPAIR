@@ -182,7 +182,7 @@ struct Reader
             x = good ? (int) w : 0;
         }
     }
-    void read (GridModel& m)
+    void read (GridModel& m, bool third)
     {
         m.width = whole (8, 192);
         m.blocks = whole (1, 12);
@@ -203,6 +203,7 @@ struct Reader
         m.pitch = whole (0, 1);
         m.add = whole (0, 1);
         m.untouched = whole (0, 1);
+        m.law = third ? whole (0, 1) : 0;
         good = good && m.width % 8 == 0 && m.across % 8 == 0 && m.parts % 8 == 0 && m.lowParts <= m.parts && m.delay() <= NetworkModel::kMaxDelay;
         good = good && (m.tops == 0 || m.lowParts % 8 == 0);
         if (! good)
@@ -363,7 +364,7 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     char magic[4] {};
     std::int32_t length = 0, shape[4] {};
     r.take (magic, 4);
-    const bool second = std::memcmp (magic, "ZRN2", 4) == 0;
+    const bool third = std::memcmp (magic, "ZRN3", 4) == 0, second = third || std::memcmp (magic, "ZRN2", 4) == 0;
     if (! second && std::memcmp (magic, "ZRN1", 4) != 0)
         return fail ("not a network of this plug-in");
     r.take (&length, 4);
@@ -382,8 +383,9 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     {
         m->kind = Kind::Grid;
         m->live = r.whole (0, 1) == 1;
+        m->generation = third ? 3 : 2;
         const int start = (int) (r.end - r.p);
-        r.read (m->grid);
+        r.read (m->grid, third);
         if (! r.good)
             return fail ("weights are missing or not finite");
         m->bytes = start - (int) (r.end - r.p);

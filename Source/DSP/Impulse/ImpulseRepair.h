@@ -23,6 +23,7 @@ struct ImpulseSettings
     float density = 0.1f;    // largest fraction of samples repaired in a step
     float transient = 0.5f;  // onset protection
     bool consonants = false; // tells the release of a P, T or K from a click (single clicks only: ticks stand too close)
+    float standOut = 0.0f;   // how much more a long event has to stand out than a short one, 0 = no more
     float periodic = 0.5f;   // protection of regularly repeated pulses (glottal closures, brass)
     float link = 0.0f;       // lower threshold where the other channel has an event
     float reduction = 1.0f;
@@ -128,6 +129,7 @@ private:
     float repaired = 0.0f;
     bool focus = false, excited = false;
     double band = 0.0;
+    float standsOut = 0.0f;   // the event in hand: its peak over the threshold
     double unexplained = 1.0; // part of the residual power left after the pitch prediction
     std::array<Channel, 2> channel;
     std::array<ImpulseEvent, kMaxEvents> events {};

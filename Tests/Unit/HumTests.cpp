@@ -41,6 +41,39 @@ TEST_CASE ("De-Hum finds and removes mains hum under a voice", "[dehum]")
         }
 }
 
+// Until 0.2.1 a hum that was there from the first sample on stayed for two seconds, and the lines above the sixteenth for ever. The figures of the module
+// tables left the first second out; a listener does not.
+TEST_CASE ("De-Hum needs a quarter of a second where a hum stands alone, and takes all of its lines", "[dehum][start]")
+{
+    for (const double fs : { 44100.0, 48000.0, 96000.0 })
+        for (const double hz : { 49.96, 60.04 })
+        {
+            const int n = (int) (4.0 * fs), begin = (int) (0.6 * fs);
+            const auto speech = voice (n - begin, fs);
+            std::vector<float> clean ((size_t) n, 0.0f), noisy;
+            std::copy (speech.begin(), speech.end(), clean.begin() + begin);
+            noisy = clean;
+            for (int h = 1; h <= 40; ++h)
+            {
+                const auto s = sine (n, h * hz, fs, 0.02f / (float) std::sqrt ((double) h), 0.7 * h);
+                for (size_t i = 0; i < noisy.size(); ++i)
+                    noisy[i] += s[i];
+            }
+            const auto out = render (with ({ { Param::HumOn, 1 } }), noisy, noisy, fs);
+            std::vector<float> left ((size_t) n), hum ((size_t) n);
+            for (size_t i = 0; i < left.size(); ++i)
+            {
+                left[i] = out.left[i] - clean[i];
+                hum[i] = noisy[i] - clean[i];
+            }
+            const int a = (int) (0.35 * fs), b = (int) (0.6 * fs), c = (int) (1.5 * fs);
+            INFO (fs << " Hz, hum " << hz << " Hz: " << rmsDb (hum, 0, n) << " dB; left before the first word " << rmsDb (left, a, b) << ", under it " << rmsDb (left, b, c) << ", later " << rmsDb (left, c, n));
+            CHECK (rmsDb (left, a, b) < rmsDb (hum, 0, n) - 25.0);
+            CHECK (rmsDb (left, b, c) < rmsDb (hum, 0, n) - 15.0);
+            CHECK (rmsDb (left, c, n) < rmsDb (hum, 0, n) - 20.0);
+        }
+}
+
 TEST_CASE ("De-Hum leaves a voice without hum untouched and does not allocate", "[dehum]")
 {
     const double fs = 48000.0;

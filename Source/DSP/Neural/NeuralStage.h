@@ -69,6 +69,8 @@ public:
     [[nodiscard]] bool madeForLive() const noexcept { return used != nullptr && (*used)[0].get()->live; }
     /** It was trained with whispering, robots, laughter and very loud noise: nobody has to speak for it. */
     [[nodiscard]] bool knowsAllVoices() const noexcept { return used != nullptr && (*used)[0].get()->kind == NetworkModel::Kind::Grid; }
+    /** Of the network that works now (NetworkModel::generation), 0 without one. */
+    [[nodiscard]] int generation() const noexcept { return used == nullptr ? 0 : (*used)[0].get()->generation; }
     /** The channels were answered one by one. */
     [[nodiscard]] bool isApart() const noexcept { return apart; }
     /** The network that works now thinks about every frame twice. */
@@ -102,6 +104,11 @@ private:
     /** What the network calls good already passes as it came. rest: how much of every bin; w: with two versions of the recording, the share of the
         first one in what passes, or null. */
     void spare (const float* rest, const float* w, float limit, int channel, float* yr, float* yi) const noexcept;
+
+    /** The gain of a band is the mean of `voice` and `nothing`, each as likely as the network thinks. In a pause and between the partials that mean is what
+        listeners hear: a veil under and after the words, 40 dB down. What is let through less than -10 dB is let through less once more, by the square. gain: per
+        bin; limit: what always remains of the original. */
+    void close (const float* gain, float limit, int channel, float* yr, float* yi) const noexcept;
 
     [[nodiscard]] const float* frameRe (int channel, int back) const noexcept { return pastRe[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
     [[nodiscard]] const float* frameIm (int channel, int back) const noexcept { return pastIm[(std::size_t) channel].data() + (std::ptrdiff_t) ((at + kHistory - back) % kHistory) * maxBins; }
@@ -180,8 +187,14 @@ protected:
         noise for four hours; in a street or outdoors that of De-Wind only adds to its errors where it is not clearly ahead. */
     void joinBefore (SpectralFrame& frame, int bins, float prior) noexcept;
     static constexpr float kNoisePrior = 10.0f;
-    /** The answer of the network replaces the frame, limited to `reductionDb`; meters, and the detector output if wanted. */
-    void answer (SpectralFrame& frame, int bins, double reductionDb) noexcept;
+    /** How much of the recording always remains with a limit of `reductionDb` (amplitude). At the end of its range, `most`, the control means everything: a recording that stays
+        under the answer at -40 dB is a veil of its own. (The networks before 0.3 left more than that themselves; for them the number is a number.) */
+    [[nodiscard]] float remains (double reductionDb, double most) const noexcept
+    {
+        return stage.generation() >= 3 && reductionDb > most - 0.05 ? 0.0f : (float) std::pow (10.0, -reductionDb / 20.0);
+    }
+    /** The answer of the network replaces the frame; `limit`: see remains(). Meters, and the detector output if wanted. */
+    void answer (SpectralFrame& frame, int bins, float limit) noexcept;
 
     /** Share of the DSP in the common answer: `unsure` where it takes away `range` dB or more, `sure` where it takes nothing. */
     struct Shares
@@ -195,12 +208,12 @@ protected:
         nothing the voice stands clear of the defect, and its answer is the safer one; where it takes away much, the network
         knows better what belongs to a voice. repair (frame) is the DSP of the module. */
     template <typename Dsp>
-    void beside (SpectralFrame& frame, int bins, double reductionDb, const Shares& shares, Dsp&& repair) noexcept
+    void beside (SpectralFrame& frame, int bins, float limit, const Shares& shares, Dsp&& repair) noexcept
     {
         const bool detector = frame.wantDetector;
         const auto time = frame.time;
         frame.wantDetector = false;
-        stage.process (frame, (float) std::pow (10.0, -reductionDb / 20.0));
+        stage.process (frame, limit);
         for (int c = 0; c < frame.channels; ++c)
         {
             float* re = frame.re[(std::size_t) c];
@@ -221,12 +234,12 @@ protected:
         listens to the recording as it came and decides what is left of every bin; `linear` (frame) says how much of the bin was
         predictable. The answer is the product, with `share` of the linear part. */
     template <typename Linear>
-    void onTopOf (SpectralFrame& frame, int bins, double reductionDb, float share, Linear&& linear) noexcept
+    void onTopOf (SpectralFrame& frame, int bins, float limit, float share, Linear&& linear) noexcept
     {
         const bool detector = frame.wantDetector;
         const auto time = frame.time;
         frame.wantDetector = false;
-        stage.process (frame, (float) std::pow (10.0, -reductionDb / 20.0));
+        stage.process (frame, limit);
         for (int c = 0; c < frame.channels; ++c)
         {
             float* re = frame.re[(std::size_t) c];

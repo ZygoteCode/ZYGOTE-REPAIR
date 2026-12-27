@@ -338,7 +338,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     // Its own answer does not go on to De-Noise together with what it has heard: outside of a burst nothing was touched, and De-Noise does better
     // without the burst (hiss and pops: +18.5 dB and PESQ +1.78, joined +18.1 dB and +1.75).
     handsOn = false;
-    stage.process (frame, (float) dbToGain (-p.get (Param::PlosiveReduction)));
+    stage.process (frame, stage.generation() >= 3 ? remains (p.get (Param::PlosiveReduction), 40.0) : (float) dbToGain (-p.get (Param::PlosiveReduction)));
 
     // What the network took out below four times the focus frequency, and what is left there.
     const int edge = std::min (layout.bins, layout.bin (4.0 * p.get (Param::PlosiveFocus)) + 2);
@@ -372,7 +372,8 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     const double clear = 6.0 - 12.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection), margin = clear - (trusted ? 6.0 : 0.0);
     const int longest = std::max (3, (int) std::lround (2.0 * p.get (Param::PlosiveDuration) * 0.001 / step));
     holdOff = std::max (0, holdOff - 1);
-    if (event == 0 && holdOff == 0 && now - quietest > margin + 2.0 && now > voice.speechLevelDb - 24.0 && now > -95.0f)
+    // After something that went on and was no burst it takes a clearer one. (Nothing at all was heard then, and the first plosive after the rumble of a room stayed.)
+    if (event == 0 && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f)
     {
         event = 1;
         strongest = now;

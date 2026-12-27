@@ -78,7 +78,7 @@ ZR_FLOAT  (CrackleTransient,  "crackleTransient", "Transient Protection",   DeCr
 // ---- Z-DEHUM ----------------------------------------------------------------------------------------
 ZR_CHOICE (HumMode,           "humMode",          "Fundamental Mode",       DeHum, 0, "Auto|50 Hz|60 Hz|Manual")
 ZR_FLOAT  (HumFrequency,      "humFrequency",     "Fundamental",            DeHum, 20, 400, 50, 100, Hz)
-ZR_FLOAT  (HumHarmonics,      "humHarmonics",     "Harmonics",              DeHum, 1, 48, 16, 12, Count)
+ZR_FLOAT  (HumHarmonics,      "humHarmonics",     "Harmonics",              DeHum, 1, 48, 48, 12, Count)
 ZR_FLOAT  (HumTracking,       "humTracking",      "Frequency Tracking",     DeHum, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (HumWidth,          "humWidth",         "Notch Width",            DeHum, 0.1, 8, 0.3, 1, Hz)
 ZR_FLOAT  (HumReduction,      "humReduction",     "Reduction",              DeHum, 0, 60, 48, 0, Db)
@@ -102,7 +102,7 @@ ZR_FLOAT  (PlosiveRebuild,    "plosiveRebuild",   "Reconstruction",         DePl
 ZR_CHOICE (WindEngine,        "windEngine",       "Engine",                 DeWind, 1, "DSP|Neural|Hybrid")
 ZR_FLOAT  (WindDetection,     "windDetection",    "Wind Detection",         DeWind, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (WindFocus,         "windFocus",        "Upper Limit",            DeWind, 200, 20000, 20000, 2000, Hz)
-ZR_FLOAT  (WindReduction,     "windReduction",    "Reduction",              DeWind, 0, 40, 36, 0, Db)
+ZR_FLOAT  (WindReduction,     "windReduction",    "Reduction",              DeWind, 0, 40, 40, 0, Db)
 ZR_FLOAT  (WindAdaptive,      "windAdaptive",     "Adaptive Filtering",     DeWind, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (WindTransient,     "windTransient",    "Transient Protection",   DeWind, 0, 100, 30, 0, Percent)
 ZR_FLOAT  (WindBass,          "windBass",         "Bass Preservation",      DeWind, 0, 100, 0, 0, Percent)
@@ -115,7 +115,7 @@ ZR_CHOICE (BleedTarget,       "bleedTarget",      "Target Source",          DeBl
 ZR_FLOAT  (BleedAmount,       "bleedAmount",      "Bleed Amount",           DeBleed, -12, 12, 0, 0, Db)
 ZR_FLOAT  (BleedStrength,     "bleedStrength",    "Separation Strength",    DeBleed, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (BleedPreserve,     "bleedPreserve",    "Source Preservation",    DeBleed, 0, 100, 50, 0, Percent)
-ZR_FLOAT  (BleedLeakage,      "bleedLeakage",     "Leakage Reduction",      DeBleed, 0, 40, 36, 0, Db)
+ZR_FLOAT  (BleedLeakage,      "bleedLeakage",     "Leakage Reduction",      DeBleed, 0, 40, 40, 0, Db)
 ZR_FLOAT  (BleedCoherence,    "bleedCoherence",   "Phase Coherence",        DeBleed, 0, 100, 100, 0, Percent)
 ZR_FLOAT  (BleedStereo,       "bleedStereo",      "Stereo Preservation",    DeBleed, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (BleedArtifact,     "bleedArtifact",    "Artifact Control",       DeBleed, 0, 100, 50, 0, Percent)
@@ -123,7 +123,7 @@ ZR_BOOL   (BleedLearn,        "bleedLearn",       "Learn",                  DeBl
 
 // ---- Z-DENOISE --------------------------------------------------------------------------------------
 ZR_CHOICE (NoiseMode,         "noiseMode",        "Mode",                   DeNoise, 4, "Spectral|Voice|Broadband|Adaptive|Neural|Hybrid")
-ZR_FLOAT  (NoiseReduction,    "noiseReduction",   "Reduction",              DeNoise, 0, 48, 40, 0, Db)
+ZR_FLOAT  (NoiseReduction,    "noiseReduction",   "Reduction",              DeNoise, 0, 48, 48, 0, Db)
 ZR_FLOAT  (NoiseThreshold,    "noiseThreshold",   "Threshold",              DeNoise, -12, 12, 0, 0, Db)
 ZR_FLOAT  (NoiseSensitivity,  "noiseSensitivity", "Sensitivity",            DeNoise, 0, 100, 45, 0, Percent)
 ZR_CHOICE (NoiseProfile,      "noiseProfile",     "Noise Profile",          DeNoise, 0, "Automatic|Learned|Learned + Automatic")
@@ -144,7 +144,7 @@ ZR_CHOICE (ReverbMode,        "reverbMode",       "Mode",                   DeRe
 ZR_CHOICE (ReverbEngine,      "reverbEngine",     "Engine",                 DeReverb, 2, "DSP|Neural|Hybrid")
 ZR_FLOAT  (ReverbAmount,      "reverbAmount",     "Reverb Amount",          DeReverb, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (ReverbEarly,       "reverbEarly",      "Early Reflections",      DeReverb, 0, 100, 30, 0, Percent)
-ZR_FLOAT  (ReverbTail,        "reverbTail",       "Late Tail Reduction",    DeReverb, 0, 40, 30, 0, Db)
+ZR_FLOAT  (ReverbTail,        "reverbTail",       "Late Tail Reduction",    DeReverb, 0, 40, 40, 0, Db)
 ZR_FLOAT  (ReverbCharacter,   "reverbCharacter",  "Room Character",         DeReverb, -100, 100, 0, 0, Percent)
 ZR_FLOAT  (ReverbDirect,      "reverbDirect",     "Direct Preservation",    DeReverb, 0, 100, 60, 0, Percent)
 ZR_BOOL   (ReverbAuto,        "reverbAuto",       "Auto Decay",             DeReverb, 1)
@@ -168,7 +168,7 @@ ZR_FLOAT  (MouthRepair,       "mouthRepair",      "Repair Strength",        Mout
 ZR_BOOL   (MouthAdaptive,     "mouthAdaptive",    "Adaptive Detection",     MouthDeClick, 1)
 
 // ---- Z-DEBREATH -------------------------------------------------------------------------------------
-ZR_CHOICE (BreathMode,        "breathMode",       "Behaviour",              DeBreath, 0, "Natural|Controlled|Remove")
+ZR_CHOICE (BreathMode,        "breathMode",       "Behaviour",              DeBreath, 2, "Natural|Controlled|Remove")
 ZR_CHOICE (BreathEngine,      "breathEngine",     "Detector",               DeBreath, 0, "Neural|DSP")
 ZR_FLOAT  (BreathThreshold,   "breathThreshold",  "Threshold",              DeBreath, -80, -10, -60, 0, Db)
 ZR_FLOAT  (BreathSensitivity, "breathSensitivity","Sensitivity",            DeBreath, 0, 100, 50, 0, Percent)

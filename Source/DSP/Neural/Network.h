@@ -52,7 +52,7 @@ struct Convolution
     licences, training, version), then the weights in the order of the architecture (matrices: a 32-bit scale for every row, then
     one byte per weight; everything else as 16-bit floats), then a check: input
     frames with the outputs the training environment computed for them, and an FNV-1a hash of everything before it. The kind Grid
-    ("ZRN2") carries tables that say which inputs every part hears, and all its weights as 16-bit floats. */
+    ("ZRN2", since 0.3 "ZRN3") carries tables that say which inputs every part hears, and all its weights as 16-bit floats. */
 struct NetworkModel
 {
     enum class Kind
@@ -97,6 +97,10 @@ struct NetworkModel
     [[nodiscard]] bool filterTurns() const noexcept { return kind == Kind::Grid && grid.rotor > 0; }
     /** It says of every band how much of it passes as it came. */
     [[nodiscard]] bool sparesBands() const noexcept { return kind == Kind::Grid && grid.untouched > 0; }
+    /** What its small gains let through closes altogether. */
+    [[nodiscard]] bool closes() const noexcept { return kind == Kind::Grid && grid.law > 0; }
+    /** Version of the family: 1 (0.1), 2 (0.2), 3 (0.3: dry targets, its room prediction begins after 21 ms). */
+    int generation = 1;
     /** Channels of the lowest bins at the input: real, imaginary, level, perhaps the height above the floor, and those of further signals. */
     [[nodiscard]] int lowChannels() const noexcept { return kind == Kind::Grid ? grid.channels : (kind == Kind::Voice ? 2 : 0); }
 

@@ -206,6 +206,8 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
             apply (net, gain[w][d].data(), part, filtered, limit, c, delay, re, im);
             if (net.get()->sparesBands())
                 spare (rest[w][d].data(), part, limit, c, re, im);
+            if (net.get()->closes())
+                close (gain[w][d].data(), limit, c, re, im);
         }
         if (ways > 1)
             for (int k = 0; k < bins; ++k)
@@ -255,6 +257,19 @@ void NeuralStage::spare (const float* r, const float* w, float limit, int c, flo
         const float a = limit + (1.0f - limit) * w[k], b = 1.0f - a;
         yr[k] += r[k] * (a * xr[k] + b * sr[k] - yr[k]);
         yi[k] += r[k] * (a * xi[k] + b * si[k] - yi[k]);
+    }
+}
+
+void NeuralStage::close (const float* g, float limit, int c, float* yr, float* yi) const noexcept
+{
+    constexpr float kKnee = 0.3f; // chain.py, KNEE
+    const float* xr = frameRe (c, delay);
+    const float* xi = frameIm (c, delay);
+    for (int k = 0; k < layout.bins; ++k)
+    {
+        const float r = std::min (1.0f, g[k] * (1.0f / kKnee)), s = r * r, ar = limit * xr[k], ai = limit * xi[k];
+        yr[k] = ar + s * (yr[k] - ar);
+        yi[k] = ai + s * (yi[k] - ai);
     }
 }
 
@@ -456,9 +471,9 @@ void NetworkModule::joinBefore (SpectralFrame& frame, int bins, float prior) noe
     }
 }
 
-void NetworkModule::answer (SpectralFrame& frame, int bins, double reductionDb) noexcept
+void NetworkModule::answer (SpectralFrame& frame, int bins, float limit) noexcept
 {
-    stage.process (frame, (float) std::pow (10.0, -reductionDb / 20.0));
+    stage.process (frame, limit);
     finish (frame, bins);
 }
 

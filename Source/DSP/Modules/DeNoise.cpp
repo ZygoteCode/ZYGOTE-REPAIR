@@ -491,7 +491,7 @@ void DeNoise::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
     const int mode = p.choice (Param::NoiseMode);
-    const double reduction = p.get (Param::NoiseReduction);
+    const float reduction = remains (p.get (Param::NoiseReduction), 48.0);
     if (mode < Neural || ! stage.ready())
     {
         workAlone();

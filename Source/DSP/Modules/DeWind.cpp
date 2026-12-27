@@ -307,12 +307,12 @@ void DeWind::processFrame (SpectralFrame& frame) noexcept
     afterFamily (frame, bins, 1.0f / kNoisePrior, [&] { // only De-Noise can have worked before
         if (engine == 1 && networkAlone (layout))
         {
-            answer (frame, bins, p.get (Param::WindReduction));
+            answer (frame, bins, remains (p.get (Param::WindReduction), 40.0));
             meter.value.store (0.0f, std::memory_order_relaxed); // a network does not tell the level of the wind
             return;
         }
         const Shares shares { (float) ZR_TUNED (hyWindUnsure, 0.2), (float) ZR_TUNED (hyWindSure, 0.8), (float) ZR_TUNED (hyWindRange, 4.0) };
-        beside (frame, bins, p.get (Param::WindReduction), stage.knowsAllVoices() ? trustedShares() : shares, [this] (SpectralFrame& f) { repair (f); });
+        beside (frame, bins, remains (p.get (Param::WindReduction), 40.0), stage.knowsAllVoices() ? trustedShares() : shares, [this] (SpectralFrame& f) { repair (f); });
     });
 }
 

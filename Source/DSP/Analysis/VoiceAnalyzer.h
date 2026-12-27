@@ -31,6 +31,7 @@ struct VoiceFrame
     float whisper = 0.0f;                    // 0..1, somebody speaks, but hardly ever with a pitch (slow)
     std::array<float, kBands> bandDb {};     // band levels
     std::array<float, kBands> bandFloorDb {};// band noise floors
+    float heard = 0.0f;                      // 0..1, a voice has been heard: until then speechLevelDb is a guess
 };
 
 /** Shared voice / defect analysis (real-time part of Z-AFE). Runs once on the engine input; every module

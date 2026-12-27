@@ -636,6 +636,11 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         report.latency = engine.latency();
         steps += 8;
     }
+    // What a module leaves of its first moments, while it finds its bearings, is no defect of the rest.
+    const int begun = n > (int) (5.0 * fs) ? (int) (1.0 * fs) : 0;
+    for (auto& v : now)
+        v.erase (v.begin(), v.begin() + begun);
+    const float* const later[2] { side != nullptr ? side[0] + begun : nullptr, side != nullptr ? (channels > 1 ? side[1] : side[0]) + begun : nullptr };
     std::atomic<int> next { 0 };
     const auto work = [&] {
         RepairEngine engine;
@@ -644,7 +649,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
         {
             const auto m = kRound[k];
             Examination e;
-            if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)) && examine (engine, m, now, side, fs, settings, music, e, alive))
+            if ((m != ModuleId::DeBleed || side != nullptr) && ! (music && needsVoice (m)) && examine (engine, m, now, side != nullptr ? later : nullptr, fs, settings, music, e, alive))
             {
                 if (m == ModuleId::DeClip && report.before[(std::size_t) m].busy >= 0.002f)
                 {

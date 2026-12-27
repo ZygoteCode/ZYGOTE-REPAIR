@@ -291,6 +291,8 @@ void DeClip::reset() noexcept
         c.soft = {};
         c.hard = {};
         c.intact = false;
+        c.free = 1.0f;
+        c.recent = 0.0f;
         for (auto& b : c.blur)
         {
             b = {};
@@ -951,6 +953,9 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
             const std::int64_t first = clock - m - latency;
             const float* in = at (ch.in, first);
             const float* out = at (ch.out, first);
+            // Plateaus as they were cut, or a threshold somebody has set: then it is known which samples are wrong.
+            const bool everywhere = method == kNeural && lane.generation() >= 3 && automatic;
+            const float wanted = ch.intact ? 0.0f : 1.0f, ease = (float) (1.0 - std::exp (-1.0 / (0.02 * fs)));
             for (int i = 0; i < m; ++i)
             {
                 float d = out[i] - in[i];
@@ -965,13 +970,29 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                         const float v = ch.fused[(std::size_t) ((first + i) % lineSize)];
                         d = (in[i] >= 0.0f ? std::max (v, in[i]) : std::min (v, in[i])) - in[i];
                     }
+                    if (everywhere)
+                    {
+                        ch.free += ease * (wanted - ch.free);
+                        d += ch.free * (ch.fused[(std::size_t) ((first + i) % lineSize)] - in[i] - d);
+                    }
                 }
                 float y = in[i];
                 if (d != 0.0f)
                 {
-                    ++repairedSamples;
                     y += strength * d;
-                    const float ratio = std::abs (in[i] + d) / std::max (1.0e-6f, std::abs (in[i]));
+                    const float ratio = everywhere && ch.free > 0.5f ? 1.0f + std::max (0.0f, std::abs (in[i] + d) - std::abs (in[i])) / std::max (std::abs (in[i]), 0.25f * ch.recent)
+                                                                     : std::abs (in[i] + d) / std::max (1.0e-6f, std::abs (in[i]));
+                    if (everywhere && ch.free > 0.5f)
+                    {
+                        // Every sample changes a little. What is worth telling is a peak that came back by more than half a decibel.
+                        ch.recent = std::max (std::abs (in[i]), ch.recent * 0.99998f);
+                        x[c][done + i] = gain == 1.0f ? y : y * gain;
+                        if (context.detector[(std::size_t) c] != nullptr)
+                            context.detector[(std::size_t) c][done + i] = d;
+                        if (ratio < 1.06f)
+                            continue;
+                    }
+                    ++repairedSamples;
                     top = std::max (top, (double) ratio);
                     if (event.start < 0)
                         event.start = first + i;

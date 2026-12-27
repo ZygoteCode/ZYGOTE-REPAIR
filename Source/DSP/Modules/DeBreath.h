@@ -65,6 +65,7 @@ private:
     std::int64_t opening = -1;           // frame in which the sound after a breath began
     double levelSum = 0.0, noiseSum = 0.0, roomSum = 0.0, sureSum = 0.0;
     BreathNet net;
+    std::array<float, 16> opinions {}; // of the network on the last frames, as they came
     int members = 0;
     bool confirmed = false, rejected = false;
     float wantedDb = 0.0f;

@@ -350,6 +350,7 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
             start = std::max (start - extend, std::max (c.repairedUntil, p + 1));
             stop = std::min (stop + extend, last - 2);
             length = std::min (stop - start + 1, set.maxGap + 2 * extend);
+            standsOut = peak / std::max (needed, 1.0e-12f);
             const double evidence = length > 0 ? repair (c, start, length, std::max (sigma, 0.5f * (scaleBefore + scaleAfter)), ZR_TUNED (evidence, 0)) : -1.0;
             if (evidence > 0.0)
             {
@@ -485,6 +486,12 @@ double ImpulseRepair::repair (Channel& c, int& start, int& length, float scale, 
             step = step > 1 ? step / 2 : 0;
     }
     if (best < needed)
+        return -1.0;
+    // The longer an event, the more it has to stand out. Three quarters of what was changed in voices without any click were long, weak events: rough
+    // glottal pulses and the ends of plosives, one to three milliseconds and hardly above the threshold. True clicks are short or strong: 97 of 100 stay
+    // (515 of them, against 149 false ones in 32 voices, of which 31 of 100 stay).
+    // (Where a recording has no highs every click is long and weak: there this says nothing.)
+    if (set.standOut > 0.0f && band == 0.0 && standsOut < std::exp2 (std::min (4.5, set.standOut * (ZR_TUNED (standBase, 1.5) + 1000.0 * count / fs / ZR_TUNED (standLength, 0.78)))))
         return -1.0;
 
     const float* extra = excited ? excitation.data() + (from - low) : nullptr;

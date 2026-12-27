@@ -86,9 +86,10 @@ def render(jobs: list[Job], threads: int = 5) -> list:
                 continue
             r = json.loads((d / f"o{k}.json").read_text())
             if j.frames:
-                f = np.fromfile(d / f"f{k}.bin", np.float32).reshape(-1, len(FRAME) + 28)
+                f = np.fromfile(d / f"f{k}.bin", np.float32).reshape(-1, len(FRAME) + 29)
                 r["frames"] = {n: f[:, i] for i, n in enumerate(FRAME)}
-                r["frames"]["band"], r["frames"]["floor"] = f[:, len(FRAME): len(FRAME) + 14], f[:, len(FRAME) + 14:]
+                r["frames"]["heard"] = f[:, -1]
+                r["frames"]["band"], r["frames"]["floor"] = f[:, len(FRAME): len(FRAME) + 14], f[:, len(FRAME) + 14: len(FRAME) + 28]
             if j.dump:
                 r["dump"] = np.fromfile(d / f"d{k}.bin", np.float32).reshape(-1, j.dump)
             result.append((y, r))

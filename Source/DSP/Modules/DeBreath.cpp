@@ -156,6 +156,7 @@ void DeBreath::reset() noexcept
     start = last = opening = -1;
     levelSum = noiseSum = roomSum = sureSum = 0.0;
     net.reset();
+    opinions.fill (0.0f);
     members = 0;
     confirmed = rejected = false;
     wantedDb = 0.0f;
@@ -242,7 +243,10 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
 
     // Nearly as loud as the voice is an S; for a breath it is taken only when the network has no doubt. As loud as the voice it is never one.
     const double loud = v.levelDb - v.speechLevelDb, unsure = 1.0 - smoothstep (probability, ZR_TUNED (brSafe0, 0.8), ZR_TUNED (brSafe1, 0.95));
-    const double doubt = p.choice (Param::Networks) == 1 ? 0.0 : std::max (unsure * smoothstep (loud, ZR_TUNED (brLoud0, -13.0), ZR_TUNED (brLoud1, -5.0)), smoothstep (loud, ZR_TUNED (brLoud2, -7.0), ZR_TUNED (brLoud3, -2.0)));
+    const double nearly = std::max (unsure * smoothstep (loud, ZR_TUNED (brLoud0, -13.0), ZR_TUNED (brLoud1, -5.0)), smoothstep (loud, ZR_TUNED (brLoud2, -7.0), ZR_TUNED (brLoud3, -2.0)));
+    // Most recordings begin with a breath. Before the first word nobody knows how loud the voice will be: the network alone decides.
+    const double alone = 1.0 - smoothstep (probability, ZR_TUNED (brFirst0, 0.45), ZR_TUNED (brFirst1, 0.7));
+    const double doubt = p.choice (Param::Networks) == 1 ? 0.0 : nearly + (1.0 - v.heard) * (alone - nearly);
     // To this module whispered words are breaths: it keeps still while somebody whispers.
     const double evidence = probability * (1.0 - doubt) * (1.0 - v.whisper) * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
     const double begin = std::clamp (1.0 - sensitivity, 0.04, 0.96), keep = ZR_TUNED (brKeep, 0.5) * begin;
@@ -373,7 +377,13 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
                 tuning().dump.push_back (net.ahead());
             }
 #endif
-            decide (w, lag == 0 ? net.now() : net.ahead(), centre / hop - lag, context);
+            // Until somebody has spoken the network has little to compare with and wavers; its first opinion of a frame and the one with a look ahead waver
+            // at different moments.
+            const auto slot = (std::size_t) (decided & (std::int64_t) (opinions.size() - 1));
+            opinions[slot] = net.now();
+            const float later = lag == 0 ? net.now() : net.ahead(), sooner = opinions[(std::size_t) ((decided - lag) & (std::int64_t) (opinions.size() - 1))];
+            const bool open = w.heard < 1.0f && p.choice (Param::Networks) != 1;
+            decide (w, open ? std::max (later, sooner) : later, centre / hop - lag, context);
         }
         // The same stretch in the module's own signal, when it has already arrived and is still in the line.
         const std::int64_t behind = context.inputTime + n - (centre - hop / 2);

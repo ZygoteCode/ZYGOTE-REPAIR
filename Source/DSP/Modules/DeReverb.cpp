@@ -65,7 +65,9 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
     linear = l.music ? stage.ready() && p.choice (Param::ReverbEngine) == 2 : mode != Music && mode != Ambience;
     FramePredictor::Settings s;
     s.spacing = spacing;
-    s.delay = (int) ZR_TUNED (revLinearDelay, 9.0);
+    // Networks since 0.3 want the voice dry, not with the first 50 ms of the room: for them the prediction begins as soon as two windows share no sample. (12 voices in
+    // measured rooms: the error against the dry voice 4.6 dB below it instead of 3.5; one frame sooner the voice itself suffers.)
+    s.delay = stage.generation() >= 3 && p.choice (Param::ReverbEngine) != 0 ? (int) ZR_TUNED (revDryDelay, 4.0) : (int) ZR_TUNED (revLinearDelay, 9.0);
     s.memory = ZR_TUNED (revMemory, 37.62);
     s.loading = ZR_TUNED (revLoad, 4.558e-05);
     s.growth = ZR_TUNED (revGrowth, 0.09913);
@@ -320,6 +322,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     const int engine = p.choice (Param::ReverbEngine);
     const double reduction = p.get (Param::ReverbTail) * std::min (1.0, p.unit (Param::ReverbAmount) / 0.3);
+    const float remaining = remains (reduction, 40.0);
     if (ZR_TUNED (revLinearOnly, 0.0) > 0.5) // tuning builds: makes the recordings the network is trained on
         linearStage (frame);
     else if (engine == 0 || ! stage.ready())
@@ -328,13 +331,13 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
         together (frame, reduction, engine == 2);
     else if (engine == 1 && networkAlone (layout))
     {
-        answer (frame, bins, reduction);
+        answer (frame, bins, remaining);
         meter.value.store (0.0f, std::memory_order_relaxed); // a network has no decay time
     }
     else
         // First what follows from the past is taken out, with its phase; then the network cleans what no prediction reaches. The
         // statistical stage still runs, because the prediction needs its idea of the direct sound: with neutral settings.
-        onTopOf (frame, bins, reduction, (float) (networkAlone (layout) ? ZR_TUNED (hyRoomLinear, 0.7) : ZR_TUNED (hyRoomLive, 1.0)), [this] (SpectralFrame& f) { linearStage (f); });
+        onTopOf (frame, bins, remaining, (float) (networkAlone (layout) ? ZR_TUNED (hyRoomLinear, 0.7) : ZR_TUNED (hyRoomLive, 1.0)), [this] (SpectralFrame& f) { linearStage (f); });
 }
 
 /** The linear prediction works first, on the newest frame; the network hears its result and the recording as it came, and takes from
@@ -366,7 +369,7 @@ void DeReverb::together (SpectralFrame& frame, double reductionDb, bool predict)
         meter.value.store (0.0f, std::memory_order_relaxed); // a network has no decay time
     stage.process (frame, 0.0f, &came);
     frame.wantDetector = detector;
-    const float limit = (float) dbToGain (-reductionDb), wet = 1.0f - limit;
+    const float limit = stage.generation() >= 3 ? remains (reductionDb, 40.0) : (float) dbToGain (-reductionDb), wet = 1.0f - limit;
     for (int c = 0; c < frame.channels; ++c)
         for (int k = 0; k < bins; ++k)
         {

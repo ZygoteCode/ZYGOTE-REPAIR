@@ -19,8 +19,10 @@ namespace zygote::repair
       the left have already been repaired, those to the right are solved together with the current ones and solved
       again with every new piece of signal; so a few milliseconds of look-ahead are enough.
     - Sparse: consistent sparse decomposition (analysis SPADE) of overlapping frames, worked off in small steps.
-    - Neural: a network hears the autoregressive solution and the clipped recording, and says what the voice was like; only the
-      clipped samples take it, and they stay beyond the level.
+    - Neural: a network hears the autoregressive solution and the clipped recording, and says what the voice was like. Where the plateaus are intact
+      only the clipped samples take it, and they stay beyond the level: everything else is known. But hardly any recording comes like that. A high-pass
+      in the interface, another rate, an encoder, a preamplifier that bends before it cuts: no sample tells any more that it is wrong, and a method that may only change
+      those that do can change nothing. Since 0.3 every sample then takes the answer of the network, which has learned such chains and how to leave a good recording alone.
     - Hybrid: the sparse solver begins at the autoregressive solution; both are then compared in the spectrum, and what
       they disagree on is taken out of their mean.
 
@@ -84,6 +86,8 @@ private:
         std::array<float, 2> soft {};  // blurred level in use for each polarity, 0 = the exact one
         std::array<float, 2> hard {};  // exact level that has been seen often, 0 = none
         bool intact = false;           // the plateaus were never exceeded
+        float recent = 0.0f;           // largest sample of the last second or so
+        float free = 1.0f;             // how far every sample takes the answer of the network, not only those at the level
         std::int64_t done = 0;         // samples before this time are final
         // sparse solver, one frame at a time
         bool busy = false;

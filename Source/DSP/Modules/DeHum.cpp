@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace zygote::repair
 {
@@ -43,6 +44,13 @@ void DeHum::prepare (double sampleRate, int)
     sorted.assign (64, 0.0f);
     local.assign ((std::size_t) kSpectrum, 0.0f);
     fft.prepare (kSpectrum);
+    for (int i = 0; i < kQuick; ++i)
+    {
+        quickWindow[(std::size_t) i] = (float) (0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / kQuick));
+        quickHalf[(std::size_t) i] = (float) (0.5 - 0.5 * std::cos (kTwoPi * (i % (kQuick / 2) + 0.5) / (kQuick / 2)));
+    }
+    for (auto& r : recent)
+        r.assign ((std::size_t) std::lround (kQuick * fs / lowRate), 0.0f);
     for (auto& c : channel)
     {
         c.history.assign ((std::size_t) kHistory, Lines {});
@@ -72,6 +80,10 @@ void DeHum::reset() noexcept
     std::fill (average.begin(), average.end(), 0.0f);
     std::fill (pauses.begin(), pauses.end(), 0.0f);
     historyPos = ringPos = decimatorFill = sinceSpectrum = spectra = agree = missing = received = 0;
+    for (auto& r : recent)
+        std::fill (r.begin(), r.end(), 0.0f);
+    recentPos = sinceLook = provisional = 0;
+    quickly = false;
     candidate = 0.0;
     lastMode = -1;
     removedPower = inputPower = 0.0;
@@ -88,6 +100,7 @@ void DeHum::begin (double frequency) noexcept
 {
     hz = candidate = frequency;
     found = true;
+    quickly = false;
     age = offset = 0.0;
     stepsSince = fill = readings = readingPos = 0;
     for (auto& c : channel)
@@ -158,6 +171,9 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
         // Decimated mono copy for the detection.
         const float mono = channels == 2 ? 0.5f * (x[0][i] + x[1][i]) : x[0][i];
         history[(std::size_t) historyPos] = history[(std::size_t) (historyPos + length)] = mono;
+        for (int c = 0; c < channels; ++c)
+            recent[(std::size_t) c][(std::size_t) recentPos] = x[c][i];
+        recentPos = recentPos + 1 == (int) recent[0].size() ? 0 : recentPos + 1;
         historyPos = historyPos + 1 == length ? 0 : historyPos + 1;
         if (++decimatorFill >= factor)
         {
@@ -169,6 +185,19 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
             {
                 sinceSpectrum = 0;
                 detect (p);
+            }
+            // The slow look needs two seconds. Until it has found something, and while a frequency that was given is still a round number, a quick one.
+            if (++sinceLook >= kQuick / 6)
+            {
+                sinceLook = 0;
+                if (received >= kQuick && (! found || (! quickly && age < 1.0 && provisional == 0)))
+                    if (const double f = quickLook (p.choice (Param::HumMode), p.get (Param::HumFrequency)); f > 0.0)
+                    {
+                        begin (f);
+                        quickly = true;
+                        provisional = p.choice (Param::HumMode) == 0 ? 1 : 0;
+                        catchUp (channels, p);
+                    }
             }
         }
         if (! found)
@@ -258,6 +287,143 @@ void DeHum::endStep (int channels, const ParamSet& p) noexcept
         stepsSince = 0;
     }
     loadOscillators();
+}
+
+/** What a quarter of a second can say. A hum of several lines, nearly alone, as it stands at the beginning of most recordings and in every pause: its lines
+    rise out of the gaps between them, their numbers have no common divisor (those of a voice at 100 Hz are 2, 4, 6, at 150 Hz 3, 6, 9: no throat is
+    at 50), and from one half of the time to the other all of them turn by one angle times their number. That angle is the exact frequency.
+    Nothing is certain under a voice; there the slow look decides. */
+double DeHum::quickLook (int mode, double manual) noexcept
+{
+    const auto at = [this] (int i) { return ring[(std::size_t) ((ringPos - kQuick + i) & (kSpectrum - 1))]; };
+    double best = 0.0, bestHz = 0.0;
+    for (const double f : { 50.0, 60.0 })
+    {
+        const double centre = mode == 3 ? manual : f;
+        if ((mode == 1 && f > 55.0) || (mode == 2 && f < 55.0) || (mode == 3 && (f > 55.0 || manual * (kQuickLines + 0.5) > 0.4 * lowRate)))
+            continue;
+        // Power at the lines and half-way between them; the amplitudes of both halves at the lines.
+        std::array<double, 2 * kQuickLines + 1> power {};
+        std::array<std::array<double, 4>, kQuickLines> halves {};
+        for (int k = 0; k < 2 * kQuickLines + 1; ++k)
+        {
+            const double w = kTwoPi * centre * 0.5 * (k + 1) / lowRate, dr = std::cos (w), di = -std::sin (w);
+            double cr = 1.0, ci = 0.0, sr = 0.0, si = 0.0;
+            std::array<double, 4> h {};
+            for (int i = 0; i < kQuick; ++i)
+            {
+                const double v = at (i), a = v * quickWindow[(std::size_t) i], b = v * quickHalf[(std::size_t) i];
+                sr += a * cr;
+                si += a * ci;
+                const std::size_t side = i < kQuick / 2 ? 0 : 2;
+                h[side] += b * cr;
+                h[side + 1] += b * ci;
+                const double nr = cr * dr - ci * di;
+                ci = cr * di + ci * dr;
+                cr = nr;
+            }
+            power[(std::size_t) k] = sr * sr + si * si;
+            if (k % 2 == 1)
+                halves[(std::size_t) (k / 2)] = h;
+        }
+        std::array<bool, kQuickLines> there {};
+        int lines = 0, divisor = 0;
+        double inLines = 0.0, all = 1.0e-30, firsts = 1.0e-30, seconds = 1.0e-30;
+        for (const double v : power)
+            all += v;
+        for (int h = 0; h < kQuickLines; ++h)
+        {
+            const double line = power[(std::size_t) (2 * h + 1)], beside = 0.5 * (power[(std::size_t) (2 * h)] + power[(std::size_t) (2 * h + 2)]);
+            if (line < 10.0 * beside + 1.0e-12)
+                continue;
+            there[(std::size_t) h] = true;
+            ++lines;
+            divisor = std::gcd (divisor, h + 1);
+            inLines += line;
+            const auto& v = halves[(std::size_t) h];
+            firsts += v[0] * v[0] + v[1] * v[1];
+            seconds += v[2] * v[2] + v[3] * v[3];
+        }
+        if (lines < 4 || divisor != 1 || inLines < 0.7 * all)
+            continue;
+        const double halfTime = 0.5 * kQuick / lowRate, reach = kTwoPi * halfTime * (mode == 3 ? 0.008 * manual : 0.6);
+        double top = -1.0, turn = 0.0;
+        const auto together = [&] (double t, bool each) {
+            double sum = 0.0;
+            for (int h = 0; h < kQuickLines; ++h)
+                if (there[(std::size_t) h])
+                {
+                    const auto& v = halves[(std::size_t) h];
+                    const double cr = v[0] * v[2] + v[1] * v[3], ci = v[0] * v[3] - v[1] * v[2], a = t * (h + 1);
+                    const double along = cr * std::cos (a) + ci * std::sin (a);
+                    sum += each ? along / std::sqrt ((v[0] * v[0] + v[1] * v[1]) * (v[2] * v[2] + v[3] * v[3]) + 1.0e-30) : along;
+                }
+            return sum;
+        };
+        for (double s = reach / 24.0, t = -reach; t <= reach + 1.0e-9; t += s)
+            if (const double v = together (t, false); v > top)
+            {
+                top = v;
+                turn = t;
+            }
+        for (double s = reach / 48.0; s > reach * 1.0e-3; s *= 0.5)
+            for (const double t : { turn - s, turn + s })
+                if (const double v = together (t, false); v > top)
+                {
+                    top = v;
+                    turn = t;
+                }
+        // As a whole, and every line on its own: the loud ones must not speak for the others. And hum neither fades nor grows, a note does.
+        const double steady = top / std::sqrt (firsts * seconds);
+        double drift = 0.0;
+        for (int h = 0; h < kQuickLines; ++h)
+            if (there[(std::size_t) h])
+            {
+                const auto& v = halves[(std::size_t) h];
+                const double a = std::sqrt (v[0] * v[0] + v[1] * v[1]), b = std::sqrt (v[2] * v[2] + v[3] * v[3]);
+                drift += (b - a) * (b - a);
+            }
+        if (steady < 0.97 || together (turn, true) < 0.8 * lines || std::abs (turn) > 0.98 * reach || drift > ZR_TUNED (humDrift, 0.004) * (firsts + seconds))
+            continue;
+        if (steady * lines > best)
+        {
+            best = steady * lines;
+            bestHz = centre + turn / (kTwoPi * halfTime);
+        }
+    }
+    return bestHz;
+}
+
+void DeHum::catchUp (int channels, const ParamSet& p) noexcept
+{
+    phase = 0.0;
+    loadOscillators();
+    const int length = (int) recent[0].size(), used = (std::min (harmonics, std::max (1, (int) (0.48 * fs / hz))) + 3) & ~3;
+    for (int i = 0, at = recentPos; i < length; ++i, at = at + 1 == length ? 0 : at + 1)
+    {
+        for (int c = 0; c < channels; ++c)
+        {
+            auto& ch = channel[(std::size_t) c];
+            const __m128 e = _mm_set1_ps (recent[(std::size_t) c][(std::size_t) at]);
+            for (int h = 0; h < used; h += 4)
+            {
+                _mm_store_ps (ch.model.re.data() + h, _mm_add_ps (_mm_load_ps (ch.model.re.data() + h), _mm_load_ps (ch.slope.re.data() + h)));
+                _mm_store_ps (ch.model.im.data() + h, _mm_add_ps (_mm_load_ps (ch.model.im.data() + h), _mm_load_ps (ch.slope.im.data() + h)));
+                _mm_store_ps (ch.sum.re.data() + h, _mm_add_ps (_mm_load_ps (ch.sum.re.data() + h), _mm_mul_ps (e, _mm_load_ps (oscR.data() + h))));
+                _mm_store_ps (ch.sum.im.data() + h, _mm_sub_ps (_mm_load_ps (ch.sum.im.data() + h), _mm_mul_ps (e, _mm_load_ps (oscI.data() + h))));
+            }
+        }
+        for (int h = 0; h < used; h += 4)
+        {
+            const __m128 cr = _mm_load_ps (oscR.data() + h), ci = _mm_load_ps (oscI.data() + h);
+            const __m128 dr = _mm_load_ps (rotR.data() + h), di = _mm_load_ps (rotI.data() + h);
+            _mm_store_ps (oscR.data() + h, _mm_sub_ps (_mm_mul_ps (cr, dr), _mm_mul_ps (ci, di)));
+            _mm_store_ps (oscI.data() + h, _mm_add_ps (_mm_mul_ps (cr, di), _mm_mul_ps (ci, dr)));
+            _mm_store_ps (share.data() + h, _mm_add_ps (_mm_load_ps (share.data() + h), _mm_load_ps (shareSlope.data() + h)));
+        }
+        if (++fill >= step)
+            endStep (channels, p);
+    }
 }
 
 /** Iteratively reweighted average of the readings: weight = age / (voice around the harmonic + squared distance from
@@ -416,7 +582,9 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
             // An amplitude that does not stand out of its own uncertainty is not hum: nothing is subtracted. A few
             // readings always agree with each other, so they prove less.
             const double independent = fit.number / overlap;
-            const double certain = (m.re * m.re + m.im * m.im) / (overlap * fit.error + 1.0e-20) / (1.0 + ZR_TUNED (humFew, 8.0) / (independent * independent));
+            // (After a quick find they have proved it: all lines turned by the same angle.)
+            const double few = quickly && age < 1.0 ? ZR_TUNED (humQuickFew, 0.5) : ZR_TUNED (humFew, 8.0);
+            const double certain = (m.re * m.re + m.im * m.im) / (overlap * fit.error + 1.0e-20) / (1.0 + few / (independent * independent));
             const double trust = smoothstep (certain, ZR_TUNED (humSure0, 4.0), ZR_TUNED (humSure1, 12.0));
             const double tilt = h < 4 ? 1.0 : upper + (1.0 - upper) * std::max (0.0, 1.0 - (h - 3) / 6.0);
             // One share for both channels, by the hum each of them has: an empty channel has no say.
@@ -647,6 +815,17 @@ void DeHum::detect (const ParamSet& p) noexcept
         agree = 1;
     }
     missing = present ? 0 : missing + 1;
+    // A quick find holds until the slow look has had the time to see it, and longer only if it does.
+    if (found && provisional > 0)
+    {
+        if (present && std::abs (bestHz - hz) < 0.8)
+            provisional = 0;
+        else if (++provisional > 18) // three seconds
+        {
+            provisional = 0;
+            found = false;
+        }
+    }
     if (present && agree >= (comb ? 3 : (bestTop > 28.0 ? 5 : 12)) && (! found || (! fromPauses && std::abs (bestHz - hz) > 0.8)))
         begin (bestHz);
     else if (found && missing > 80)

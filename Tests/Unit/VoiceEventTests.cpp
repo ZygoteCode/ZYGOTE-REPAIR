@@ -159,6 +159,25 @@ TEST_CASE ("De-Breath: natural, controlled and removed breaths", "[debreath]")
         }
 }
 
+TEST_CASE ("De-Breath takes the breath before the first word, also after the rumble of a studio", "[debreath][start]")
+{
+    const double fs = 48000.0;
+    const int n = samples (4.0, fs), begin = samples (1.2, fs);
+    const auto speech = voice (n - begin, fs);
+    std::vector<float> clean ((size_t) n, 0.0f);
+    std::copy (speech.begin(), speech.end(), clean.begin() + begin);
+    // Rumble at 65 Hz, 40 dB below the voice: with a pitch of its own it passed for a quiet voice, and the breath for something louder than it.
+    const auto rumble = sine (n, 65.0, fs, 0.0014f);
+    clean = plus (clean, rumble);
+    auto x = clean;
+    burst (x, samples (0.7, fs), samples (0.4, fs), 1600.0, 2600.0, fs, 0.03f, 5);
+    const auto y = render (with ({ { Param::BreathOn, 1 } }), x, x, fs);
+    const int a = samples (0.76, fs), b = samples (1.04, fs);
+    INFO ("breath " << rmsDb (x, a, b) << " -> " << rmsDb (y.left, a, b) << " dB; the voice after it " << snrDb (clean, y.left, begin + samples (0.05, fs), n));
+    CHECK (rmsDb (y.left, a, b) < rmsDb (x, a, b) - 12.0);
+    CHECK (snrDb (clean, y.left, begin + samples (0.05, fs), n) > 35.0);
+}
+
 TEST_CASE ("De-Breath: the tail of a word in a room is not the tone of the room", "[debreath]")
 {
     // Phrases of 1.5 s, half a second between them, never silent: the room rings on. Only the first second and a half is quiet.

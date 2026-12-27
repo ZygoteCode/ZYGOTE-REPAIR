@@ -21,6 +21,7 @@ struct GridModel
     int add = 0; // 1: beside filtering the frames it may add something of its own to every low bin: one more coefficient
     int rotor = 0; // 1: its filter turns with the voice (NeuralStage::apply)
     int untouched = 0; // 1: it says of every band how much of it passes as it came (NeuralStage::spare)
+    int law = 0; // 1: what a small gain lets through closes altogether (NeuralStage::close)
     int tops = 0; // so many blocks work on all parts, those after them on the lowest ones alone; 0: every block on all of them
 
     struct Entrance // of one part: some of the inputs

@@ -64,6 +64,8 @@ private:
     void endStep (int channels, const ParamSet& p) noexcept;
     void estimate (int channels, const ParamSet& p) noexcept;
     void detect (const ParamSet& p) noexcept;
+    [[nodiscard]] double quickLook (int mode, double manual) noexcept; // Hz, 0 if nothing is certain yet
+    void catchUp (int channels, const ParamSet& p) noexcept;           // a new model hears what has been played already
     void loadOscillators() noexcept;
     void shapeWindow() noexcept;
 
@@ -77,9 +79,15 @@ private:
     double offset = 0.0; // phase of the hum against the oscillators, in units of the fundamental
     int readings = 0, readingPos = 0;
     bool found = false;
+    // The last quarter of a second. Whoever has found a hum knows it from there on, not only from the next readings.
+    std::array<std::vector<float>, kMaxChannels> recent;
+    int recentPos = 0, sinceLook = 0, provisional = 0; // provisional: slow looks that have not confirmed a quick find yet
+    bool quickly = false;                              // the model began with a quick find
 
     // Detection of the fundamental: averaged spectrum of a decimated copy.
     static constexpr int kSpectrum = 4096, kTapsPerPhase = 12;
+    static constexpr int kQuick = 360, kQuickLines = 10; // samples of the quick look (0.24 s), lines it looks at
+    std::array<float, kQuick> quickWindow {}, quickHalf {};
     int factor = 32, decimatorFill = 0, sinceSpectrum = 0, spectra = 0, agree = 0, missing = 0, received = 0;
     double lowRate = 1500.0, candidate = 0.0;
     std::vector<float> taps, history, ring, taper, scratch, re, im, average, pauses, sorted, local;

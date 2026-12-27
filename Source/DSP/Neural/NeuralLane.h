@@ -46,6 +46,7 @@ public:
         stage.configure (l);
     }
     void reset() noexcept { stage.reset(); }
+    [[nodiscard]] int generation() const noexcept { return stage.generation(); }
 
     [[nodiscard]] int size() const noexcept { return length; }
     [[nodiscard]] int hop() const noexcept { return length / 4; }

@@ -319,13 +319,16 @@ void VoiceAnalyzer::analyse() noexcept
 
     // Slow level of the voiced speech.
     const double voicedActive = f.voicing * f.active * smoothstep (f.partials, 1.02, 1.3); // a drum has one partial
-    if (voicedActive > 0.45)
+    // The rumble of a studio has a pitch of its own, 60 to 80 Hz, 30 dB below any voice and almost nothing above it (voices: -15 to 4 dB). Before the first word it
+    // passed for a quiet voice, and the breath that follows for something louder than the voice.
+    const int enough = (int) (0.1 * fs / hop);
+    const bool rumble = spokenFrames < enough && f.levelDb < speechLevel - 20.0 && f.lowRatioDb > 8.0f;
+    if (voicedActive > 0.45 && ! rumble)
     {
         const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));
         speechLevel += rate * voicedActive * (f.levelDb - speechLevel);
         // The level is assumed until a tenth of a second of voice has been heard. A quiet recording corrects it at once, not
         // over the first sentences.
-        const int enough = (int) (0.1 * fs / hop);
         if (spokenFrames < enough)
         {
             firstLevel = spokenFrames == 0 ? (double) f.levelDb : std::max (firstLevel, (double) f.levelDb);
@@ -343,6 +346,7 @@ void VoiceAnalyzer::analyse() noexcept
             speechLevel = std::max (speechLevel, voicedLevel - 20.0);
     }
     f.speechLevelDb = (float) speechLevel;
+    f.heard = (float) std::min (1.0, spokenFrames / (0.1 * fs / hop));
 
     // Sibilance: unvoiced or weakly voiced, dominated by 3.6 .. 14 kHz.
     const double hissRatio = powerToDb (high + 1.0e-12) - powerToDb (mid + 1.0e-12);
