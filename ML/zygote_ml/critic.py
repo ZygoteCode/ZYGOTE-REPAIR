@@ -41,40 +41,37 @@ class Picture(nn.Module):
 
 
 class Critic(nn.Module):
+    """One picture per step, in turn: all three at once cost more than the network they judge."""
+
     def __init__(self, device, rate=2e-4, wide=24):
         super().__init__()
         self.views = nn.ModuleList(Picture(n, wide) for n in SIZES)
         self.to(device)
         self.step = torch.optim.AdamW(self.parameters(), rate, (0.5, 0.9), weight_decay=0.0, fused=device.type == "cuda")
-        self.rate, self.wins = rate, 0.5  # wins: how often it is right, slowly forgotten
+        self.rate, self.turn = rate, 0
+        self.wins = torch.full((), 0.5, device=device)  # how often it is right, slowly forgotten
 
     def learn(self, real, answer, share=1.0):
         """One step of the critic. real, answer: batch x samples, the same moments. share: of its learning rate."""
         for g in self.step.param_groups:
             g["lr"] = self.rate * share
         self.step.zero_grad(set_to_none=True)
-        total, right = 0.0, 0.0
-        for v in self.views:  # one picture after the other: all three at once took 3 GB
-            true = v(real)[0]
-            d = true - v(answer.detach())[0]
-            right += float((d.detach() > 0).float().mean()) / len(self.views)
-            # A critic whose judgement jumps at the smallest change of a real voice teaches nothing: its slope there is held down, measured by a small step.
-            loss = F.softplus(-d).mean() + 2.0 * ((v(real + torch.randn_like(real) * 0.02)[0] - true) ** 2).mean() / 0.02
-            loss.backward()
-            total += float(loss.detach())
-        torch.nn.utils.clip_grad_norm_(self.parameters(), 5.0)
-        self.step.step()
-        self.wins += 0.02 * (right - self.wins)
-        return total
+        self.turn = (self.turn + 1) % len(self.views)
+        v = self.views[self.turn]
+        true = v(real)[0]
+        d = true - v(answer.detach())[0]
+        self.wins.lerp_((d.detach() > 0).float().mean(), 0.01)
+        # A critic whose judgement jumps at the smallest change of a real voice teaches nothing: its slope there is held down, measured by a small step.
+        loss = F.softplus(-d).mean() + 2.0 * ((v(real + torch.randn_like(real) * 0.02)[0] - true) ** 2).mean() / 0.02
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(v.parameters(), 5.0)
+        self.step.step()  # the other pictures have no slopes: nothing happens to them
 
     def judge(self, real, answer):
         """(how much the answer looks like an answer, how far what the critic sees in it is from what it sees in the voice)"""
-        against, apart = 0.0, 0.0
-        for v in self.views:
-            with torch.no_grad():
-                a, seen = v(real)
-            b, saw = v(answer)
-            against = against + F.softplus(-(b - a)).mean() / len(self.views)
-            for s, t in zip(seen, saw):
-                apart = apart + (s - t).abs().mean() / s.abs().mean().clamp(min=1e-3) / (len(seen) * len(self.views))
-        return against, apart
+        v = self.views[self.turn]
+        with torch.no_grad():
+            a, seen = v(real)
+        b, saw = v(answer)
+        apart = sum((s - t).abs().mean() / s.abs().mean().clamp(min=1e-3) for s, t in zip(seen, saw)) / len(seen)
+        return F.softplus(-(b - a)).mean(), apart

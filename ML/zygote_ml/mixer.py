@@ -589,9 +589,18 @@ class Mixer:
     def raw_clip(self, b, n):
         """(overdriven, whole), as recordings are met. A curve bends the voice: hard like a converter, soft like a preamplifier, or anything between them, on both sides
         alike, unevenly, or on one side only. Then it goes on through a chain, and that is what 0.2 had never heard: after nothing but a high-pass at 80 Hz not one
-        plateau is flat, and De-Clip did nothing at all. The target goes through the same chain, but for the curve. (Encoders: pairs.py.)"""
+        plateau is flat, and De-Clip did nothing at all. The target goes through the same chain, but for the curve. (Encoders: pairs.py.)
+        What was cut may be anything that was in front of the microphone: a network that had met quiet rooms only took loud noise for the traces of clipping and
+        doubled it. One scene in six was never bent."""
         s = self.voice(b, n, 0.2, 0.04)
-        s = s + self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-self.u(22, 60, b, 1) / 20) * self.chance(0.6, b)
+        h, _ = self.responses(b)
+        s = torch.where(self.chance(0.35, b) > 0, convolve(s, h), s)
+        loud = torch.where(self.chance(0.45, b) > 0, self.u(-6, 22, b, 1), self.u(22, 60, b, 1))
+        s = s + self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-loud / 20) * self.chance(0.8, b)
+        some = (self.chance(0.12, b)[:, 0] > 0).nonzero()[:, 0]  # instruments, with a voice or without
+        if len(some):
+            v = self.instruments(len(some), n)
+            s = s.index_copy(0, some, v + s[some] / loudness(s[some])[:, None] * self.u(0, 1.5, len(some), 1) * self.chance(0.6, len(some)))
         s, = self.limited(s)
         s = s / s.abs().amax(1, keepdim=True).clamp(min=1e-5)
         want = self.u(1.5, 22, b, 1)  # ratio of the voice to what is cut off, dB
@@ -614,7 +623,7 @@ class Mixer:
             r = 10 * torch.log10(s.pow(2).sum(1, keepdim=True) / ((g * y - s).pow(2).sum(1, keepdim=True) + 1e-9))
             r = torch.where(hard, 10 * torch.log10(s.pow(2).sum(1, keepdim=True) / ((y - s).pow(2).sum(1, keepdim=True) + 1e-9)), r)
             lo, hi = torch.where(r < want, t, lo), torch.where(r < want, hi, t)
-        x = bent(t)
+        x = torch.where(self.chance(0.16, b) > 0, s, bent(t))
         # The chain behind it, for both.
         cut = self.chance(0.5, b) * 10 ** self.u(1.15, 2.15, b, 1)  # high-pass from 14 to 140 Hz, of first or second order, with its phase
         order = torch.where(self.chance(0.6, b) > 0, 2, 1)
@@ -628,7 +637,8 @@ class Mixer:
             c = 2 * 10 ** self.u(3.85, 4.32, len(some), 1) / FS  # 7 to 21 kHz
             h = c * torch.sinc(c * k) * torch.blackman_window(511, periodic=False, device=self.device)
             x, s = (v.index_copy(0, some, convolve(torch.nn.functional.pad(v[some], (0, 255)), h)[:, 255:]) for v in (x, s))
-        x = x + self.n(b, n) * 10 ** (self.u(-75, -50, b, 1) / 20) * self.chance(0.25, b)
+        hiss = self.n(b, n) * 10 ** (self.u(-75, -50, b, 1) / 20) * self.chance(0.25, b)
+        x, s = x + hiss, s + hiss  # it is not for De-Clip to take it away
         top = torch.maximum(x.abs().amax(1, keepdim=True), s.abs().amax(1, keepdim=True)).clamp(min=1e-5)
         g = 0.8 / top * 10 ** (self.u(-14, 0, b, 1) / 20)  # with room above the peaks for a reconstruction that goes too far
         return x * g, s * g
@@ -685,7 +695,8 @@ class Mixer:
         return y / peak(y) * peak(s) * 10 ** (self.u(-10, 9, b, 1) / 20)
 
     def make_wind(self, b, n):
-        """Turbulence at the microphone: wind, the air bursts of plosives, or both."""
+        """Turbulence at the microphone: wind, the air bursts of plosives, or both. The noise around goes with it: recorded wind hisses and rustles over the whole band, and a
+        network that had to keep every other noise kept that as well (0.2: pauses at -30 dB, the network of De-Noise at -47 on the same recordings)."""
         s = self.voice(b, n)
         h, _ = self.responses(b)
         s = torch.where(self.chance(0.3, b) > 0, convolve(s, h), s)
@@ -702,16 +713,16 @@ class Mixer:
             # Half of the scenes: the network of version 0.1 knew the computed wind only, and left most recorded wind alone.
             w = torch.where(self.chance(0.5, b) > 0, r + w / loudness(w)[:, None] * self.u(0, 0.7, b, 1), w)
         w = w / loudness(w)[:, None] * loudness(s)[:, None] * 10 ** (-self.u(-14, 22, b, 1) / 20)
-        kind = self.u(0, 1, b, 1)  # an eighth without any defect
+        kind = self.u(0, 1, b, 1)  # an eighth without any wind
         w = w * ((kind > 0.125) & (kind < 0.75)).float() + self.bursts(s, n) * (kind > 0.55).float()
-        back = self.sounds(b, n) * 10 ** (-self.u(20, 45, b, 1) / 20) * self.chance(0.5, b) * loudness(s)[:, None]
+        back = self.sounds(b, n) * 10 ** (-self.u(8, 45, b, 1) / 20) * self.chance(0.6, b) * loudness(s)[:, None]
         # Strong wind drives the microphone or its converter over the edge, softly or hard: the voice is bent with it.
         x = s + w + back
         top = x.abs().amax(1, keepdim=True).clamp(min=1e-6) * self.u(0.25, 0.9, b, 1)
         kind = self.u(0, 1, b, 1)
         loud = w.abs().amax(1, keepdim=True) > 0.3 * s.abs().amax(1, keepdim=True)
         x = torch.where((kind < 0.12) & loud, top * torch.tanh(x / top), torch.where((kind > 0.12) & (kind < 0.24) & loud, torch.minimum(torch.maximum(x, -top), top), x))
-        return self.level(x, s + back)
+        return self.level(x, s)
 
     def instruments(self, b, n):
         """Notes with harmonics and plucked or held envelopes, and drums: enough to teach what is not a voice."""

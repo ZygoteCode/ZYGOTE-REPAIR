@@ -1038,6 +1038,59 @@ TEST_CASE ("De-Clip with a network that changes nothing gives the autoregressive
     CHECK (worst < 2.0e-4);
 }
 
+TEST_CASE ("De-Clip since 0.3: without flat tops the network may change every sample, if it says that something was bent", "[neural][engine][declip]")
+{
+    const int n = 96000;
+    auto cut = voice (n, 48000.0);
+    float top = 0.0f, low = 0.0f, last = 0.0f;
+    for (const float v : cut)
+        top = std::max (top, std::abs (v));
+    for (auto& v : cut) // cut off, and then through the high-pass of an interface: no two samples of a plateau are equal
+    {
+        const float x = std::clamp (v, -0.3f * top, 0.3f * top);
+        low = 0.97f * (low + x - last);
+        last = x;
+        v = low;
+    }
+    const auto run = [&] (float odds, int version) {
+        const auto twice = std::make_shared<NetworkModel> (*passingNetwork (false, 0, 2, true)); // everything below 6 kHz twice as loud
+        for (auto& part : twice->grid.low)
+            for (auto& v : part.b)
+                v *= 2.0f;
+        twice->grid.presence.back() = odds;
+        twice->generation = version;
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, 4 }, { Param::Quality, 1 } }));
+        engine.prepare (48000.0, 512);
+        engine.setNetwork (ModuleId::DeClip, twice);
+        engine.applyNow();
+        engine.reset();
+        const int latency = engine.latency();
+        auto left = cut, right = cut;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 512 <= n; at += 512)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 512);
+        }
+        CHECK (counter.allocations() == 0);
+        int touched = 0;
+        double sum = 0.0, power = 0.0;
+        for (int i = 24000; i < 90000; ++i)
+        {
+            const float x = cut[(size_t) (i - latency)], y = left[(size_t) i];
+            touched += y != x ? 1 : 0;
+            sum += (double) x * y;
+            power += (double) x * x;
+        }
+        return std::pair { touched, sum / power };
+    };
+    const auto sure = run (6.0f, 3), unsure = run (-6.0f, 3), before = run (6.0f, 2);
+    CHECK (sure.second > 1.9); // (what lies above 6 kHz stays)
+    CHECK (unsure.first == 0);
+    CHECK (before.first == 0); // the networks of 0.2 keep to the samples at the level, and nothing is at a level here
+}
+
 TEST_CASE ("De-Clip: a network may raise every sample that was cut off, and no other one", "[neural][engine][declip]")
 {
     const int n = 96000;

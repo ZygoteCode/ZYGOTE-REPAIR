@@ -124,8 +124,11 @@ def main():
                     q = np.random.default_rng(7 * at + 100003 * k + (split == "valid"))
                     if q.random() > 0.33:
                         return
+                    whole = np.array_equal(x[k], s[k])
                     with tempfile.TemporaryDirectory() as d:
                         x[k] = encoded(x[k], ENCODERS[int(q.integers(len(ENCODERS)))], Path(d))
+                    if whole:  # an encoder alone is no clipping: what it leaves is a good recording to De-Clip
+                        s[k] = x[k]
                 with ThreadPoolExecutor(3) as ex:
                     list(ex.map(one, range(b)))
             return x, s

@@ -87,7 +87,7 @@ private:
         std::array<float, 2> hard {};  // exact level that has been seen often, 0 = none
         bool intact = false;           // the plateaus were never exceeded
         float recent = 0.0f;           // largest sample of the last second or so
-        float free = 1.0f;             // how far every sample takes the answer of the network, not only those at the level
+        float free = 0.0f;             // how far every sample takes the answer of the network, not only those at the level
         std::int64_t done = 0;         // samples before this time are final
         // sparse solver, one frame at a time
         bool busy = false;
@@ -160,6 +160,8 @@ private:
     std::vector<float> fusionWindow, firstRe, firstIm, secondRe, secondIm, disagreement;
     NeuralLane lane;
     int laneFill = 0;
+    float suspicion = 0.0f;     // how sure the network was in the last seconds that something had been cut or bent
+    std::int64_t openUntil = 0; // from this time on the answers of the network say nothing new
     std::array<Channel, kMaxChannels> channel;
     bool rounded = false;
     std::array<Curve, kMaxChannels> curve;

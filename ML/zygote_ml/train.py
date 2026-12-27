@@ -240,10 +240,11 @@ class Trainer:
         torch.cuda.empty_cache()
         self.measure, self.ear = Resolutions(self.dev, a.keep, self.chain.front.gather), Ear(self.dev)
         self.groups, self.turn = [None] * GROUPS, 0
-        self.critic, self.judged = Critic(self.dev) if a.critic else None, [0.0, 0.0]
+        self.critic, self.apart, self.heard = Critic(self.dev) if a.critic else None, torch.zeros(()), 0  # heard: steps of the critic
         if self.critic is not None and state.exists() and not a.fresh and "critic" in s:
             self.critic.load_state_dict(s["critic"][0])
             self.critic.step.load_state_dict(s["critic"][1])
+            self.heard = s["critic"][2]
         (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "live": a.live, "parameters": nets.count(self.net), "operations": nets.operations(self.net),
                                                           "arguments": vars(a), "data": self.train_mix.sources()}, indent=1))
 
@@ -306,29 +307,30 @@ class Trainer:
                 left = (Y[:, ::self.chain.every] - wanted[:, here]).abs().pow(2)[:, first:, 17:].sum(2) / (SIZE * SIZE)
                 share_ = (left + 1e-12) / (defect[:, first:] + 1e-12)
                 event = ((torch.log10(share_.clamp(max=10) + 0.003) + 2.5) / 2.5 * there).sum() / there.sum().clamp(min=1)
+        elif self.a.task == "clip":  # something was bent, in this frame; without that the module changes nothing but samples that were cut
+            bent = (other[:, here] - wanted[:, here]).abs().pow(2).sum(2) / wanted[:, here].abs().pow(2).sum(2).clamp(min=1e-12)
+            there = ((bent > 3e-4) & (power.mean(2) > scene.top[:, None] * 1e-3)).float()[:, first:]
         else:
             there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
-        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.event * event
-        if self.critic is not None and not details:
+        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event or self.a.task == "clip" else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.event * event
+        if self.critic is not None and not details and self.gone() >= self.a.since:
             total = total + self.criticised(y, s, scene, spectrum)
         return (total, bands, spectrum, clear, seen, 10 * error, heard, 10 * haze, 10 * holes) if details else total
 
     def criticised(self, y, s, scene, spectrum):
-        """The part of the loss that comes from the critic, from one second of every scene. First it learns alone for --alone steps, then its share grows over as many.
+        """The part of the loss that comes from the critic, from one second of every scene. It comes in at --since of the time, learns alone for --alone steps, and then its share grows over as many.
         That share is one of slopes, not of losses: at the finished sound the critic pulls with --critic times the strength of the comparison with the true voice."""
         n, a = 48000, self.a
         k = 1 / scene.usual[:, None].sqrt()
-        at = [int(v) for v in torch.randint(0, max(1, y.shape[1] - n), (len(y),))]
-        there = [i for i in range(len(y)) if float(s[i, at[i]: at[i] + n].pow(2).mean()) > 0.02 * float(scene.usual[i])]
-        if len(there) < 2:
-            return y.new_zeros(())
-        cut = lambda v: torch.stack([(v[i] * k[i])[at[i]: at[i] + n] for i in there]).clamp(-20, 20)
+        at = torch.randint(0, max(1, y.shape[1] - n), (len(y), 1), device=y.device) + torch.arange(n, device=y.device)
+        cut = lambda v: (torch.gather(v, 1, at) * k).clamp(-20, 20)
         real, answer = cut(s), cut(y)
         with torch.enable_grad():
-            self.judged[0] = self.critic.learn(real, answer)
-        grown = min(1.0, max(0.0, (self.step - a.alone) / max(1, a.alone)))
+            self.critic.learn(real, answer)
+        self.heard += 1
+        grown = min(1.0, max(0.0, (self.heard - a.alone) / max(1, a.alone)))
         if not grown:
             return y.new_zeros(())
         for p in self.critic.parameters():
@@ -336,7 +338,7 @@ class Trainer:
         against, apart = self.critic.judge(real, answer)
         for p in self.critic.parameters():
             p.requires_grad_(True)
-        self.judged[1] = float(apart.detach())
+        self.apart = apart.detach()
         g, = torch.autograd.grad(against + 2 * apart, y, retain_graph=True)
         r, = torch.autograd.grad(spectrum, y, retain_graph=True)
         size = lambda v: v.pow(2).sum(1, keepdim=True).sqrt()
@@ -371,7 +373,7 @@ class Trainer:
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
         torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "weights": self.weights(), "config": self.net.config, "live": self.a.live, "generation": 3,
-                    **({"critic": [self.critic.state_dict(), self.critic.step.state_dict()]} if self.critic is not None and name == "last.pt" else {})}, t)
+                    **({"critic": [self.critic.state_dict(), self.critic.step.state_dict(), self.heard]} if self.critic is not None and name == "last.pt" else {})}, t)
         for wait in (0.2, 1, 5, 20, 60, 0):  # somebody may be reading the old one: a virus scanner, a program that judges it
             try:
                 t.replace(self.dir / name)
@@ -381,11 +383,14 @@ class Trainer:
                     raise
                 time.sleep(wait)
 
+    def gone(self):
+        """How much of the training is over, 0 to 1."""
+        return self.step / self.a.steps if self.a.steps < 10 ** 9 else self.spent / (self.a.minutes * 60)
+
     def rate(self):
         """Warm-up, full rate for a third of the time, then half a cosine. The clock decides; with --steps their number, which makes trials
         fair on a computer that is busy with other things."""
-        gone = self.step / self.a.steps if self.a.steps < 10 ** 9 else self.spent / (self.a.minutes * 60)
-        x = min(1.0, max(0.0, (gone - self.a.full) / (1 - self.a.full)))
+        x = min(1.0, max(0.0, (self.gone() - self.a.full) / (1 - self.a.full)))
         return self.a.lr * min(1.0, (self.step + 1) / 300) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * x)))
 
     def run(self, begun=None):
@@ -455,9 +460,9 @@ class Trainer:
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
                 line += f" gradient {np.median(norms) if norms else 0:.2f} ({100 * cut / count:.0f} % cut)"
                 if self.critic is not None:
-                    line += f" critic right in {100 * self.critic.wins:.0f} %, sees {self.judged[1]:.2f}"
+                    line += f" critic right in {100 * float(self.critic.wins):.0f} %, sees {float(self.apart):.2f}"
                 cut = 0
-                if v[0] < self.best:
+                if v[0] < self.best or self.heard > 2 * a.alone:  # what a critic adds the figure of the validation does not know: from there on the latest is the best
                     self.best = v[0]
                     self.save("best.pt")
                     line += " *"
@@ -519,6 +524,7 @@ def arguments():
     p.add_argument("--keep", type=float, default=0.6, help="weight of the voice that is lost")
     p.add_argument("--ear", type=float, default=0.0, help="weight of the disturbance that is heard (ear.py)")
     p.add_argument("--critic", type=float, default=0.0, help="share of a critic (critic.py) in the slopes at the finished sound, against the comparison with the voice; 0: none")
+    p.add_argument("--since", type=float, default=0.0, help="share of the time after which the critic comes in")
     p.add_argument("--alone", type=int, default=300, help="steps the critic learns before it counts, and over which its share grows")
     p.add_argument("--memory", type=float, default=4.6, help="GB of the graphics card at most")
     p.add_argument("--tag", default="")

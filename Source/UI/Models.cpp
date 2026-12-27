@@ -63,7 +63,7 @@ void ModelsView::rebuild()
             if (e.task == "music")
                 r.name << ", music";
             if (e.task == "mouth")
-                r.name << ", repair"; // beside the small detector below
+                r.name << ", 0.2"; // today the small ones below do its work
             r.colour = colourOf (moduleOfTask (e.task));
             rows.push_back (std::move (r));
         }
@@ -82,6 +82,8 @@ void ModelsView::rebuild()
         }
         if (e.error.isNotEmpty())
             c.details << e.error << "\n";
+        if (e.task == "mouth")
+            c.details << "For sessions of version 0.2 only.\n";
         if (e.isReady())
             c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
                       << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
@@ -89,9 +91,9 @@ void ModelsView::rebuild()
     for (auto& r : rows) // the engine takes the network of Balanced where Studio has none of its own
         if (auto& studio = r.cells[(std::size_t) Place::Studio]; ! studio.there && r.cells[(std::size_t) Place::Balanced].there)
             studio.text = "as Balanced";
-    const auto add = [this] (ModuleId m, int weights, const char* text) {
+    const auto add = [this] (ModuleId m, int weights, const char* text, const char* what = "detector") {
         Row r;
-        r.name = juce::String (repair::moduleName (m)) + ", detector";
+        r.name = juce::String (repair::moduleName (m)) + ", " + what;
         r.colour = colourOf (m);
         for (int p = 0; p < 3; ++p)
         {
@@ -105,8 +107,12 @@ void ModelsView::rebuild()
     add (ModuleId::DeBreath, 6305,
          "Z-BreathNet v1, part of the module, the same for every quality. Tells breaths from S sounds, aspiration and noise. It only decides where; the reduction is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with breaths "
          "of the Freesound part of DNS Challenge 5 (CC0).");
+    add (ModuleId::MouthDeClick, 17441,
+         "Z-WhereNet v1, part of the module, used by Neural Repair; Live has one that looks 5 ms ahead instead of 9. Says every 0.67 ms where a click is. What the voice was like there is computed from the samples around it.\nTrained on the voices of the "
+         "other networks with computed clicks and sharp pieces of recorded sounds; releases of consonants and creaking voices were its counter-examples.",
+         "repair");
     add (ModuleId::MouthDeClick, 3145,
-         "Z-MouthNet v1, part of the module, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the repair is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with synthetic mouth "
+         "Z-MouthNet v1, part of the module, used by the engine Neural, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the module makes them quieter.\nTrained on recordings of VCTK, TSP and VocalSet with synthetic mouth "
          "clicks.");
     select (juce::jlimit (0, (int) rows.size() - 1, row), place);
     resized();

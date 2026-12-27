@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -49,16 +50,27 @@ def answer(run, mix, more, dev):
     s = torch.load(RUNS / run / "best.pt", map_location=dev, weights_only=True)
     net = nets.build(s["config"]).to(dev).eval()
     net.load_state_dict(nets.finished(s["mean"]))
-    y = respond(net, Chain(dev, s.get("live", False)), mix, more)
+    y = respond(net, Chain(dev, s.get("live", False)), mix, more, run.startswith("clip") and s.get("generation", 2) >= 3)
     if not run.startswith("clip"):
         return y
     cut = cut_off(mix, more[0])
     return unclipped(y, cut, more[0], intact(cut, more[0]) if s.get("generation", 2) >= 3 else None)  # the networks of 0.2 never change anything but what was cut off
 
 
+def opened(p, seconds):
+    """How far De-Clip lets its network change what was not cut off (DeClip::refine): it has to have said within the last seconds that something was bent. p: batch x steps."""
+    out, held = [], torch.zeros_like(p[:, 0])
+    up, down = 1 - math.exp(-seconds / 0.03), 1 - math.exp(-seconds / 2.0)
+    for t in range(p.shape[1]):
+        held = held + (p[:, t] - held) * torch.where(p[:, t] > held, up, down)
+        x = ((held - 0.4) / 0.3).clamp(0, 1)
+        out.append(x * x * (3 - 2 * x))
+    return torch.stack(out, 1)
+
+
 @torch.no_grad()
-def respond(net, chain, mix, more=()):
-    """What a network makes of recordings, sample for sample in their place."""
+def respond(net, chain, mix, more=(), gated=False):
+    """What a network makes of recordings, sample for sample in their place. gated: see opened()."""
     from .train import hear
     grid = isinstance(net, nets.Grid)
     delay, pace = (net.delay, net.pace) if grid else (nets.AHEAD, 1)
@@ -73,7 +85,7 @@ def respond(net, chain, mix, more=()):
         m = [torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in more]
         f, low = hear(chain.front, x, *m, **inputs)
         f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if chain.live else 1.0)], 2)
-        g, _, q, a, *rest = net(f, low if grid else low[:, :2])
+        g, sure, q, a, *rest = net(f, low if grid else low[:, :2])
         steps = f.shape[1]
         X = chain.frames(x, pace - 1, steps, before)
         other = chain.frames(m[0], pace - 1, steps, before) if m and grid else None  # those of version 0.1 hear one recording only
@@ -81,7 +93,11 @@ def respond(net, chain, mix, more=()):
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        y = chain.sound(chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, *((rest[0], net.law) if grid else ())))
+        Y = chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, *((rest[0], net.law) if grid else ()))
+        if gated:
+            first = X[:, (before - delay) * chain.every:][:, : Y.shape[1]]
+            Y = first + opened(sure[:, :, 0], HOP / 48000).repeat_interleave(chain.every, 1)[:, :, None] * (Y - first)
+        y = chain.sound(Y)
         o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
     return torch.cat(out)

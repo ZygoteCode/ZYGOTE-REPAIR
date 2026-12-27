@@ -291,7 +291,7 @@ void DeClip::reset() noexcept
         c.soft = {};
         c.hard = {};
         c.intact = false;
-        c.free = 1.0f;
+        c.free = 0.0f;
         c.recent = 0.0f;
         for (auto& b : c.blur)
         {
@@ -304,6 +304,8 @@ void DeClip::reset() noexcept
     }
     curve = {};
     clock = lineSize; // times are positive
+    suspicion = 0.0f;
+    openUntil = 0;
     fill = frameFill = fusionFill = laneFill = unjudged = grow = 0;
     lane.reset();
     activity = overshoot = 0.0;
@@ -691,7 +693,33 @@ void DeClip::refine (int channels, std::int64_t end, const ModuleContext& contex
         rebuilt[(std::size_t) c] = at (channel[(std::size_t) c].out, start);
         came[(std::size_t) c] = at (channel[(std::size_t) c].in, start);
     }
-    lane.run (rebuilt, &came, channels, false, context, [] (SpectralFrame&, const NeuralStage&) {}, [&] (int c, const float* v, int back) {
+    // Since 0.3 it may change every sample. So it also has to say that there is something to repair: a recording it does not call bent leaves with the samples that were
+    // cut off rebuilt, and nothing else. (What is loud and rough and was never clipped, a crowd, a machine, a drum, is where such a network can do harm.)
+    const auto gate = [&] (SpectralFrame& f, const NeuralStage& stage) {
+        if (stage.generation() < 3)
+            return;
+        const float now = stage.presence();
+        const double step = lane.hop() / fs;
+        suspicion += (now - suspicion) * (float) (1.0 - std::exp (-step / (now > suspicion ? 0.03 : 2.0)));
+        const float open = (float) smoothstep (suspicion, ZR_TUNED (clipOpen0, 0.4), ZR_TUNED (clipOpen1, 0.7));
+        if (open > 0.0f)
+            openUntil = end - stage.lag() * lane.hop();
+        if (open >= 1.0f)
+            return;
+        for (int c = 0; c < f.channels; ++c)
+        {
+            float* re = f.re[(std::size_t) c];
+            float* im = f.im[(std::size_t) c];
+            const float* xr = stage.originalRe (c);
+            const float* xi = stage.originalIm (c);
+            for (int k = 0; k <= lane.size() / 2; ++k)
+            {
+                re[k] = xr[k] + open * (re[k] - xr[k]);
+                im[k] = xi[k] + open * (im[k] - xi[k]);
+            }
+        }
+    };
+    lane.run (rebuilt, &came, channels, false, context, gate, [&] (int c, const float* v, int back) {
         for (int k = 0; k < lane.size(); ++k)
             channel[(std::size_t) c].fused[(std::size_t) ((start - back + k) % lineSize)] += v[k];
     });
@@ -955,7 +983,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
             const float* out = at (ch.out, first);
             // Plateaus as they were cut, or a threshold somebody has set: then it is known which samples are wrong.
             const bool everywhere = method == kNeural && lane.generation() >= 3 && automatic;
-            const float wanted = ch.intact ? 0.0f : 1.0f, ease = (float) (1.0 - std::exp (-1.0 / (0.02 * fs)));
+            const float ease = (float) (1.0 - std::exp (-1.0 / (0.005 * fs)));
             for (int i = 0; i < m; ++i)
             {
                 float d = out[i] - in[i];
@@ -972,7 +1000,10 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                     }
                     if (everywhere)
                     {
-                        ch.free += ease * (wanted - ch.free);
+                        const bool wanted = ! ch.intact && first + i < openUntil;
+                        ch.free += ease * ((wanted ? 1.0f : 0.0f) - ch.free);
+                        if (! wanted && ch.free < 1.0e-4f)
+                            ch.free = 0.0f; // nothing was bent: bit for bit what came in
                         d += ch.free * (ch.fused[(std::size_t) ((first + i) % lineSize)] - in[i] - d);
                     }
                 }

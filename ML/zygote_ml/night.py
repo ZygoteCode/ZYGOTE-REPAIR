@@ -1,10 +1,10 @@
 """Trains the networks one after the other. The later ones begin with the weights of an earlier one.
 
-    python -m zygote_ml.night balanced                  one network for every module, Balanced
-    python -m zygote_ml.night balanced studio live      then those that look further ahead, and those without latency
-    python -m zygote_ml.night balanced --hours 6        the same in another time: every run gets its share
-    python -m zygote_ml.night balanced studio live --rehearsal     all of it with half a minute of training each, under other names, and nothing
+    python -m zygote_ml.night balanced3 live3 studio3    the networks of version 0.3; they begin with the weights of 0.2.1
+    python -m zygote_ml.night balanced3 --hours 6        the same in another time: every run gets its share
+    python -m zygote_ml.night balanced3 --rehearsal      all of it with half a minute of training each, under other names, and nothing
                                                         left behind: what would break at three in the morning breaks here
+    python -m zygote_ml.night balanced studio look live  those of version 0.2, as they were trained
     python -m zygote_ml.night --status                  how far it is, and when it will be over
     ML/runs/stop (an empty file)                        ends everything at the next step, with everything saved
 
@@ -54,6 +54,25 @@ PLAN = {
              ("wind-grid-live", "wind", L, 20, "noise-grid-live", "wind-voice"),
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
 }
+# Version 0.3. What the trials of 27 December 2026 chose: small gains that close (--law), haze and holes counted in decibels, what the filter makes of the voice alone and of the
+# defect alone (--parts; where two versions of the recording come in there is no such thing), and a critic for the last part of the time. Nothing of PESQ any more.
+NEW3 = ["--law", "1", "--haze", "0.5", "--holes", "0.8", "--keep", "0.5", "--clear", "0.15", "--ear", "0", "--ratio", "0.08", "--critic", "0.5", "--since", "0.55", "--alone", "300", "--known", "5", "--calm", "1", "--lr", "7e-4", "--memory", "5.3"]
+B3 = [*SHAPE, "--blocks", "5", "--batch", "7", *NEW3]
+S3 = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "3", *NEW3]
+L3 = [*NEW, "--live", "--blocks", "5", "--batch", "5", "--frames", "1024", *NEW3]
+PLAN.update({
+    "balanced3": [("noise-grid-b3", "noise", [*B3, "--parts", "1", "--rest", "1", "--tag=-b3"], 90, "noise-grid-b", "noise-grid-b"),
+                  ("reverb-grid-b3", "reverb", [*B3, "--tag=-b3"], 50, "reverb-grid-b", "reverb-grid-b"),
+                  ("clip-grid-b3", "clip", [*B3, "--law", "0", "--tag=-b3"], 45, "clip-grid-b", "clip-grid-b"),
+                  ("wind-grid-b3", "wind", [*B3, "--parts", "0.3", "--rest", "1", "--tag=-b3"], 35, "wind-grid-b", "wind-grid-b"),
+                  ("bleed-grid-b3", "bleed", [*B3, "--parts", "0.5", "--rest", "1", "--tag=-b3"], 20, "bleed-grid-b", "bleed-grid-b")],
+    "live3": [("noise-grid-live3", "noise", [*L3, "--parts", "1", "--rest", "1", "--tag=3"], 60, "noise-grid-live", "noise-grid-live"),
+              ("reverb-grid-live3", "reverb", [*L3, "--batch", "4", "--tag=3"], 25, "reverb-grid-live", "reverb-grid-live"),
+              ("wind-grid-live3", "wind", [*L3, "--parts", "0.3", "--rest", "1", "--tag=3"], 20, "wind-grid-live", "wind-grid-live"),
+              ("bleed-grid-live3", "bleed", [*L3, "--parts", "0.5", "--rest", "1", "--tag=3"], 12, "bleed-grid-live", "bleed-grid-live")],
+    "studio3": [("noise-grid-s3", "noise", [*S3, "--parts", "1", "--rest", "1", "--tag=-s3"], 60, "noise-grid-s2", "noise-grid-s2"),
+                ("reverb-grid-s3", "reverb", [*S3, "--tag=-s3"], 40, "reverb-grid-s2", "reverb-grid-s2")],
+})
 JUDGING = 0.2  # minutes of the card for the figures of one network: 20 s for noise, 6 for the others
 WAITS = (20, 60, 180, 600, 1200, 1800, 3600)  # seconds before a broken run is started again; the others come first
 # keep: what losing voice costs beside the difference as such. 1.5 instead of 0.6 halved the parts of a singing voice that were lost (9.1 to 4.4 %) for 0.4 dB

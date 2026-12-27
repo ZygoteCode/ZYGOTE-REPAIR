@@ -204,6 +204,8 @@ std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (int ve
             if (set[1] == nullptr)
                 set[1] = old;
         }
+        if (version == kCurrent && juce::String (t.name) == "mouth")
+            continue; // since 0.3 the module finds a click with the small network inside it and rebuilds the samples
         for (const auto m : t.modules)
             n[(std::size_t) m] = set;
     }

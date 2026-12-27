@@ -461,7 +461,7 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, bool today,
             s.found = text ("%d mouth clicks per minute", count);
             set (Param::MouthSensitivity, strong ? 60 : 50);
             set (Param::MouthEngine, today ? 2 : 0);
-            s.reason = today ? "A network that knows voices takes them out, and leaves the consonants." : "A small network tells tongue and lip clicks from consonants.";
+            s.reason = today ? "Found by a small network, which leaves the consonants; the samples are rebuilt from the voice around them." : "A small network tells tongue and lip clicks from consonants.";
             break;
         case ModuleId::DeBreath:
         {
@@ -592,7 +592,8 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                     report.voice.noiseDb = e.voice.noiseDb;
                 report.before[i] = e.reading;
                 const auto* const net = networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic].get();
-                auto s = decide (m, e.reading, net != nullptr, net != nullptr && net->kind == NetworkModel::Kind::Grid, music);
+                const bool within = m == ModuleId::MouthDeClick && settings.choice (Param::Networks) == 0; // its network is a part of the module
+                auto s = decide (m, e.reading, within || net != nullptr, within || (net != nullptr && net->kind == NetworkModel::Kind::Grid), music);
                 // Gusts of wind stand up to 16 dB above its median, the blast of a P 23 dB and more above whatever rumbles under it.
                 // Then the blasts are looked for first, before anything has been taken away, and the wind once more in what is left.
                 if (m == ModuleId::DeWind && s.use && e.reading.crest > 18.0f && ! bursts)
