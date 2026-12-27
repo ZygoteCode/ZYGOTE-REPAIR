@@ -168,6 +168,13 @@ silenzio e *dopo* continua qualcosa di più forte (soffio, voce), mentre la coda
 prima dell'evento e nella seconda metà del tratto che segue: oltre 18 dB di salita (12 per eventi più lunghi di 1,2 ms) la soglia cresce in
 fretta. Su 40 voci pulite il cambio più grande scende da −20 a −34 dB; la riparazione dei click veri resta uguale.
 
+**Più è lungo, più deve spiccare (dalla 0.3) [originale].** Tre quarti di ciò che il modulo cambiava in voci senza click erano eventi lunghi e deboli: impulsi glottidali ruvidi e code di esplosive, da uno a tre millisecondi, appena sopra
+la soglia. I click veri sono corti *o* forti. Con $e$ picco dell'evento contro la soglia, $L$ la sua durata in millisecondi e $t$ la *Transient Protection* (0-1):
+
+$$ e\;\ge\;2^{\min\left(4{,}5,\;2t\,(1{,}5+L/0{,}78)\right)} . $$
+
+Restano 97 click veri su 100 e 31 falsi su 100 (32 voci, 515 e 149 eventi): da 61 a 5 riparazioni al minuto nelle voci di studio, cambiamento da −42 a −50 dB. Dove la registrazione non ha acuti ogni click è lungo e debole: lì la regola tace.
+
 **Thump.** Stesse formule sul segnale decimato di 16, dove un colpo a bassa frequenza è corto.
 
 **Frequenze alte: si ricampiona la modifica, non la registrazione [originale nella forma].** Un file a 48 kHz in una sessione a 96 è sovracampionato: metà
@@ -299,6 +306,20 @@ potenza **[originale nella forma]**: decidono le pause, dove il ronzio continua 
 in 29 registrazioni su 32. La modalità automatica accetta solo le frequenze di rete, entro 0,6 Hz (0,25 se decidono le pause): una nota di
 basso è altrettanto ferma, ma la più vicina sta a un hertz. Per un nastro a velocità sbagliata c'è *Manual*.
 
+**Trovarlo in un quarto di secondo (dalla 0.3) [originale].** Lo spettro medio ha bisogno di due secondi, e per due secondi il ronzio restava. Quasi ogni registrazione però comincia, o fa una pausa, con il ronzio quasi solo. Su 240 ms si misurano le
+prime dieci righe di 50 e 60 Hz e i punti a metà fra l'una e l'altra. È un ronzio se
+
+1. almeno quattro righe escono di 10 dB dai vuoti accanto, e tengono il 70 % della potenza;
+2. i loro numeri non hanno divisori comuni: una voce a 100 Hz accende le righe 2, 4, 6, una a 150 Hz le 3, 6, 9. Nessuna gola sta a 50;
+3. da una metà dei 240 ms all'altra tutte ruotano di **un solo angolo moltiplicato per il loro numero**. Con $Z_h,Z'_h$ le ampiezze della riga $h$ nelle due metà:
+
+$$ \rho=\max_{\vartheta}\frac{\sum_h\operatorname{Re}\{Z_h^*Z_h'\,e^{-jh\vartheta}\}}{\sqrt{\sum_h|Z_h|^2\sum_h|Z_h'|^2}}\ge0{,}97,\qquad f_0=f_{\text{rete}}+\frac{\vartheta}{2\pi\,T/2}; $$
+
+4. nessuna cresce o cala: una nota lo fa, la rete elettrica no.
+
+L'angolo dà la frequenza esatta. Il modello di ogni armonica riascolta poi i 240 ms già passati e parte sapendo. La scoperta vale tre secondi; se lo sguardo lento non la conferma, decade. Ronzio da −26 dB dopo mezzo secondo (prima 0 dB per due secondi), e di
+fabbrica 48 armoniche invece di 16: resto −32 dB invece di −23.
+
 ## 6. De-Plosive
 
 **Trovarla.** Il livello che la voce **può spiegare** sotto la frequenza di fuoco è il maggiore fra il suo livello basso abituale e il
@@ -307,6 +328,8 @@ questo valore di un margine e sale in fretta. Il margine scende di 6 dB se lo sp
 evento deve spiccare sull'ultimo secondo, perché vento e rumble hanno raffiche di continuo. Per lo stesso motivo il vento si toglie
 prima delle esplosive. L'evento finisce quando il soffio stimato torna sotto ciò che c'era prima, o quando dura
 troppo (vento, musica: da lì in poi non si tocca).
+
+Dopo un evento che non era un soffio il modulo restava sordo un quarto di secondo, e la prima esplosiva dopo un rimbombo passava intera. Dalla 0.3 ne chiede solo uno più netto, di 6 dB: prima esplosiva da −2 a −25 dB.
 
 **Motore spettrale: banco di forme [originale].** Un soffio è turbolenza filtrata: cambiano solo il livello $g$ e l'angolo $f_c$. Dodici
 forme $S_j(f)=1/(1+(f/f_c)^{p})$ (sei angoli da 30 a 200 Hz, 12 e 18 dB per ottava) girano in parallelo finché dura l'evento. Ciascuna
@@ -408,6 +431,9 @@ $$ w=\frac{1}{p+10^{-2{,}5}\,\bar p},\qquad w'=\frac{w}{1+0{,}01\,w\,|Y|^2}. $$
 
 Il secondo limite riguarda gli attacchi: il peso viene dal frame precedente, e il suono che comincia adesso è diretto, non deve decidere della stanza.
 
+**Dalla 0.3 le reti vogliono la voce asciutta**, e davanti a loro la predizione comincia dopo 21 ms invece di 48 (quattro frame: due finestre che non hanno campioni in comune). Contro la voce asciutta l'errore scende di 4,6 dB invece di 3,5; con un frame in meno
+soffre la voce stessa.
+
 **9.2 Banco di stanze [originale].** 42 modelli $(T_{60},\kappa)$, sette tempi di decadimento per sei rapporti fra energia
 riverberata e diretta, girano in parallelo in 40 bande. Ognuno segue la ricorsione
 
@@ -467,7 +493,24 @@ con lo stesso generatore i risultati sarebbero gonfiati (provato: AUC 0,998 cont
 **Toglierlo.** Solo l'eccesso sopra la mediana dei due lati, banda per banda. Senza click l'uscita è l'ingresso ritardato, bit per
 bit. Nessuna statistica di curtosi, di proposito.
 
-**Neural Repair (dalla 0.2, predefinito).** Una rete grande dice com'era la voce senza il click, e con quale probabilità $p$ in quel frame ce n'è uno. Si toglie la differenza fra registrazione e risposta, per una quota che dipende da $p$. In una stanza un click
+**Neural Repair (dalla 0.3, predefinito): la rete dice *dove*, la matematica *che cosa c'era* [originale].** Abbassare un frame non toglie un click: lo rimpicciolisce insieme alla voce degli stessi 21 ms, e anche il guadagno ideale si ferma a −7 dB dentro una parola. Se invece si sa
+dove sta, i suoi campioni si buttano e si ricostruiscono da quelli attorno (capitolo 2: modello autoregressivo, eccitazione del periodo precedente, estremi di massima verosimiglianza).
+
+*Dove*: Z-WhereNet (17 441 pesi, `ML/zygote_ml/where.py`). Ogni 0,67 ms riceve i livelli di 12 bande contro il momento più forte degli ultimi secondi; quattro strati da 32 unità guardano 30 ms, di cui 9 avanti (5 in Live). Le voci hanno click propri che nessuno ha segnato: un frame che spicca di 8 dB su
+tutto ciò che sta fra 2,5 e 14 ms da entrambe le parti non insegna nulla. Contano invece quattro volte i due sosia: il rilascio di T, K e P, e gli impulsi di una voce che gratta a fine frase, che portano con sé anche i bassi.
+
+*È finito davvero?* Con $p$ il massimo livello del tratto sopra 1 kHz e $m$ la mediana fra 3 e 14 ms dopo, più $m-p$ è alto più certezza si chiede: una consonante continua, un click no. La mediana e non il massimo, perché i click vengono a due o tre per volta.
+
+*Che cosa c'era*: metà strada fra togliere il disturbo stimato e sostituire i campioni. Fuori da un evento l'uscita è l'ingresso ritardato, bit per bit. Schiocchi oltre 10 ms si abbassano come prima. Latenza 23,7 ms (Live 13,7).
+
+| 16 voci, 798 click di un altro generatore: quanto ne resta (quanti calano di 10 dB) | nelle pause | da 10 a 20 dB sopra la voce | da 0 a 10 |
+|---|---|---|---|
+| 0.2, rete grande | −13,6 dB (77 %) | −8,9 dB (45 %) | −4,2 dB (8 %) |
+| **0.3** | **−20,3 dB (80 %)** | **−12,0 dB (61 %)** | **−6,3 dB (26 %)** |
+
+Sotto la voce non si tocca nulla. Su 5,6 minuti di voci pulite: 91 interventi al minuto, più della metà sono click veri dei parlanti; 5 rilasci di consonante toccati su 100. La rete grande resta per le sessioni della 0.2:
+
+**Neural Repair nella 0.2.** Una rete grande dice com'era la voce senza il click, e con quale probabilità $p$ in quel frame ce n'è uno. Si toglie la differenza fra registrazione e risposta, per una quota che dipende da $p$. In una stanza un click
 arriva spalmato e la rete non è mai sicura: una soglia a metà ($p=0{,}5$) la fermava quasi sempre. Ma *quanto* togliere lo dice già la risposta; $p$ serve solo a sapere dove non deve cambiare nulla. La soglia sta quindi sulla scala delle probabilità relative,
 in basso, con $\sigma$ il gradino morbido e $s$ la *Sensitivity*:
 
@@ -521,6 +564,9 @@ Con la rete nuova la soglia diventa 0,7-0,9. Voci mai usate per addestrare, 53 r
 
 **La parola dopo comincia intera.** La 0.1 risaliva in 40 ms dopo la fine del respiro, e i primi 30 ms della parola uscivano fino a 18 dB più bassi. Ora il primo frame più forte del respiro, che respiro non è, segna l'inizio del suono
 seguente: niente di ciò che viene prima è più trattenuto, e il livello torna in 8 ms, 5 ms prima di quel frame.
+
+**Prima della prima parola (dalla 0.3).** Quasi ogni registrazione comincia con un respiro, e lì "forte come la voce" non vuol dire nulla: la voce non si è ancora sentita. Finché non ha parlato per un decimo di secondo decide la rete da sola (0,45-0,7). E il rimbombo di uno studio, 60-80 Hz con quasi
+niente sopra, non passa più per una voce a bassa voce. Di fabbrica *Remove* con il tono della stanza: respiri fra le parole da −16,5 a −26,9 dB.
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo
@@ -586,6 +632,21 @@ De-Wind e De-Noise insieme. La seconda rete non sente ciò che la prima ha lasci
 $$ Z=Y_2+\frac{P_2^2}{\beta P_1^2+P_2^2}\,(Y_1-Y_2),\qquad \beta=10 . $$
 
 Dove una delle due toglie nettamente di più conta quasi solo quella, dove sono d'accordo soprattutto De-Noise. Misure e casi in cui non vale: [neural_inference](../architecture/neural_inference.md).
+
+### 12.3 La legge di chiusura [originale nella forma]
+
+**Il problema.** Una rete che non è sicura risponde con la media fra *voce* e *niente*. Nelle pause e fra un'armonica e l'altra quella media è ciò che si sente come fondo: un velo 40 dB sotto le parole. I voti stimati di 48 registrazioni pulite da cinque sistemi vanno con il velo (correlazione −0,8 fra versioni
+dello stesso brano, contando fino a 60 dB sotto la voce) e quasi per niente con il rapporto segnale/errore (0,3).
+
+**La legge.** Con $g$ guadagno della banda, interpolato fra i centri, la risposta $Y$ si moltiplica per
+
+$$ c(g)=\min\left(1,\;\frac{g}{0{,}3}\right)^2 . $$
+
+Sopra −10 dB non cambia nulla. Sotto, ciò che la rete abbassa di 20 dB scende di 40: nessuno sente la mancanza di una voce 20 dB sotto ciò che la circonda. La rete impara *con* la legge, quindi sa che un dubbio costa. *Reduction* al massimo vuol dire tutto: non resta più nessuna quota della registrazione sotto
+la risposta.
+
+**De-Clip senza piatti.** Dopo un passa-alto, un cambio di frequenza o un encoder nessun campione dice più se è sbagliato. Dove i piatti non sono intatti (qualcosa supera il livello di oltre 0,05 dB) ogni campione prende la risposta della rete, che ha imparato quelle catene e che cos'è una registrazione buona. Dove
+sono intatti vale la regola del capitolo 1.
 
 ## 13. Limiti dichiarati
 

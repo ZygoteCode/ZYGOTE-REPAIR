@@ -44,6 +44,8 @@ public:
 
     void prepare (double sampleRate);
     void reset() noexcept;
+    /** The rules of version 0.2 and before, for sessions that were made with them. */
+    void setEarlier (bool shall) noexcept { earlier = shall; }
     /** Feeds input samples (right may be null). */
     void process (const float* left, const float* right, int numSamples) noexcept;
 
@@ -73,6 +75,7 @@ public:
 
 private:
     static constexpr int kHistory = 4096; // power of two, about 21 s
+    bool earlier = false;
     static constexpr int kSubWindows = 8;
     static constexpr int kAverage = 8;    // frames, power of two
 

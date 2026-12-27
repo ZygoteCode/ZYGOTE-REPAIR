@@ -19,7 +19,7 @@ import numpy as np
 import torch
 
 from . import nets
-from .chain import LOW, Chain, cut_off, first_tap, unclipped
+from .chain import LOW, Chain, cut_off, first_tap, intact, reach, unclipped
 from .features import BANDS, HOP, SIZE
 from .guard import RUNS
 
@@ -50,7 +50,10 @@ def answer(run, mix, more, dev):
     net = nets.build(s["config"]).to(dev).eval()
     net.load_state_dict(nets.finished(s["mean"]))
     y = respond(net, Chain(dev, s.get("live", False)), mix, more)
-    return unclipped(y, cut_off(mix, more[0]), more[0]) if run.startswith("clip") else y
+    if not run.startswith("clip"):
+        return y
+    cut = cut_off(mix, more[0])
+    return unclipped(y, cut, more[0], intact(cut, more[0]) if s.get("generation", 2) >= 3 else None)  # the networks of 0.2 never change anything but what was cut off
 
 
 @torch.no_grad()
@@ -61,9 +64,10 @@ def respond(net, chain, mix, more=()):
     delay, pace = (net.delay, net.pace) if grid else (nets.AHEAD, 1)
     order = net.ORDER
     rotor, inputs = (net.rotor, dict(heights=net.heights, phases=net.phases, pitch=net.pitch)) if grid else (0, {})
-    before = first_tap(delay, order) + order - 1 + rotor
+    before = reach(net) if grid else first_tap(delay, order) + order - 1
     out = []
-    longer = (delay + 5) * HOP + -(mix.shape[1] // HOP + delay + 5) % pace * HOP + -mix.shape[1] % HOP  # whole steps
+    whole = -(-mix.shape[1] // HOP) + delay + 5  # frames; the network wants whole steps
+    longer = (whole + -whole % pace) * HOP - mix.shape[1]
     for k in range(0, len(mix), 4):
         x = torch.nn.functional.pad(mix[k: k + 4], (0, longer))
         m = [torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in more]
@@ -77,7 +81,7 @@ def respond(net, chain, mix, more=()):
             base = torch.zeros_like(q)
             base[:, delay, 0] = (g @ chain.front.spread.T)[:, :, :LOW]
             q = a.unsqueeze(1).unsqueeze(1) * q.reshape(*q.shape[:3], steps, LOW) + (1 - a.unsqueeze(1).unsqueeze(1)) * base
-        y = chain.sound(chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, rest[0] if grid else None))
+        y = chain.sound(chain.apply(X, g, q, before, delay, other, None if other is None else a, rotor, net.add if grid else 0, *((rest[0], net.law) if grid else ())))
         o = SIZE - (pace - delay) * HOP
         out.append(y[:, o: o + mix.shape[1]])
     return torch.cat(out)

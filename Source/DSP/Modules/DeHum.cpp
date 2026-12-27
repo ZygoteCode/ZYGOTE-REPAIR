@@ -187,7 +187,7 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
                 detect (p);
             }
             // The slow look needs two seconds. Until it has found something, and while a frequency that was given is still a round number, a quick one.
-            if (++sinceLook >= kQuick / 6)
+            if (p.choice (Param::Networks) == 0 && ++sinceLook >= kQuick / 6)
             {
                 sinceLook = 0;
                 if (received >= kQuick && (! found || (! quickly && age < 1.0 && provisional == 0)))

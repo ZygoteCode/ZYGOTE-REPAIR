@@ -21,11 +21,11 @@ ModuleId moduleOfTask (const juce::String& task)
 } // namespace
 
 ModelsView::ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeState& state)
-    : store (s), classicAttachment (state, params::idOf (repair::Param::Networks), classic)
+    : store (s), version (state.getRawParameterValue (params::idOf (repair::Param::Networks))), versions (state, repair::Param::Networks, "SOUND OF")
 {
+    versions.sideBySide = true;
     install.setTooltip ("Uses a network from a .zrn file instead of the built-in one. The file is checked first; a damaged or unknown one is refused.");
     restore.setTooltip ("Removes the installed file of this place and goes back to the version inside the plug-in.");
-    classic.setTooltip (params::helpFor (repair::Param::Networks));
     install.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Install a model", juce::File(), "*.zrn");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) {
@@ -44,7 +44,7 @@ ModelsView::ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeStat
             rebuild();
         }
     };
-    for (auto* c : std::initializer_list<juce::Component*> { &install, &restore, &classic })
+    for (auto* c : std::initializer_list<juce::Component*> { &install, &restore, &versions })
         addAndMakeVisible (c);
     rebuild();
 }
@@ -130,7 +130,7 @@ void ModelsView::refresh()
 {
     if (store.generation() != seen)
         rebuild();
-    if (classic.getToggleState() != shownClassic)
+    if (juce::roundToInt (version->load()) != shownVersion)
         repaint();
 }
 
@@ -170,12 +170,12 @@ void ModelsView::resized()
     keys.removeFromLeft (6);
     restore.setBounds (keys.removeFromLeft (150));
     keys.removeFromLeft (14);
-    classic.setBounds (keys.removeFromLeft (230));
+    versions.setBounds (keys.removeFromLeft (220));
 }
 
 void ModelsView::paint (juce::Graphics& g)
 {
-    shownClassic = classic.getToggleState();
+    shownVersion = juce::roundToInt (version->load());
     g.setFont (font (11.0f, true));
     g.setColour (colours::textMuted);
     const auto head = [&] (juce::Rectangle<int> r, const juce::String& text) { g.drawFittedText (text, r.withHeight (20).translated (0, -22), juce::Justification::centredLeft, 1, 0.8f); };
@@ -204,15 +204,15 @@ void ModelsView::paint (juce::Graphics& g)
         for (int p = 0; p < kPlaces; ++p)
         {
             const auto& c = r.cells[(std::size_t) p];
-            const bool used = r.task.isEmpty() || (p == (int) Place::Classic) == shownClassic;
+            const bool used = r.task.isEmpty() || (p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01);
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
             g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
         }
     }
     juce::AttributedString words;
     words.setLineSpacing (2.0f);
-    if (shownClassic)
-        words.append ("The networks of version 0.1 are in use: this session was saved with that version, or somebody chose them. Switch them off to use the present ones.\n", font (12.0f, true), colours::warning);
+    if (shownVersion != models::ModelStore::kCurrent)
+        words.append ("The networks and rules of version " + juce::String (shownVersion == models::ModelStore::kVersion01 ? "0.1" : "0.2") + " are in use: this session was saved with that version, or somebody chose them. Set SOUND OF to Current to use the present ones.\n", font (12.0f, true), colours::warning);
     if (! rows.empty())
         words.append (chosen().details, font (12.0f), colours::textSecondary);
     words.draw (g, details.toFloat());
@@ -220,7 +220,7 @@ void ModelsView::paint (juce::Graphics& g)
     {
         g.setFont (font (12.0f));
         g.setColour (colours::textPrimary);
-        g.drawFittedText (message, juce::Rectangle<int> (classic.getRight() + 8, classic.getY(), getWidth() - classic.getRight() - 20, classic.getHeight()), juce::Justification::centredLeft, 1, 0.8f);
+        g.drawFittedText (message, juce::Rectangle<int> (versions.getRight() + 8, versions.getY(), getWidth() - versions.getRight() - 20, versions.getHeight()), juce::Justification::centredLeft, 1, 0.8f);
     }
 }
 

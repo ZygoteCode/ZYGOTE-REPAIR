@@ -36,6 +36,7 @@ struct ImpulseSettings
     double lowHz = 0.0, highHz = 0.0; // detection focus, 0 = off
     bool level = false;      // detect on the level of the focus band instead of the model residual (thumps)
     int levelDelay = 0;      // delay of the focus filters, compensated in that mode
+    bool given = false;      // somebody else finds the events (ImpulseRepair::give): nothing is looked for here
     [[nodiscard]] int lookahead() const noexcept { return maxGap + std::max (order + 8, after) + levelDelay; }
     [[nodiscard]] int latency() const noexcept { return hop + lookahead(); }
 };
@@ -61,6 +62,18 @@ public:
     void configure (const ImpulseSettings& s) noexcept;   // structural and detection settings
     [[nodiscard]] const ImpulseSettings& settings() const noexcept { return set; }
     void update (const ImpulseSettings& s) noexcept;      // detection settings only (sizes unchanged)
+    /** With ImpulseSettings::given: an event to repair. start: number of the sample since reset(), as it came in. It has to be told before the step that holds
+        it is worked on, that is while fewer than lookahead() - kLead samples have come after it. */
+    void give (int c, std::int64_t start, int length) noexcept
+    {
+        for (auto& g : channel[(std::size_t) c].given)
+            if (g.length == 0)
+            {
+                g = { start, length };
+                return;
+            }
+    }
+    static constexpr int kLead = 48; // samples in front of a given event that the search for its true borders may reach
     /** Where the recording ends, as a share of the sampling rate; 0: it uses the whole band. */
     void setBand (double share) noexcept { band = share; }
 
@@ -93,7 +106,10 @@ public:
                 step (channels);
                 const int period = periodAt (n - done);
                 numEvents = 0;
-                detectAndRepair (channels, period);
+                if (set.given)
+                    repairGiven (channels);
+                else
+                    detectAndRepair (channels, period);
                 for (int e = 0; e < numEvents; ++e)
                     onEvent (events[(std::size_t) e], n - done);
             }
@@ -111,10 +127,17 @@ private:
         double sigma = 0.0, levelScale = 0.0;
         float budget = 0.0f;   // samples that may still be repaired
         int repairedUntil = 0; // index into x: events that start before are already repaired
+        struct Given
+        {
+            std::int64_t start = 0;
+            int length = 0; // 0: this place is free
+        };
+        std::array<Given, 32> given {};
     };
 
     void step (int channels) noexcept;
     void detectAndRepair (int channels, int period) noexcept;
+    void repairGiven (int channels) noexcept;
     double repair (Channel& c, int& start, int& length, float scale, double needed) noexcept;
     double fallback (Channel& c, int start, int length) noexcept;
     void apply (Channel& c, int start, int length) noexcept;
@@ -126,6 +149,7 @@ private:
     ImpulseSettings set;
     double fs = 48000.0;
     int fill = 0, capacity = 0, numEvents = 0;
+    std::int64_t received = 0; // samples in the buffers since reset()
     float repaired = 0.0f;
     bool focus = false, excited = false;
     double band = 0.0;

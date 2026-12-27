@@ -246,7 +246,8 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     const double nearly = std::max (unsure * smoothstep (loud, ZR_TUNED (brLoud0, -13.0), ZR_TUNED (brLoud1, -5.0)), smoothstep (loud, ZR_TUNED (brLoud2, -7.0), ZR_TUNED (brLoud3, -2.0)));
     // Most recordings begin with a breath. Before the first word nobody knows how loud the voice will be: the network alone decides.
     const double alone = 1.0 - smoothstep (probability, ZR_TUNED (brFirst0, 0.45), ZR_TUNED (brFirst1, 0.7));
-    const double doubt = p.choice (Param::Networks) == 1 ? 0.0 : nearly + (1.0 - v.heard) * (alone - nearly);
+    const int version = p.choice (Param::Networks);
+    const double doubt = version == 1 ? 0.0 : (version == 2 ? nearly : nearly + (1.0 - v.heard) * (alone - nearly));
     // To this module whispered words are breaths: it keeps still while somebody whispers.
     const double evidence = probability * (1.0 - doubt) * (1.0 - v.whisper) * smoothstep (v.levelDb, p.get (Param::BreathThreshold) - 3.0, p.get (Param::BreathThreshold) + 1.0);
     const double begin = std::clamp (1.0 - sensitivity, 0.04, 0.96), keep = ZR_TUNED (brKeep, 0.5) * begin;
@@ -382,7 +383,7 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
             const auto slot = (std::size_t) (decided & (std::int64_t) (opinions.size() - 1));
             opinions[slot] = net.now();
             const float later = lag == 0 ? net.now() : net.ahead(), sooner = opinions[(std::size_t) ((decided - lag) & (std::int64_t) (opinions.size() - 1))];
-            const bool open = w.heard < 1.0f && p.choice (Param::Networks) != 1;
+            const bool open = w.heard < 1.0f && p.choice (Param::Networks) == 0;
             decide (w, open ? std::max (later, sooner) : later, centre / hop - lag, context);
         }
         // The same stretch in the module's own signal, when it has already arrived and is still in the line.

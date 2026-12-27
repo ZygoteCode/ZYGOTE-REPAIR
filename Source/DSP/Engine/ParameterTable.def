@@ -23,7 +23,7 @@ ZR_FLOAT  (LaneBlend,        "laneBlend",      "Lane Blend",       Global, 0, 10
 ZR_BOOL   (CeilingOn,        "ceilingOn",      "Ceiling",          Global, 0)
 ZR_FLOAT  (Ceiling,          "ceiling",        "Ceiling Level",    Global, -12, 0, -0.3, 0, Db)
 ZR_CHOICE (Content,          "content",        "Content",          Global, 0, "Voice|Music|Mixed")
-ZR_CHOICE (Networks,         "networks",       "Networks",         Global, 0, "Current|Version 0.1")
+ZR_CHOICE (Networks,         "networks",       "Networks",         Global, 0, "Current|Version 0.1|Version 0.2")
 
 // ---- Shared controls of the twelve modules ------------------------------------------------------------
 ZR_COMMON (Clip,     "clip",     DeClip,       1)
@@ -160,7 +160,7 @@ ZR_CHOICE (MouthEngine,       "mouthEngine",      "Detector",               Mout
 ZR_FLOAT  (MouthSensitivity,  "mouthSensitivity", "Mouth Sensitivity",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthClicks,       "mouthClicks",      "Click Sensitivity",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthSize,         "mouthSize",        "Event Size",             MouthDeClick, 2, 60, 18, 15, Ms)
-ZR_FLOAT  (MouthReduction,    "mouthReduction",   "Mouth Noise Reduction",  MouthDeClick, 0, 40, 24, 0, Db)
+ZR_FLOAT  (MouthReduction,    "mouthReduction",   "Mouth Noise Reduction",  MouthDeClick, 0, 40, 40, 0, Db)
 ZR_FLOAT  (MouthConsonant,    "mouthConsonant",   "Consonant Protection",   MouthDeClick, 0, 100, 60, 0, Percent)
 ZR_FLOAT  (MouthBreath,       "mouthBreath",      "Breath Protection",      MouthDeClick, 0, 100, 50, 0, Percent)
 ZR_FLOAT  (MouthTexture,      "mouthTexture",     "Texture Preservation",   MouthDeClick, 0, 100, 50, 0, Percent)

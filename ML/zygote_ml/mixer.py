@@ -242,13 +242,40 @@ class Mixer:
             self.turn += 24
 
     # ---- material
+    # How loud the noise of a collection can be at most, against the voice, dB: a held note must never pass for it.
+    QUIETER = {"speech": -34, "books": -38, "readers": -34, "singing": -44, "speakers": -36, "bursts": -44}
+
+    def quieted(self, x, most):
+        """Takes the noise of the recording itself out of voices. The studio recordings have it 42 dB below the voice, the worst tenth 37, the readers 48:
+        as a part of the target it taught every network to leave the pauses at -40 dB, and that is what listeners heard. Quieter networks leave -50.
+        The noise of a bin is what its quietest moments hold (they come in every scene); gains fall steeply below four times that, and a frame that holds
+        nothing else falls altogether. most: batch x 1, dB."""
+        n, x = x.shape[1], without_rumble(x)
+        X = self.front.stft(torch.nn.functional.pad(x, (0, SIZE)))
+        P = X.real ** 2 + X.imag ** 2
+        S = torch.nn.functional.avg_pool2d(P[:, None], (7, 5), 1, (3, 2), count_include_pad=False)[:, 0]
+        whole = P.sum(2)
+        top = whole.amax(1, keepdim=True).clamp(min=1e-9)
+        there = whole > top * 1e-8  # digital silence says nothing about the noise
+        few = torch.where(there[:, ::4, None], S[:, ::4], torch.full_like(S[:, ::4], 1e12)).sort(1).values
+        k = (0.08 * there[:, ::4].sum(1)).long().clamp(min=0, max=few.shape[1] - 1)
+        N = 1.64 * few[torch.arange(len(x), device=x.device), k]  # batch x bins; the factor from the quietest twelfth to the mean, measured on noise
+        voice = (whole * (whole > top * 1e-3)).sum(1) / (whole > top * 1e-3).sum(1).clamp(min=1)
+        N = N * (voice * 10 ** (most[:, 0] / 10) / N.sum(1).clamp(min=1e-12)).clamp(max=1)[:, None]
+        r = S / N[:, None].clamp(min=1e-12)
+        g = (r / 4).clamp(max=1) ** 2.5
+        alone = torch.nn.functional.avg_pool1d(r[:, :, 2:256].clamp(max=8).mean(2)[:, None], 5, 1, 2, count_include_pad=False)
+        open_ = torch.nn.functional.max_pool1d(((alone - 1.3) / 0.7).clamp(0, 1), 9, 1, 4)[:, 0]
+        return self.front.istft(X * (g * (0.01 + 0.99 * open_[:, :, None])).clamp(min=3e-3), n)
+
     def voice(self, b, n, singing=0.25, pairs=0.08):
         """A quarter sings: held notes that fade are what a network takes for noise first, and this is a plug-in for music."""
         x = self.spoken(b, n, singing)
         # Laughing, coughing, sighing; where the room is to go they are fewer, because some of them were recorded in one.
-        many = 0.25 if self.task != "reverb" else 0.1
+        # (0.2 had them in a quarter of the scenes, and still took a third of the strong parts of a laugh nobody speaks beside.)
+        many = 0.35 if self.task != "reverb" else 0.12
         if self.more:  # sometimes nobody says a word, and they are all there is
-            some = (self.chance(0.2 * many, b)[:, 0] > 0).nonzero()[:, 0]
+            some = (self.chance(0.3 * many, b)[:, 0] > 0).nonzero()[:, 0]
             if len(some):
                 x = x.index_copy(0, some, self.utterances(len(some), n))
         # Whispering, breathy and robot voices. No collection has them, and to a network that never heard them they are noise.
@@ -287,15 +314,18 @@ class Mixer:
         share = [singing, 0.45 * (1 - singing), 0.2 * (1 - singing) * (self.readers is not None)] if self.more else [singing]
         kind = np.searchsorted(np.cumsum(share), self.speech.rng.random(b), side="right")
         x = varied([(p, int((kind == i).sum())) for i, p in enumerate(pools) if p is not None], n, self.g)
+        names = ("singing", "books", "readers", "speech") if self.more else ("singing", "speech")
+        most = torch.cat([torch.full((int((kind == i).sum()), 1), float(self.QUIETER[names[i]]), device=self.device) for i, p in enumerate(pools) if p is not None])
+        x = self.quieted(x, most)
         return x[torch.randperm(b, device=self.device, generator=self.g)]
 
     def utterances(self, b, n):
         """Laughing, crying, coughing, sighing: clips from Freesound, which hold all kinds, and bursts of more than two hundred people, which hold many voices.
         With the first ones alone, 832 clips, every network took a long laugh of a person it had not heard for noise."""
-        if self.outcries is None:
-            return self.speakers.varied(b, n, self.g)
-        k = int((self.speakers.rng.random(b) < 0.4).sum())
-        return varied([(self.speakers, k), (self.outcries, b - k)], n, self.g)[torch.randperm(b, device=self.device, generator=self.g)]
+        k = b if self.outcries is None else int((self.speakers.rng.random(b) < 0.4).sum())
+        x = varied([(self.speakers, k)] + ([(self.outcries, b - k)] if self.outcries is not None else []), n, self.g)
+        most = torch.cat([torch.full((c, 1), float(self.QUIETER[q]), device=self.device) for q, c in (("speakers", k), ("bursts", b - k))])
+        return self.quieted(x, most)[torch.randperm(b, device=self.device, generator=self.g)]
 
     def uttering(self, x):
         """Sounds of a speaker that are no words, one or two in a scene, in the same room as the voice, and where they are (0 to 1)."""
@@ -473,8 +503,9 @@ class Mixer:
         x = self.colour(x, 6.0)
         return x / x.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5)
 
-    def responses(self, b, early=0.05, measured=0.45, longest=1.6):
-        """(response, its first 50 ms): measured or computed rooms, and noise with frequency-dependent decay."""
+    def responses(self, b, early=0.05, measured=0.45, longest=1.6, dying=0.0):
+        """(response, its first 50 ms): measured or computed rooms, and noise with frequency-dependent decay. dying: instead of a cut after 50 ms the room of
+        the target falls by 60 dB within so many seconds."""
         measured = 0.75 if self.more else measured
         n = self.rooms.shape[1]
         t = torch.arange(n, device=self.device) / FS
@@ -496,7 +527,10 @@ class Mixer:
         m[:, 48 + 120:] *= 10 ** (self.u(-12, 6, b, 1) / 20)
         h = torch.where(self.chance(measured, b) > 0, m, h)
         e = h.clone()
-        e[:, 48 + int(early * FS):] = 0
+        if dying:
+            e = e * 10 ** (-3 * (torch.arange(n, device=self.device) - 48).clamp(min=0) / FS / dying)
+        else:
+            e[:, 48 + int(early * FS):] = 0
         return h, e
 
     def level(self, mix, target):
@@ -547,29 +581,63 @@ class Mixer:
         return torch.where(self.chance(0.15, len(first)) > 0, came, first), target, came
 
     def make_clip(self, b, n):
-        return self.paired(b, n)
+        """One in eight was never cut: a network that may change every sample has to know what a good recording is."""
+        first, target, came = self.paired(b, n)
+        good = self.chance(0.125, b) > 0
+        return torch.where(good, target, first), target, torch.where(good, target, came)
 
     def raw_clip(self, b, n):
-        """(clipped, whole). Half of the recordings are cut a little, some brutally; one in seven has soft corners."""
+        """(overdriven, whole), as recordings are met. A curve bends the voice: hard like a converter, soft like a preamplifier, or anything between them, on both sides
+        alike, unevenly, or on one side only. Then it goes on through a chain, and that is what 0.2 had never heard: after nothing but a high-pass at 80 Hz not one
+        plateau is flat, and De-Clip did nothing at all. The target goes through the same chain, but for the curve. (Encoders: pairs.py.)"""
         s = self.voice(b, n, 0.2, 0.04)
         s = s + self.sounds(b, n) * loudness(s)[:, None] * 10 ** (-self.u(22, 60, b, 1) / 20) * self.chance(0.6, b)
         s, = self.limited(s)
         s = s / s.abs().amax(1, keepdim=True).clamp(min=1e-5)
         want = self.u(1.5, 22, b, 1)  # ratio of the voice to what is cut off, dB
-        lo, hi = torch.zeros(b, 1, device=self.device), torch.ones(b, 1, device=self.device)
+        hard = self.chance(0.55, b) > 0
+        knee = 2 ** self.u(0.6, 4.0, b, 1)  # 1.5 (tape) to 16 (nearly hard)
+        kind = self.u(0, 1, b, 1)
+        side = torch.where(kind < 0.15, self.u(1.0, 2.0, b, 1), torch.where(kind < 0.27, torch.full((b, 1), 1e3, device=self.device), torch.ones(b, 1, device=self.device)))  # the lower side against the upper one
+        lean = self.u(-0.15, 0.15, b, 1) * self.chance(0.15, b)  # an offset in front of the curve
+
+        def bent(t):
+            x = s + lean
+            top = torch.where(x > 0, t, t * side)
+            soft = x / (1 + (x.abs() / top) ** knee) ** (1 / knee)
+            return torch.where(hard, torch.minimum(torch.maximum(x, -t * side), t), soft) - lean
+        lo, hi = torch.full((b, 1), 1e-3, device=self.device), torch.full((b, 1), 4.0, device=self.device)
         for _ in range(18):
-            t = 0.5 * (lo + hi)
-            r = 10 * torch.log10(s.pow(2).sum(1, keepdim=True) / (torch.relu(s.abs() - t).pow(2).sum(1, keepdim=True) + 1e-12))
+            t = torch.sqrt(lo * hi)
+            y = bent(t)
+            g = (y * s).sum(1, keepdim=True) / y.pow(2).sum(1, keepdim=True).clamp(min=1e-9)  # a soft curve makes everything a little quieter: that is no distortion
+            r = 10 * torch.log10(s.pow(2).sum(1, keepdim=True) / ((g * y - s).pow(2).sum(1, keepdim=True) + 1e-9))
+            r = torch.where(hard, 10 * torch.log10(s.pow(2).sum(1, keepdim=True) / ((y - s).pow(2).sum(1, keepdim=True) + 1e-9)), r)
             lo, hi = torch.where(r < want, t, lo), torch.where(r < want, hi, t)
-        # Many clipped recordings are cut on one side only, or at different heights.
-        other = torch.where(self.chance(0.15, b) > 0, t * self.u(1.0, 2.0, b, 1), t)
-        x = torch.minimum(torch.maximum(s, -other), t)
-        g = 0.7 * 10 ** (self.u(-14, 0, b, 1) / 20)  # with room above the peaks for a reconstruction that goes too far
+        x = bent(t)
+        # The chain behind it, for both.
+        cut = self.chance(0.5, b) * 10 ** self.u(1.15, 2.15, b, 1)  # high-pass from 14 to 140 Hz, of first or second order, with its phase
+        order = torch.where(self.chance(0.6, b) > 0, 2, 1)
+        f = torch.linspace(0, FS / 2, n // 2 + 1, device=self.device)[None].clamp(min=0.01)
+        z = 1j * f / cut.clamp(min=1e-3)
+        H = torch.where(cut > 0, torch.where(order == 2, z ** 2 / (z ** 2 + 1.4142 * z + 1), z / (z + 1)), torch.ones_like(z))
+        x, s = (torch.fft.irfft(torch.fft.rfft(v) * H, n) for v in (x, s))
+        some = (self.chance(0.25, b)[:, 0] > 0).nonzero()[:, 0]  # another rate, another microphone cable: no highs behind the curve
+        if len(some):
+            k = torch.arange(-255, 256, device=self.device)[None]
+            c = 2 * 10 ** self.u(3.85, 4.32, len(some), 1) / FS  # 7 to 21 kHz
+            h = c * torch.sinc(c * k) * torch.blackman_window(511, periodic=False, device=self.device)
+            x, s = (v.index_copy(0, some, convolve(torch.nn.functional.pad(v[some], (0, 255)), h)[:, 255:]) for v in (x, s))
+        x = x + self.n(b, n) * 10 ** (self.u(-75, -50, b, 1) / 20) * self.chance(0.25, b)
+        top = torch.maximum(x.abs().amax(1, keepdim=True), s.abs().amax(1, keepdim=True)).clamp(min=1e-5)
+        g = 0.8 / top * 10 ** (self.u(-14, 0, b, 1) / 20)  # with room above the peaks for a reconstruction that goes too far
         return x * g, s * g
 
     def raw_reverb(self, b, n):
         s = self.voice(b, n)
-        h, e = self.responses(b)
+        # What a listener calls dry (judged by a model of listeners' votes on 14 voices in measured rooms, 1 to 5): the voice itself 4.30, the room dying within
+        # 20 ms 4.25, 50 ms 4.18, 100 ms 3.89, 300 ms 3.11; the first 50 ms kept as they are, which was the target until 0.2: 2.59, and the whole room 2.46.
+        h, e = self.responses(b, dying=0.05)
         dry = self.chance(0.12, b)
         wet, near = convolve(s, h), convolve(s, e)
         wet = torch.where(dry > 0, s, wet)

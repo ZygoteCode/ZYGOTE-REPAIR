@@ -1,13 +1,14 @@
 #pragma once
 
 #include "Models/ModelStore.h"
+#include "UI/Controls.h"
 #include "UI/Theme.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace zygote::ui
 {
-/** The networks of the plug-in: one row per task, with a network for each quality and the one of version 0.1; where each comes from
+/** The networks of the plug-in: one row per task, with a network for each quality and the one of version 0.1 (those of 0.2 look the same and are not listed); where each comes from
     and how it was checked. A newer version can be installed from a file, and the built-in one restored. */
 class ModelsView final : public juce::Component
 {
@@ -42,10 +43,10 @@ private:
     models::ModelStore& store;
     std::vector<Row> rows;
     int row = 0, place = 1, seen = -1, rowHeight = 26;
-    bool shownClassic = false;
+    int shownVersion = 0;
+    std::atomic<float>* version = nullptr;
     juce::Rectangle<int> table, details;
-    juce::ToggleButton classic { "NETWORKS OF VERSION 0.1" };
-    juce::AudioProcessorValueTreeState::ButtonAttachment classicAttachment;
+    ChoiceBox versions;
     juce::TextButton install { "INSTALL A MODEL..." }, restore { "BUILT-IN VERSION" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String message;

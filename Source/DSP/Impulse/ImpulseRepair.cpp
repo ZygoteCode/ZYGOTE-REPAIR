@@ -47,8 +47,10 @@ void ImpulseRepair::reset() noexcept
         c.repairedUntil = 0;
         c.budget = 0.0f;
         c.levelScale = 0.0;
+        c.given = {};
     }
     fill = 0;
+    received = 0;
     repaired = 0.0f;
 }
 
@@ -84,6 +86,7 @@ void ImpulseRepair::update (const ImpulseSettings& s) noexcept
 void ImpulseRepair::step (int channels) noexcept
 {
     const int size = total(), hop = set.hop, keep = size - hop;
+    received += hop;
     for (int k = 0; k < channels; ++k)
     {
         auto& c = channel[(std::size_t) k];
@@ -373,6 +376,46 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
         std::copy (c.x.begin() + begin, c.x.begin() + end, c.output.begin());
         for (int i = 0; i < hop; ++i)
             c.listen[(std::size_t) i] = c.e[(std::size_t) (begin + i)];
+    }
+    repaired = (float) repairedSamples / (float) (hop * std::max (1, channels));
+}
+
+/** The step with events that were given: no model of every step, no residuals, nothing to find. */
+void ImpulseRepair::repairGiven (int channels) noexcept
+{
+    const int size = total(), hop = set.hop, begin = set.history + set.window, end = begin + hop;
+    int repairedSamples = 0;
+    for (int k = 0; k < channels; ++k)
+    {
+        auto& c = channel[(std::size_t) k];
+        // The earliest one first: what is repaired is known ground for the next.
+        for (;;)
+        {
+            Channel::Given* first = nullptr;
+            for (auto& g : c.given)
+                if (g.length > 0 && g.start - (received - size) < end + kLead && (first == nullptr || g.start < first->start))
+                    first = &g;
+            if (first == nullptr)
+                break;
+            const int at = (int) std::max<std::int64_t> (first->start - (received - size), 0);
+            c.repairedUntil = std::max (c.repairedUntil, begin); // what is out is out
+            int start = std::max (at, c.repairedUntil), length = std::min (at + first->length - start, set.maxGap);
+            first->length = 0;
+            if (length < 3 || numEvents >= kMaxEvents || start + length + 8 >= size)
+                continue;
+            if (! models[(std::size_t) k].estimate (c.x.data() + size - set.window, set.window, set.order, 1.0e-7))
+                continue; // silence
+            standsOut = 1.0e9f;
+            if (const double evidence = repair (c, start, length, 0.0f, ZR_TUNED (givenEvidence, 0)); evidence > 0.0)
+            {
+                events[(std::size_t) numEvents++] = { start - begin, length, k, 1.0f, (float) evidence };
+                repairedSamples += length;
+                c.repairedUntil = std::max (c.repairedUntil, start + length);
+            }
+        }
+        std::copy (c.x.begin() + begin, c.x.begin() + end, c.output.begin());
+        for (int i = 0; i < hop; ++i)
+            c.listen[(std::size_t) i] = 0.0f;
     }
     repaired = (float) repairedSamples / (float) (hop * std::max (1, channels));
 }

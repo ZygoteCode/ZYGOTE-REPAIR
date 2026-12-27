@@ -32,7 +32,7 @@ constexpr Entry kHelp[] = {
     { Param::CeilingOn, "Peak limiter at the output: rebuilt peaks can exceed the original level." },
     { Param::Ceiling, "Highest output level when the ceiling is on." },
     { Param::Content, "What is being repaired. The networks know voices: with Music or Mixed the signal processing works in their place, except in De-Reverb, which has a network for instruments. Voice allows faster noise tracking. With Music and Mixed held notes count neither as noise nor as reverberation. De-Wind, De-Plosive and De-Breath listen for a voice: they take a kick drum for wind." },
-    { Param::Networks, "Current: a network of its own for every quality. Version 0.1: the networks of that version, for sessions that have to sound exactly as they did. Sessions saved with it keep them until you switch." },
+    { Param::Networks, "Current: what this version can do. Version 0.2 and Version 0.1: the networks and the rules of those versions, for sessions that have to sound exactly as they did. Sessions saved with them keep them until you switch." },
 
     // ---- De-Clip
     { Param::ClipShape, "Flat Peaks: cut off at one level (converters, digital overload). Rounded Peaks: pressed together by tape, tubes or a soft limiter; the curve is undone without latency." },
@@ -151,7 +151,7 @@ constexpr Entry kHelp[] = {
     { Param::ReverbArtifact, "Smoother gains: less watery, slightly more room." },
 
     // ---- Mouth De-Click
-    { Param::MouthEngine, "Neural: a small network finds the clicks, the signal processing lowers them, some ms of latency. Neural Repair: a large network says what the voice was like without them, also in a room, 32 ms; in Live the small one works in its place. DSP: rules on level and duration." },
+    { Param::MouthEngine, "Neural Repair: a small network finds the clicks, and the samples there are rebuilt from the voice around them; 24 ms, in Live 14. Neural: the clicks are only made quieter, some ms of latency. DSP: rules on level and duration, no network." },
     { Param::MouthSensitivity, "How weak a smack of the lips or the tongue may be to be found." },
     { Param::MouthClicks, "How weak the shortest clicks may be to be found." },
     { Param::MouthSize, "Longest event that is treated." },

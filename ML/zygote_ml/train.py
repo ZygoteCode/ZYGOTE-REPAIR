@@ -24,7 +24,8 @@ import numpy as np
 import torch
 
 from . import guard, nets
-from .chain import LOW, Chain, cut_off, first_tap, unclipped
+from .chain import LOW, Chain, cut_off, intact, reach, unclipped
+from .critic import Critic
 from .ear import Ear, score
 from .features import HOP, SIZE, exponential
 from .losses import Resolutions
@@ -138,12 +139,14 @@ class Scene:
         self.features, self.low, self.top = torch.cat(f), torch.cat(low), torch.cat(top)
         self.scale = 30.0 / mix.pow(2).mean(1, keepdim=True).sqrt().clamp(min=1e-5) * math.sqrt(0.75)
         self.usual = target.pow(2).mean(1).clamp(min=1e-10)
+        self.loudest = (self.top[:, None] * 2 * SIZE * self.scale ** 2).clamp(min=1e-6)  # top on the scale on which the losses work (losses.py)
         short = lambda v: (v * 32767).round().clamp(-32767, 32767).to(torch.int16)
         self.mix, self.target, self.other = short(mix), short(target), short(more[0]) if more else None
-        self.cut = cut_off(self.mix.float(), self.other.float()) if mixer.task == "clip" else None  # of a clipped recording only these samples change
+        self.cut = cut_off(self.mix.float(), self.other.float()) if mixer.task == "clip" else None  # where the plateaus are intact only these samples change
+        self.whole = None if self.cut is None else intact(self.cut, self.other.float())
 
     def to(self, device):
-        for k in ("features", "low", "top", "scale", "usual", "mix", "target", "other", "cut"):
+        for k in ("features", "low", "top", "scale", "usual", "loudest", "mix", "target", "other", "cut", "whole"):
             if getattr(self, k) is not None:
                 setattr(self, k, getattr(self, k).to(device))
         return self
@@ -163,7 +166,7 @@ class Scene:
         lo = SIZE if self.at else max(SIZE, (WARM + self.delay) * HOP)
         hi = min(self.count * HOP, self.target.shape[1] - o)
         cut = lambda v: v[:, o + lo: o + hi].float() / 32767
-        return cut(self.target), slice(lo, hi), None if self.cut is None else (self.cut[:, o + lo: o + hi], cut(self.other))
+        return cut(self.target), slice(lo, hi), None if self.cut is None else (self.cut[:, o + lo: o + hi], cut(self.other), self.whole)
 
 
 def begun(name, known):
@@ -183,10 +186,11 @@ def optimisers(net, a, device):
     for old in ((True, False) if a.known else (None,)):
         mine = [(n, p) for n, p in net.named_parameters() if old is None or begun(n, a.known) == old]
         calm = a.calm if old else 1.0
-        out.append(torch.optim.AdamW([p for n, p in mine if not matrix(n, p)], a.lr, (0.9, 0.98), weight_decay=0.01, fused=device.type == "cuda"))
-        out[-1].param_groups[0]["times"] = calm
-        if a.muon:
-            out.append(Muon([(n, p) for n, p in mine if matrix(n, p)], a.lr * a.muon))
+        if some := [p for n, p in mine if not matrix(n, p)]:
+            out.append(torch.optim.AdamW(some, a.lr, (0.9, 0.98), weight_decay=0.01, fused=device.type == "cuda"))
+            out[-1].param_groups[0]["times"] = calm
+        if some := [(n, p) for n, p in mine if matrix(n, p)]:
+            out.append(Muon(some, a.lr * a.muon))
             out[-1].param_groups[0]["times"] = a.muon * calm
     return out
 
@@ -204,10 +208,10 @@ class Trainer:
         torch.manual_seed(a.seed)
         self.chain = Chain(self.dev, a.live)
         extra = 2 * Mixer.MORE.get(a.task, 0)
-        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain, heights=a.heights, tops=a.tops, phases=a.phases, rotor=a.rotor, pitch=a.pitch, add=a.add, untouched=a.untouched).to(self.dev)
+        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain, heights=a.heights, tops=a.tops, phases=a.phases, rotor=a.rotor, pitch=a.pitch, add=a.add, untouched=a.untouched, law=a.law).to(self.dev)
         self.inputs = dict(heights=a.heights, phases=a.phases, pitch=a.pitch)
         self.delay = self.net.delay
-        self.before = first_tap(self.delay, self.net.ORDER) + self.net.ORDER - 1 + a.rotor
+        self.before = reach(self.net)
         self.mean = nets.build(self.net.config).to(self.dev)
         if a.init:
             first = torch.load(RUNS / a.init / "best.pt", map_location=self.dev, weights_only=True)
@@ -225,7 +229,7 @@ class Trainer:
             for o, v in zip(self.opts, s["opt"] if isinstance(s["opt"], list) else [s["opt"]]):
                 o.load_state_dict(v)
             self.step, self.spent, self.best = (s[k] for k in ("step", "spent", "best"))
-            if s.get("weights", [0.0, 0.25]) != [a.ear, a.clear]:
+            if s.get("weights", [0.0, 0.25]) != self.weights():
                 self.best = 1e9  # another sum: the old figure says nothing about it
             print(f"continuing at step {self.step}, {self.spent / 60:.1f} min spent", flush=True)
         self.train_mix = Mixer(a.task, "train", self.dev, a.seed + self.step, ahead=True, live=a.live)
@@ -234,10 +238,19 @@ class Trainer:
             self.valid = [Scene(valid_mix, self.chain, 8, self.delay, a.pace, **self.inputs).to("cpu") for _ in range(4)]  # in pieces of 512 frames, whatever the training reads
         del valid_mix
         torch.cuda.empty_cache()
-        self.measure, self.ear = Resolutions(self.dev, a.keep), Ear(self.dev)
+        self.measure, self.ear = Resolutions(self.dev, a.keep, self.chain.front.gather), Ear(self.dev)
         self.groups, self.turn = [None] * GROUPS, 0
+        self.critic, self.judged = Critic(self.dev) if a.critic else None, [0.0, 0.0]
+        if self.critic is not None and state.exists() and not a.fresh and "critic" in s:
+            self.critic.load_state_dict(s["critic"][0])
+            self.critic.step.load_state_dict(s["critic"][1])
         (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "live": a.live, "parameters": nets.count(self.net), "operations": nets.operations(self.net),
                                                           "arguments": vars(a), "data": self.train_mix.sources()}, indent=1))
+
+    def weights(self):
+        """What the figure of the validation is made of."""
+        a = self.a
+        return [a.ear, a.clear] + ([a.haze, a.holes, a.parts, a.keep, a.ratio, a.event] if a.haze or a.holes or a.parts or a.event else [])
 
     def scene(self):
         """The next piece in turn; a set of scenes that is read to its end is replaced."""
@@ -268,41 +281,80 @@ class Trainer:
             g, p, q, share, rest, state = net(x, low, scene.state, True)
         scene.state = [[v.detach() for v in b] for b in state]
         scene.at += 1
-        g, p, q, rest = g.float(), p.float(), q.float(), None if rest is None else rest.float()
+        g, p, q, rest = (None if v is None else v.float() for v in (g, p, q, rest))
         # Bands that carry nothing in either signal teach nothing.
         weight = (m[:, first:] > 1e-11).float() * (0.3 + 0.7 * torch.clamp(torch.log10(m[:, first:].clamp(min=1e-11) / 1e-11) / 5, 0, 1))
         d = g[:, first:].clamp(min=1e-4) ** 0.5 - want[:, first:].clamp(min=1e-4) ** 0.5
         bands = ((d ** 2 + 8 * d ** 4) * weight).sum() / weight.sum().clamp(min=1)
         turn = self.chain.turns(X, scene.count, self.before, delay, net.ORDER) if self.a.rotor else 0
-        Y = self.chain.apply(X, g, q, self.before, delay, other, share.float(), turn, self.a.add, rest)
-        parts = self.parts(Y, self.chain.apply(wanted, g, q, self.before, delay, None, None, turn, 0, rest), wanted[:, here], scene, first) if self.a.parts and other is None and not self.a.add else 0.0
+        Y = self.chain.apply(X, g, q, self.before, delay, other, share.float(), turn, self.a.add, rest, net.law)
+        parts = self.parts(Y, self.chain.apply(wanted, g, q, self.before, delay, None, None, turn, 0, rest, net.law), wanted[:, here], scene, first) if self.a.parts and other is None and not self.a.add else 0.0
         y = self.chain.sound(Y)[:, whole]
         if known is not None:
             y = unclipped(y, *known)
-        spectrum, clear, error = self.measure(y, s, scene.scale, scene.usual)
+        spectrum, clear, error, haze, holes = self.measure(y, s, scene.scale, scene.usual, scene.loudest)
         heard = (4.5 - score(*self.ear(y, s, 1 / scene.usual[:, None].sqrt()))).mean() if self.a.ear else torch.zeros((), device=self.dev)
         # Presence: a voice in this frame.
+        event = torch.zeros((), device=self.dev)
         if self.a.task == "mouth":  # a click in this frame, loud enough to matter
-            defect = (X[:, here] - frames(scene.target)[:, here]).abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE)
-            there = ((defect > scene.top[:, None] * 2e-6 * SIZE) & (defect > 1e-2 * frames(scene.target)[:, here].abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE))).float()[:, first:]
+            defect = (X[:, here] - wanted[:, here]).abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE)
+            there = ((defect > scene.top[:, None] * 2e-6 * SIZE) & (defect > 1e-2 * wanted[:, here].abs().pow(2)[:, :, 17:].sum(2) / (SIZE * SIZE))).float()[:, first:]
+            if self.a.event:
+                # Clicks fill less than a hundredth of the time: in every mean over the time the best a network can do is next to nothing, and that is what the network
+                # of 0.2 did (it took 2 dB off them; an ideal gain through the same window takes 7). Here every moment with a click counts the same, however quiet,
+                # and what counts is the share of it that is left.
+                left = (Y[:, ::self.chain.every] - wanted[:, here]).abs().pow(2)[:, first:, 17:].sum(2) / (SIZE * SIZE)
+                share_ = (left + 1e-12) / (defect[:, first:] + 1e-12)
+                event = ((torch.log10(share_.clamp(max=10) + 0.003) + 2.5) / 2.5 * there).sum() / there.sum().clamp(min=1)
         else:
             there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
-        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + 0.05 * seen + self.a.parts * parts
-        return (total, bands, spectrum, clear, seen, 10 * error, heard) if details else total
+        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.event * event
+        if self.critic is not None and not details:
+            total = total + self.criticised(y, s, scene, spectrum)
+        return (total, bands, spectrum, clear, seen, 10 * error, heard, 10 * haze, 10 * holes) if details else total
+
+    def criticised(self, y, s, scene, spectrum):
+        """The part of the loss that comes from the critic, from one second of every scene. First it learns alone for --alone steps, then its share grows over as many.
+        That share is one of slopes, not of losses: at the finished sound the critic pulls with --critic times the strength of the comparison with the true voice."""
+        n, a = 48000, self.a
+        k = 1 / scene.usual[:, None].sqrt()
+        at = [int(v) for v in torch.randint(0, max(1, y.shape[1] - n), (len(y),))]
+        there = [i for i in range(len(y)) if float(s[i, at[i]: at[i] + n].pow(2).mean()) > 0.02 * float(scene.usual[i])]
+        if len(there) < 2:
+            return y.new_zeros(())
+        cut = lambda v: torch.stack([(v[i] * k[i])[at[i]: at[i] + n] for i in there]).clamp(-20, 20)
+        real, answer = cut(s), cut(y)
+        with torch.enable_grad():
+            self.judged[0] = self.critic.learn(real, answer)
+        grown = min(1.0, max(0.0, (self.step - a.alone) / max(1, a.alone)))
+        if not grown:
+            return y.new_zeros(())
+        for p in self.critic.parameters():
+            p.requires_grad_(False)
+        against, apart = self.critic.judge(real, answer)
+        for p in self.critic.parameters():
+            p.requires_grad_(True)
+        self.judged[1] = float(apart.detach())
+        g, = torch.autograd.grad(against + 2 * apart, y, retain_graph=True)
+        r, = torch.autograd.grad(spectrum, y, retain_graph=True)
+        size = lambda v: v.pow(2).sum(1, keepdim=True).sqrt()
+        g = g * (size(r) / size(g).clamp(min=1e-20)).clamp(max=1e6)
+        return (y * (g * a.critic * grown).detach()).sum()
 
     def parts(self, Y, voice, S, scene, first):
         """What the filter makes of the voice alone and of the defect alone (Xu, Elshamy, Zhao, Fingscheidt 2021): a filter is linear, so its answer
         is the sum of both. Compared as a sum, noise that got through can stand in for voice that did not."""
         k = (scene.scale / math.sqrt(SIZE / 2))[:, :, None]
         a, b, s = (((v * k)[:, first * self.chain.every:].abs() + 1e-6) ** 0.3 for v in (voice, Y - voice, S))
-        return ((a - s) ** 2).mean() + 0.5 * (b ** 2).mean()
+        even = self.measure.weights[1]
+        return (((a - s) ** 2 + self.a.rest * b ** 2) @ even).mean() / len(even)
 
     @torch.no_grad()
     def check(self):
         """Mean over the pieces of the validation scenes after the first one."""
-        out = torch.zeros(7, device=self.dev)
+        out = torch.zeros(9, device=self.dev)
         self.mean.eval()
         for s in self.valid:
             s.to(self.dev)
@@ -318,7 +370,8 @@ class Trainer:
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "weights": [self.a.ear, self.a.clear], "config": self.net.config, "live": self.a.live}, t)
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "weights": self.weights(), "config": self.net.config, "live": self.a.live, "generation": 3,
+                    **({"critic": [self.critic.state_dict(), self.critic.step.state_dict()]} if self.critic is not None and name == "last.pt" else {})}, t)
         for wait in (0.2, 1, 5, 20, 60, 0):  # somebody may be reading the old one: a virus scanner, a program that judges it
             try:
                 t.replace(self.dir / name)
@@ -348,7 +401,7 @@ class Trainer:
             v = self.check()
             self.best = v[0]
             self.save("best.pt")
-            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f})"
+            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} dB)"
             print(line, flush=True)
             log.write(line + "\n")
             since = time.time()
@@ -397,10 +450,12 @@ class Trainer:
                 self.train_mix.renew()
             if self.step % a.every == 0 or self.step == a.steps or self.spent >= a.minutes * 60:
                 v = self.check()
-                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f}) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
+                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} dB) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
                 line += f" gradient {np.median(norms) if norms else 0:.2f} ({100 * cut / count:.0f} % cut)"
+                if self.critic is not None:
+                    line += f" critic right in {100 * self.critic.wins:.0f} %, sees {self.judged[1]:.2f}"
                 cut = 0
                 if v[0] < self.best:
                     self.best = v[0]
@@ -437,6 +492,10 @@ def arguments():
     p.add_argument("--untouched", type=int, default=0, help="1: the network says of every band how much of it passes as it came")
     p.add_argument("--pitch", type=int, default=0, help="1: every part of the network hears a picture of the pitch")
     p.add_argument("--rotor", type=int, default=0, help="1: the filter turns with the voice")
+    p.add_argument("--law", type=int, default=0, help="1: small gains close altogether (chain.py)")
+    p.add_argument("--haze", type=float, default=0.0, help="weight of what is heard and should not be there, in bels (losses.py)")
+    p.add_argument("--event", type=float, default=0.0, help="weight of what is left of every moment with a defect (mouth)")
+    p.add_argument("--holes", type=float, default=0.0, help="weight of what should be heard and is missing, in bels")
     p.add_argument("--heights", type=int, default=0, help="1: the network also hears how far every low bin stands above its own floor")
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--until", type=float, default=0, help="pause after so many minutes of the schedule: to compare two ways of training")
@@ -456,8 +515,11 @@ def arguments():
     p.add_argument("--full", type=float, default=1 / 3, help="share of the time at full rate")
     p.add_argument("--clear", type=float, default=0.25, help="weight of the loss of intelligibility")
     p.add_argument("--parts", type=float, default=0.0, help="weight of what the filter does to the voice alone and to the defect alone")
+    p.add_argument("--rest", type=float, default=0.5, help="with --parts: how much the defect alone counts against the voice alone")
     p.add_argument("--keep", type=float, default=0.6, help="weight of the voice that is lost")
     p.add_argument("--ear", type=float, default=0.0, help="weight of the disturbance that is heard (ear.py)")
+    p.add_argument("--critic", type=float, default=0.0, help="share of a critic (critic.py) in the slopes at the finished sound, against the comparison with the voice; 0: none")
+    p.add_argument("--alone", type=int, default=300, help="steps the critic learns before it counts, and over which its share grows")
     p.add_argument("--memory", type=float, default=4.6, help="GB of the graphics card at most")
     p.add_argument("--tag", default="")
     p.add_argument("--fresh", action="store_true")

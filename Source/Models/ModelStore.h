@@ -27,7 +27,7 @@ struct Entry
     Place place = Place::Balanced;
     juce::String task, name, version, licence, data, rooms, hash, benchmark, error; // error: why a file was refused
     juce::String modules;                                                            // who uses it
-    int parameters = 0, bytes = 0, steps = 0;
+    int parameters = 0, bytes = 0, steps = 0, generation = 0; // NetworkModel::generation
     double minutes = 0.0;
     bool installed = false; // a file of the user replaces the built-in version
     std::shared_ptr<const repair::NetworkModel> weights;
@@ -35,8 +35,8 @@ struct Entry
 };
 
 /** The networks of the plug-in (ZAME): built into the binary, and optionally newer versions from files. Read once per process and
-    shared by all instances. Every task has a network for each quality, and the one of version 0.1, so that sessions saved with
-    that version sound the same. A model is used only after its hash, its structure and its own test frames have been checked;
+    shared by all instances. Every task has a network for each quality; those of versions 0.1 and 0.2 are there as well, so that sessions saved with
+    them sound the same. A model is used only after its hash, its structure and its own test frames have been checked;
     a refused file never replaces a working model, and the built-in version can be restored at any time.
 
     Message thread only; the audio thread sees weights through RepairEngine::setNetwork. */
@@ -46,8 +46,9 @@ public:
     ModelStore();
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return list; }
-    /** Weights for every module that has a network. classic: those of version 0.1. */
-    [[nodiscard]] std::array<repair::NetworkSet, repair::kNumModules> networks (bool classic) const;
+    /** Weights for every module that has a network. version: a value of Param::Networks (0 those of today, 1 and 2 those of versions 0.1 and 0.2). */
+    [[nodiscard]] std::array<repair::NetworkSet, repair::kNumModules> networks (int version) const;
+    static constexpr int kCurrent = 0, kVersion01 = 1, kVersion02 = 2;
 
     /** Checks a file and, if it is sound, uses it from now on instead of the built-in version of the same task and place. */
     juce::Result install (const juce::File& file);
@@ -65,7 +66,7 @@ private:
     [[nodiscard]] static juce::File fileOf (const juce::String& task, Place place);
     void refresh();
 
-    std::vector<Entry> builtIn, list;
+    std::vector<Entry> builtIn, list, before; // before: what version 0.2 had, where there is something newer now
     std::atomic<int> changes { 0 };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModelStore)
 };

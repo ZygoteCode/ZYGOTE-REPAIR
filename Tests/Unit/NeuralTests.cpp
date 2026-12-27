@@ -1100,7 +1100,7 @@ TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, a
     const auto clean = voice (n, fs);
     const auto run = [&] (float presence, float gain, int& latency) {
         RepairEngine engine;
-        engine.setParameters (with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, 40 } }));
+        engine.setParameters (with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, 40 }, { Param::Networks, 2 } })); // since 0.3 it works in another way
         engine.prepare (fs, 512);
         engine.setNetwork (ModuleId::MouthDeClick, constantNetwork (gain, presence));
         engine.applyNow();
@@ -1182,10 +1182,10 @@ TEST_CASE ("Controls that are dimmed have no effect beside a network either", "[
                            Case { ModuleId::MouthDeClick, Param::MouthOn, Param::MouthEngine, 2, false } })
         for (const int quality : { 0, 1 })
             for (const int content : { 0, 1 })
-                for (const int before : { 0, 1 })
+                for (const int before : { 0, 1, 2 })
                 {
-                    if (before == 1 && (c.module == ModuleId::DeClip || c.module == ModuleId::MouthDeClick))
-                        continue; // version 0.1 had no networks for them
+                    if ((before == 1 && (c.module == ModuleId::DeClip || c.module == ModuleId::MouthDeClick)) || (before == 2 && c.module != ModuleId::MouthDeClick))
+                        continue; // version 0.1 had no networks for them; from 0.2 to 0.3 the controls in use differ in one module only
                     const auto run = [&] (const ParamSet& p) {
                         RepairEngine e;
                         e.setParameters (p);

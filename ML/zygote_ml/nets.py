@@ -137,10 +137,12 @@ class Grid(nn.Module):
 
     untouched: one more value per band, the share of the recording that passes as it came. A filter whose coefficients come out of a network is never
     exactly `take the frame as it is`: on recordings that were good already every network left an error 23 to 25 dB below the voice, however long
-    it had been trained. Now that error is multiplied by what is not passed."""
+    it had been trained. Now that error is multiplied by what is not passed.
+
+    law: what the gain of a band lets through below -10 dB falls three times as fast (chain.py)."""
     LOW, ORDER = 128, 5
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0, law=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
@@ -163,6 +165,7 @@ class Grid(nn.Module):
         base = self.LOW * self.channels * times
         self.pitch = pitch  # every part also hears the picture of the pitch (features.py)
         n = base + pace * 3 * BANDS + pitch * PITCHES + 1
+        self.law = law
         mask = torch.zeros(k, n)
         from .features import centres
         c = centres()
@@ -177,7 +180,9 @@ class Grid(nn.Module):
         for i, g in enumerate(self.groups):
             for b in range(max(0, g[0] - 1), min(BANDS, g[-1] + 2)):
                 mask[len(self.parts) + i, [base + m * BANDS + b for m in range(3 * pace)]] = 1
-        mask[:, base + pace * 3 * BANDS:] = 1
+        at = base + pace * 3 * BANDS
+        mask[:, at: at + pitch * PITCHES] = 1
+        mask[:, -1] = 1
         # Only the inputs a part hears have weights; shorter lists are filled up with places that stay at zero.
         self.heard = [torch.nonzero(m)[:, 0].tolist() for m in mask]
         most = max(map(len, self.heard))
@@ -214,7 +219,7 @@ class Grid(nn.Module):
             self.spared = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
             self.sparing = nn.Parameter(torch.full((BANDS * pace,), -2.0))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched, law=law)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is
@@ -276,7 +281,7 @@ class Grid(nn.Module):
 
 
 def build(config):
-    c = dict(config)
+    c = {k: v for k, v in config.items() if k not in ("long", "fine")}  # tried and given up on 27 December 2026
     return {"band": BandNet, "voice": VoiceNet, "grid": Grid}[c.pop("kind")](**c)
 
 
@@ -293,9 +298,9 @@ def adopt(net, weights, config):
         if w is None:
             if k.startswith(("after.", "join.")):  # a new block adds nothing at first
                 v.zero_()
-        elif w.shape == v.shape:
+        elif w.shape == v.shape and k != "enter":
             v.copy_(w)
-        elif k == "enter" and w.shape[:2] == v.shape[:2]:
+        elif k == "enter" and w.shape[:2] == v.shape[:2]:  # by name, also where the sizes agree: another input may stand in the same place
             # The network before had other channels: the weights go to the inputs they were for.
             before = Grid(**{q: r for q, r in config.items() if q != "kind"})
             if before.enter.shape != w.shape:
@@ -306,7 +311,10 @@ def adopt(net, weights, config):
                 if i < first:
                     return i // of.LOW // of.channels, of.names[i // of.LOW % of.channels], i % of.LOW
                 i -= first
-                return (i,) if i < last else (("flag",) if i == last + of.pitch * PITCHES else ("pitch", i - last))
+                if i < last:
+                    return (i,)
+                i -= last
+                return ("pitch", i) if i < of.pitch * PITCHES else ("flag",)
 
             v.zero_()
             for part, (new, old) in enumerate(zip(net.heard, before.heard)):

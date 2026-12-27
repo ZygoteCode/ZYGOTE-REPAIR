@@ -373,7 +373,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     const int longest = std::max (3, (int) std::lround (2.0 * p.get (Param::PlosiveDuration) * 0.001 / step));
     holdOff = std::max (0, holdOff - 1);
     // After something that went on and was no burst it takes a clearer one. (Nothing at all was heard then, and the first plosive after the rumble of a room stayed.)
-    if (event == 0 && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f)
+    if (event == 0 && (holdOff == 0 || p.choice (Param::Networks) == 0) && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f)
     {
         event = 1;
         strongest = now;

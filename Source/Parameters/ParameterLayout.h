@@ -9,7 +9,7 @@
 namespace zygote::params
 {
 /** Version of the saved state layout (stored as an attribute; used to migrate old sessions). */
-inline constexpr int kStateVersion = 2;
+inline constexpr int kStateVersion = 3;
 
 /** Identifier, host name ("De-Noise Reduction") and value text of a parameter. Identifiers come from
     ParameterTable.def and never change: hosts store automation and sessions by identifier. */

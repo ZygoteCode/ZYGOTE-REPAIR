@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,10 +28,32 @@ from .mixer import CACHE, FS, Mixer
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 16
-WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),
+WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1, "revLinearDelay": 4}),
         "music": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),  # a prediction takes held notes for echoes: the network decides
-        "reverb-live": (dict(reverbOn=1, reverbEngine=0, quality=0), {"revLinearOnly": 1}),  # the prediction in the frames of Live comes out a little different
+        "reverb-live": (dict(reverbOn=1, reverbEngine=0, quality=0), {"revLinearOnly": 1, "revLinearDelay": 4}),  # the prediction in the frames of Live comes out a little different
         "mouth": (dict(mouthOn=1, mouthEngine=0, mouthReduction=30, mouthRepair=100), {})}  # the small detector and the signal processing
+
+
+ENCODERS = ((".mp3", "-b:a", "96k"), (".mp3", "-b:a", "128k"), (".mp3", "-b:a", "192k"), (".m4a", "-c:a", "aac", "-b:a", "96k"), (".m4a", "-c:a", "aac", "-b:a", "160k"), (".opus", "-c:a", "libopus", "-b:a", "24k"),
+            (".opus", "-c:a", "libopus", "-b:a", "48k"), (".opus", "-c:a", "libopus", "-b:a", "64k"), (".opus", "-c:a", "libopus", "-b:a", "96k"))
+
+
+def encoded(x, how, folder):
+    """A recording as it comes back from an encoder, in its old place."""
+    import subprocess
+    import soundfile as sf
+    a, b, c = folder / "a.wav", folder / f"b{how[0]}", folder / "c.wav"
+    sf.write(a, x, FS, subtype="FLOAT")
+    for source, target, more in ((a, b, how[1:]), (b, c, ("-ar", str(FS), "-c:a", "pcm_f32le"))):
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "1", "-i", str(source), *more, str(target)], check=True)
+    y = sf.read(c, dtype="float32", always_2d=True)[0][:, 0]
+    n, m = len(x), 1 << 17  # the place from the middle of the recording
+    k = max(0, (min(n, len(y)) - m) // 2)
+    r = np.fft.irfft(np.fft.rfft(y[k: k + m], 2 * m) * np.conj(np.fft.rfft(x[k: k + m], 2 * m)))
+    late = int(np.argmax(np.concatenate([r[:4800], r[-4800:]])))
+    late = late if late < 4800 else late - 9600
+    y = y[late:] if late >= 0 else np.concatenate([np.zeros(-late, np.float32), y])
+    return np.concatenate([y, np.zeros(max(0, n - len(y)), np.float32)])[:n]
 
 
 def threads() -> int:
@@ -96,6 +119,15 @@ def main():
                 x, s = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(1, n)] for _ in range(b))))
             torch.cuda.empty_cache()  # while the processor renders, the card belongs to others
             m.renew()
+            if task == "clip":  # a third of them went through an encoder after the damage was done
+                def one(k):
+                    q = np.random.default_rng(7 * at + 100003 * k + (split == "valid"))
+                    if q.random() > 0.33:
+                        return
+                    with tempfile.TemporaryDirectory() as d:
+                        x[k] = encoded(x[k], ENCODERS[int(q.integers(len(ENCODERS)))], Path(d))
+                with ThreadPoolExecutor(3) as ex:
+                    list(ex.map(one, range(b)))
             return x, s
 
         coming, renderer = mixed(min(24, count - at)), ThreadPoolExecutor(1)

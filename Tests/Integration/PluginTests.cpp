@@ -313,33 +313,46 @@ TEST_CASE ("The assistant hears the input, and its proposal is one step that can
     juce::Thread::sleep (30);
 }
 
-TEST_CASE ("Sessions of version 0.1 keep its networks, new ones take the present ones", "[plugin][models][state]")
+TEST_CASE ("Sessions of versions 0.1 and 0.2 keep their networks and rules, new ones take the present ones", "[plugin][models][state]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     ZygoteRepairProcessor p;
     p.setPlayConfigDetails (2, 2, 48000.0, 512);
-    CHECK_FALSE (p.wantsClassicNetworks());
+    CHECK (p.wantedVersion() == 0);
     juce::MemoryBlock now;
     p.getStateInformation (now);
-
-    // What version 0.1 wrote: the same tree without the new parameter.
-    auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize()));
-    tree.setProperty ("stateVersion", 1, nullptr);
     const auto id = params::idOf (Param::Networks);
-    for (int i = tree.getNumChildren(); --i >= 0;)
-        if (tree.getChild (i).getProperty ("id").toString() == id)
-            tree.removeChild (i, nullptr);
-    juce::MemoryBlock old;
-    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
-    p.setStateInformation (old.getData(), (int) old.getSize());
-    CHECK (p.wantsClassicNetworks());
-    // Saved again it stays as it is, until somebody switches.
-    juce::MemoryBlock again;
-    p.getStateInformation (again);
-    p.setStateInformation (now.getData(), (int) now.getSize());
-    CHECK_FALSE (p.wantsClassicNetworks());
-    p.setStateInformation (again.getData(), (int) again.getSize());
-    CHECK (p.wantsClassicNetworks());
+
+    for (const int saved : { 1, 2 })
+    {
+        // What version 0.1 wrote: the same tree without the new parameter. Version 0.2 wrote it, and `Current` meant its own networks.
+        auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize()));
+        tree.setProperty ("stateVersion", saved, nullptr);
+        for (int i = tree.getNumChildren(); --i >= 0;)
+            if (saved == 1 && tree.getChild (i).getProperty ("id").toString() == id)
+                tree.removeChild (i, nullptr);
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+        p.setStateInformation (old.getData(), (int) old.getSize());
+        CHECK (p.wantedVersion() == saved);
+        // Saved again it stays as it is, until somebody switches.
+        juce::MemoryBlock again;
+        p.getStateInformation (again);
+        p.setStateInformation (now.getData(), (int) now.getSize());
+        CHECK (p.wantedVersion() == 0);
+        p.setStateInformation (again.getData(), (int) again.getSize());
+        CHECK (p.wantedVersion() == saved);
+        // A session of version 0.2 that already used the networks of 0.1 goes on with them.
+        if (saved == 2)
+        {
+            for (auto child : tree)
+                if (child.getProperty ("id").toString() == id)
+                    child.setProperty ("value", 1.0, nullptr);
+            juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+            p.setStateInformation (old.getData(), (int) old.getSize());
+            CHECK (p.wantedVersion() == 1);
+        }
+    }
     // A preset is no session: it leaves the choice alone.
     CHECK (params::isExcludedFromPresets (id));
 }

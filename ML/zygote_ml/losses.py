@@ -14,40 +14,61 @@ def compressed(X, c=0.3):
 
 
 class Resolutions:
-    SIZES = (512, 1024, 2048)
+    SIZES = (512, 1024, 2048, 4096)
+    HAZE, HOLES = 6.0, 4.5  # floors, tenths of dB / 100 below the loudest moment of the voice
 
-    def __init__(self, device, keep=0.6):
-        """keep: how much losing voice counts beside the difference as such."""
-        self.turn, self.keep = 0, keep
+    def __init__(self, device, keep=0.6, gather=None):
+        """keep: how much losing voice counts beside the difference as such. gather: bands x bins of a frame of 1024 samples."""
+        self.turn, self.keep, self.gather = 0, keep, gather
+        # The bins of a spectrum are equally wide, the bands of hearing are not (Glasberg & Moore 1990). With every bin alike three quarters of the figure came from above 6 kHz,
+        # where a voice has next to nothing, and less than a fiftieth from below 400 Hz, where most of the error of a network against wind is. One part in five stays even, so
+        # that the highs are not forgotten.
+        self.weights = []
+        for n in self.SIZES:
+            f = torch.arange(n // 2 + 1, device=device) * FS / n
+            w = (f / 60).clamp(max=1) / (24.7 * (4.37 * f / 1000 + 1)) * (f < 20000)
+            self.weights.append(0.8 * w / w.mean() + 0.2)
         self.windows = [torch.hann_window(n, device=device) for n in self.SIZES]
         self.short = torch.hann_window(1228, device=device)
         f = torch.arange(1025, device=device) * FS / 2048
         c = 150 * 2 ** (torch.arange(15, device=device) / 3)
         self.thirds = ((f[None] >= c[:, None] * 2 ** (-1 / 6)) & (f[None] < c[:, None] * 2 ** (1 / 6))).float()
 
-    def __call__(self, y, s, scale, usual):
+    def veil(self, Y, S, top):
+        """(haze, holes): how much of what is heard should not be there, and how much of what should be there is missing, in bels, band by band and moment by
+        moment. Decibels of the error count the loud moments only. Listeners do not: on 48 recordings and five systems their votes (as two models of them
+        give them) went with the haze, down to 60 dB below the voice (correlation -0.8 between versions of one recording), and hardly with the error (0.3) or
+        with PESQ. top: batch x 1, power of the mean band in the loudest moment of the voice."""
+        a, b = (torch.clamp((v.real ** 2 + v.imag ** 2) @ self.gather.T, min=1e-12) for v in (Y, S))
+        level = lambda v, floor: torch.log10(torch.maximum(v, top[:, :, None] * 10 ** -floor))
+        return torch.relu(level(a, self.HAZE) - level(b, self.HAZE)).mean(), torch.relu(level(b, self.HOLES) - level(a, self.HOLES)).mean()
+
+    def __call__(self, y, s, scale, usual, top=None):
         """y, s: batch x samples. scale: brings the recording to a common level (batch x 1). usual: power of a sample of the voice
-        in the whole scene. Returns (spectral loss, loss of intelligibility, logarithm of the error)."""
+        in the whole scene. top: see veil(). Returns (spectral loss, loss of intelligibility, logarithm of the error, haze, holes)."""
         grad = y.requires_grad
-        whole = 0.0
+        whole, haze, holes = 0.0, y.new_zeros(()), y.new_zeros(())
         clear = self.clarity(y * scale, s * scale, usual * scale[:, 0] ** 2)
-        # In training the short and the long window take turns.
+        # In training the short window and the long ones take turns.
+        others = [n for n in self.SIZES if n != 1024]
         if grad:
-            self.turn = 2 - self.turn
-        for n, w in zip(self.SIZES, self.windows):
-            if grad and n == self.SIZES[self.turn]:
+            self.turn = (self.turn + 1) % len(others)
+        for n, w, even in zip(self.SIZES, self.windows, self.weights):
+            if grad and n not in (1024, others[self.turn]):
                 continue
             k = scale / math.sqrt(n * 0.375)
             hop = n // 4 if n == 1024 else n // 2
             Y, S = (torch.fft.rfft((v * k).unfold(1, n, hop) * w) for v in (y, s))
+            if n == 1024 and top is not None:
+                haze, holes = self.veil(Y, S, top)
             ym, yc = compressed(Y)
             sm, sc = compressed(S)
             over = torch.relu(sm - ym)  # losing voice is worse than leaving noise
-            part = 2 / 3 if grad and n != 1024 else 1 / 3
-            whole = whole + part * (((ym - sm) ** 2).mean() + 0.35 * (yc - sc).abs().pow(2).mean() + self.keep * (over ** 2).mean())
+            part = 1 / 3 if n == 1024 else 2 / 3 / (1 if grad else len(others))
+            whole = whole + part * ((((ym - sm) ** 2 + 0.35 * (yc - sc).abs().pow(2) + self.keep * over ** 2) @ even) / len(even)).mean()
         e = (y - s).pow(2).sum(1)
         r = torch.log10(e / torch.maximum(s.pow(2).sum(1), 0.1 * usual * s.shape[1]) + 1e-4)
-        return whole, clear, r.mean()
+        return whole, clear, r.mean(), haze, holes
 
     def clarity(self, y, s, usual, length=30, step=8):
         """1 - extended short-time intelligibility (Jensen & Taal 2016), taken as the official measure takes it: envelopes of 15 third-octave

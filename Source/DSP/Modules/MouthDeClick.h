@@ -2,6 +2,8 @@
 
 #include "DSP/Core/Buffers.h"
 #include "DSP/Core/Fft.h"
+#include "DSP/Impulse/BaseRateRepair.h"
+#include "DSP/Modules/MouthFinder.h"
 #include "DSP/Modules/Module.h"
 #include "DSP/Neural/NeuralLane.h"
 
@@ -19,8 +21,13 @@ namespace zygote::repair
     excess, and only the excess, is taken out band by band; without a click the output is the delayed input, bit for
     bit.
 
-    Neural Repair: a network says what the voice was like without the click, also where a room has drawn it out, and how sure it is that there
-    was one. Only the difference is taken out, and only where it is sure: elsewhere the output is again the delayed input. */
+    Neural Repair: the small network says where a click is, and the samples there are rebuilt from the voice on both sides: least squares under an autoregressive
+    model with the pitch of the voice, in the region that explains the recording best (Impulse/ImpulseRepair.h). A frame that is made quieter keeps the click inside it, and the voice
+    of the same 21 ms goes down with it; a sample that is rebuilt has never heard the click. On 798 clicks in 16 voices: in pauses -24 dB (0.2: -14), up to 20 dB over the
+    voice -15 (-7).
+
+    Version 0.2 of Neural Repair: a large network says what the voice was like without the click, and how sure it is that there was one. Only the difference is taken out, and only where
+    it is sure. */
 class MouthDeClick final : public TimeModule
 {
 public:
@@ -29,7 +36,7 @@ public:
     int configure (const ParamSet& p, Quality q, int freeLookahead) noexcept override;
     void process (float* const* x, int channels, int n, const ModuleContext& context) noexcept override;
     void setNetworks (const NetworkSet& set) override { lane.setModels (set); }
-    [[nodiscard]] bool hasNetwork (Quality q, bool music) const noexcept override { return lane.has (q, music); }
+    [[nodiscard]] bool hasNetwork (Quality q, bool music) const noexcept override { return restoring || lane.has (q, music); }
 
 private:
     static constexpr int kBands = 11, kFrames = 256; // frames kept, power of two (170 ms)
@@ -45,10 +52,30 @@ private:
         std::int64_t eventStart = -1;
         std::int64_t eventEnd = -1;
         float eventPeak = 0.0f;
+        // Neural Repair: the stretch of frames that belong to one click, as far as it has come
+        std::int64_t firstOn = -1, lastOn = -1;
+        bool tooLong = false; // more than can be rebuilt: a smack that is only lowered
+        bool passed = false;  // it goes on after that, too: no smack
+        MouthFinder finder;
+        float odds = -20.0f; // of the frame that is judged now
+        float best = 0.0f;   // highest score of the stretch
+        std::vector<float> high; // kFrames levels of everything above 1 kHz, dB
     };
     void rebuild (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
+    void restore (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
+    void setThresholds (const ParamSet& p) noexcept;
+    void score (int channels, std::int64_t judged, const VoiceFrame& v, bool adaptive) noexcept;
+    /** The release of a T, a K or a P begins with the same spike as a click, but something as loud goes on behind it. How loud against the stretch, dB, 3 to 14 ms later. (A click right
+        before something louder is hardly heard: nothing is lost by leaving it.) */
+    [[nodiscard]] float goesOn (const Channel& c, std::int64_t newest) const noexcept;
+    /** The score of the stretch is enough for what follows it. */
+    [[nodiscard]] bool isOver (const Channel& c, std::int64_t newest) const noexcept;
+    /** Lowers one frame to the level around it, as far as `open` says; returns the depth in dB (<= 0). */
+    float lower (Channel& c, std::int64_t frame, float open, float deepest, float strength, float texture, bool& any) noexcept;
     void analyse (Channel& c) noexcept;
     float judge (const Channel& c, std::int64_t frame, const VoiceFrame& v) const noexcept;
+    /** Log-odds of a network against what the controls ask for: above zero it is a click. */
+    [[nodiscard]] float beyond (const Channel& c, std::int64_t frame, const VoiceFrame& v, float odds) const noexcept;
     /** Z-MouthNet: log-odds that the frame belongs to a click, from the level of every band now, before and after. */
     float ask (const Channel& c, std::int64_t frame, const VoiceFrame& v, double time) const noexcept;
     void repair (Channel& c, std::int64_t frame, const std::array<float, kBands>& gainDb) noexcept;
@@ -69,7 +96,9 @@ private:
     std::array<Channel, kMaxChannels> channel;
     double activity = 0.0;
     NeuralLane lane;
-    bool rebuilding = false;
+    bool rebuilding = false, restoring = false;
+    BaseRateRepair samples; // Neural Repair
+    int longest = 480;      // samples of the longest event that is rebuilt
     float sure = 0.0f; // how open the gate of the last frame was
 };
 

@@ -65,15 +65,15 @@ public:
 
     /** Z-ARA. Message thread only. */
     AssistantSession& getAssistant() noexcept { return assistant; }
-    bool startAssistant() { return assistant.start (readSettings(), models->networks (wantsClassicNetworks())); }
+    bool startAssistant() { return assistant.start (readSettings(), models->networks (wantedVersion())); }
     [[nodiscard]] repair::ParamSet readSettings() const;
     /** Takes over a proposal as one step for undo; the settings from before go into the other slot. */
     void applyProposal (const std::vector<repair::Suggestion>& suggestions);
 
     /** The networks, shared by all instances. Message thread only. */
     models::ModelStore& getModels() noexcept { return *models; }
-    /** The networks of version 0.1 are in use: a session saved with that version sounds as it did. */
-    [[nodiscard]] bool wantsClassicNetworks() const noexcept { return networksWanted->load (std::memory_order_relaxed) >= 0.5f; }
+    /** Whose networks and rules are in use (Param::Networks): a session saved with version 0.1 or 0.2 sounds as it did. */
+    [[nodiscard]] int wantedVersion() const noexcept { return (int) (networksWanted->load (std::memory_order_relaxed) + 0.5f); }
 
     [[nodiscard]] double getEngineSampleRate() const noexcept { return engine.sampleRate(); }
     /** What De-Noise and De-Bleed have learned; both are saved with the session. */
@@ -101,7 +101,7 @@ private:
     void giveNetworks();
     void exchangeNetworks();
     std::atomic<float>* networksWanted = nullptr;
-    bool classicGiven = false;
+    int versionGiven = 0;
 
     juce::AudioProcessorValueTreeState state;
     EditHistory history;

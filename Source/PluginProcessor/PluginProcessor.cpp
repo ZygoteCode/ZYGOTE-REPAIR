@@ -225,7 +225,7 @@ void ZygoteRepairProcessor::timerCallback()
 /** Another model was installed, or those of another version are wanted: the engine takes them while the host gets silence for a moment. */
 void ZygoteRepairProcessor::exchangeNetworks()
 {
-    if (modelsSeen < 0 || (models->generation() == modelsSeen && classicGiven == wantsClassicNetworks()))
+    if (modelsSeen < 0 || (models->generation() == modelsSeen && versionGiven == wantedVersion()))
         return;
     suspendProcessing (true);
     {
@@ -237,8 +237,8 @@ void ZygoteRepairProcessor::exchangeNetworks()
 
 void ZygoteRepairProcessor::giveNetworks()
 {
-    classicGiven = wantsClassicNetworks();
-    const auto weights = models->networks (classicGiven);
+    versionGiven = wantedVersion();
+    const auto weights = models->networks (versionGiven);
     for (int m = 0; m < repair::kNumModules; ++m)
         engine.setNetworks ((repair::ModuleId) m, weights[(std::size_t) m]);
     engine.applyNow(); // a module with a network may have another latency
@@ -363,14 +363,15 @@ void ZygoteRepairProcessor::setStateInformation (const void* data, int sizeInByt
     for (const auto& child : tree)
         present.add (child.getProperty ("id").toString());
     state.replaceState (tree);
-    // Parameters a session does not contain (saved by an older version) take their defaults. Only the networks stay those it was
+    // Parameters a session does not contain (saved by an older version) take their defaults. Only the networks and the rules stay those it was
     // made with, so that it sounds the same until somebody decides otherwise (Models page).
-    const auto networks = params::idOf (repair::Param::Networks);
-    const bool old = (int) tree.getProperty ("stateVersion", 1) < 2;
     for (auto* p : getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (! present.contains (ranged->getParameterID()))
-                ranged->setValueNotifyingHost (old && ranged->getParameterID() == networks ? 1.0f : ranged->getDefaultValue());
+                ranged->setValueNotifyingHost (ranged->getDefaultValue());
+    if (const int saved = (int) tree.getProperty ("stateVersion", 1); saved < 3)
+        if (auto* version = state.getParameter (params::idOf (repair::Param::Networks)); saved < 2 || wantedVersion() == models::ModelStore::kCurrent)
+            version->setValueNotifyingHost (version->convertTo0to1 ((float) (saved < 2 ? models::ModelStore::kVersion01 : models::ModelStore::kVersion02)));
     if (juce::MessageManager::existsAndIsCurrentThread())
         exchangeNetworks(); // at once: a host may render before the timer comes round
     history.restoreCompareState (compare);

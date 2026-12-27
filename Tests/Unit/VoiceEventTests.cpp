@@ -226,10 +226,58 @@ TEST_CASE ("Mouth De-Click removes clicks in the pauses and keeps the voice", "[
             {
                 const int a = samples (pause (k) + 0.044, fs), b = a + length + samples (0.001, fs);
                 INFO (fs << " Hz, quality " << quality << ", click " << k << ": " << rmsDb (x, a, b) << " -> " << rmsDb (out.left, a, b) << " dB");
-                CHECK (rmsDb (out.left, a, b) < rmsDb (x, a, b) - 8.0);
+                CHECK (rmsDb (out.left, a, b) < rmsDb (x, a, b) - 12.0);
             }
             const auto same = render (p, clean, clean, fs);
             CHECK (snrDb (clean, same.left, 0, n) > 45.0);
+            // Neural Repair only touches the samples of a click: 20 ms further on every one is what came in.
+            if (fs < 50000.0)
+            {
+                bool untouched = true;
+                for (int i = samples (pause (8) + 0.075, fs), end = samples (pause (8) + 0.095, fs); i < end; ++i)
+                    untouched = untouched && out.left[(size_t) i] == x[(size_t) i];
+                CHECK (untouched);
+            }
+        }
+    }
+}
+
+TEST_CASE ("Mouth De-Click tells the release of a consonant from a click", "[mouth]")
+{
+    // Both begin with a spike out of silence. That of the consonant is the beginning of a noise that goes on for 40 ms.
+    const double fs = 48000.0;
+    const int n = samples (6.0, fs), length = samples (0.0015, fs);
+    const auto clean = plus (voice (n, fs), gaussian (n, 9, 1.0e-4f));
+    const auto hiss = gaussian (n, 21, 0.03f);
+    auto x = clean;
+    const std::array<int, 3> consonants { 5, 8, 11 }, clicks { 6, 9, 14 };
+    const auto spike = [&] (int at) {
+        for (int i = 0; i < length; ++i)
+            x[(size_t) (at + i)] += (float) (0.06 * std::exp (-i / fs / 0.0004) * std::sin (2.0 * kPi * 3600.0 * i / fs));
+    };
+    for (const int k : clicks)
+        spike (samples (pause (k) + 0.03, fs));
+    for (const int k : consonants)
+    {
+        const int at = samples (pause (k) + 0.03, fs);
+        spike (at);
+        for (int i = 0; i < samples (0.04, fs); ++i)
+            x[(size_t) (at + i)] += (hiss[(size_t) (at + i)] - 0.9f * hiss[(size_t) (at + i - 1)]) * (float) std::min (1.0, i / (0.0005 * fs));
+    }
+    for (int quality = 0; quality < 3; ++quality)
+    {
+        const auto y = render (with ({ { Param::MouthOn, 1 }, { Param::Quality, quality } }), x, x, fs);
+        for (const int k : clicks)
+        {
+            const int a = samples (pause (k) + 0.0295, fs), b = a + length;
+            INFO ("quality " << quality << ", click " << k << ": " << rmsDb (x, a, b) << " -> " << rmsDb (y.left, a, b) << " dB");
+            CHECK (rmsDb (y.left, a, b) < rmsDb (x, a, b) - 15.0);
+        }
+        for (const int k : consonants)
+        {
+            const int a = samples (pause (k) + 0.0295, fs), b = a + samples (0.02, fs);
+            INFO ("quality " << quality << ", consonant " << k << ": " << snrDb (x, y.left, a, b) << " dB");
+            CHECK (snrDb (x, y.left, a, b) > 20.0);
         }
     }
 }

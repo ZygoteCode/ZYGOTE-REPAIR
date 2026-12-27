@@ -99,7 +99,7 @@ ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q, double rate
     s.transient = (float) p.unit (Param::ClickTransient) * (mode == 1 ? 0.7f : 1.0f);
     s.periodic = (float) p.unit (Param::ClickTransient) * (mode == 2 ? 0.7f : 1.0f);
     s.consonants = true;
-    s.standOut = (float) (2.0 * p.unit (Param::ClickTransient) * (mode == 0 ? 1.0 : 0.6)); // an old record is full of long clicks
+    s.standOut = p.choice (Param::Networks) != 0 ? 0.0f : (float) (2.0 * p.unit (Param::ClickTransient) * (mode == 0 ? 1.0 : 0.6)); // an old record is full of long clicks
     s.link = (float) p.unit (Param::ClickLink);
     s.reduction = (float) p.unit (Param::ClickReduction);
     s.widen = (float) p.unit (Param::ClickWidth) * (mode == 1 ? 0.5f : 1.0f);

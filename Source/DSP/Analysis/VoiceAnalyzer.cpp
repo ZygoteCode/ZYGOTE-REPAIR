@@ -322,7 +322,7 @@ void VoiceAnalyzer::analyse() noexcept
     // The rumble of a studio has a pitch of its own, 60 to 80 Hz, 30 dB below any voice and almost nothing above it (voices: -15 to 4 dB). Before the first word it
     // passed for a quiet voice, and the breath that follows for something louder than the voice.
     const int enough = (int) (0.1 * fs / hop);
-    const bool rumble = spokenFrames < enough && f.levelDb < speechLevel - 20.0 && f.lowRatioDb > 8.0f;
+    const bool rumble = ! earlier && spokenFrames < enough && f.levelDb < speechLevel - 20.0 && f.lowRatioDb > 8.0f;
     if (voicedActive > 0.45 && ! rumble)
     {
         const double rate = 1.0 - std::exp (-(double) hop / ((f.levelDb > speechLevel ? 0.4 : 3.0) * fs));

@@ -92,6 +92,7 @@ Entry ModelStore::read (const void* data, std::size_t size)
         e.data = names.joinIntoString ("; ");
     }
     e.parameters = e.weights->parameters;
+    e.generation = e.weights->generation;
     e.bytes = (int) size;
     std::uint64_t hash = 0;
     std::memcpy (&hash, static_cast<const char*> (data) + size - 8, 8);
@@ -129,19 +130,25 @@ ModelStore::ModelStore()
 void ModelStore::refresh()
 {
     list.clear();
+    before.clear();
     for (const auto& t : kTasks)
         for (const auto place : kPlaces)
         {
             Entry chosen;
             for (const auto& b : builtIn)
-                if (b.task == t.name && b.place == place)
+                if (b.task == t.name && b.place == place && b.generation >= chosen.generation)
                     chosen = b;
+            for (const auto& b : builtIn)
+                if (b.task == t.name && b.place == place && b.generation < chosen.generation)
+                    before.push_back (b);
             const auto file = fileOf (t.name, place);
             if (file.existsAsFile())
             {
                 juce::MemoryBlock data;
                 auto e = file.loadFileAsData (data) ? read (data.getData(), data.getSize()) : Entry();
-                if (e.isReady() && e.task == t.name && e.place == place)
+                if (e.isReady() && e.task == t.name && e.place == place && e.generation < chosen.generation)
+                    chosen.error = "The installed file is older than the built-in network and is not used.";
+                else if (e.isReady() && e.task == t.name && e.place == place)
                 {
                     e.installed = true;
                     chosen = std::move (e);
@@ -159,8 +166,9 @@ void ModelStore::refresh()
     changes.fetch_add (1, std::memory_order_relaxed);
 }
 
-std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (bool classic) const
+std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (int version) const
 {
+    const bool classic = version == kVersion01;
     std::array<repair::NetworkSet, repair::kNumModules> n {};
     for (const auto& t : kTasks)
     {
@@ -169,6 +177,16 @@ std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (bool c
         for (const auto& e : list)
             if (e.task == t.name)
                 (e.place == Place::Classic ? old : set[(std::size_t) e.place]) = e.weights;
+        if (version == kVersion02)
+        {
+            // What came later has to go, also where that version had no network of its own.
+            for (auto& w : set)
+                if (w != nullptr && w->generation > 2)
+                    w = nullptr;
+            for (const auto& e : before)
+                if (e.task == t.name && e.place != Place::Classic)
+                    set[(std::size_t) e.place] = e.weights;
+        }
         if (juce::String (t.name) == "music")
         {
             if (! classic)

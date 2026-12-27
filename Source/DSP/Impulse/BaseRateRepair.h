@@ -85,6 +85,15 @@ public:
             }
     }
 
+    /** ImpulseRepair::give, counted in samples of the full rate. */
+    void give (int c, std::int64_t start, int count) noexcept
+    {
+        if (factor == 1)
+            return engine.give (c, start, count);
+        const std::int64_t half = (length - 1) / 2;
+        engine.give (c, std::max<std::int64_t> (0, (start + half + 1) / factor - 1), std::max (1, count / factor + 1));
+    }
+
     /** x[c]: n samples in place, delayed by latency(). pitchAt (time) and onEvent (time, length, event) count full-rate samples from
         the first one of this block. */
     template <typename PitchAt, typename OnEvent>

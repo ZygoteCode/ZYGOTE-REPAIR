@@ -114,7 +114,7 @@ bool inUse (Param p, const ParamSet& s) noexcept
     // with all of its controls.)
     // The networks know nothing but voices; De-Reverb has one for instruments as well. In Live the signal processing works beside those of version 0.1,
     // those of today were trained for it.
-    const bool voice = s.choice (Param::Content) == 0, live = s.choice (Param::Quality) == 0, today = s.choice (Param::Networks) == 0;
+    const bool voice = s.choice (Param::Content) == 0, live = s.choice (Param::Quality) == 0, today = s.choice (Param::Networks) != 1;
     const bool alone = voice && (! live || today), instruments = ! voice && ! live && today;
     if (p >= Param::NoiseThreshold && p <= Param::NoiseArtifact && alone && s.choice (Param::NoiseMode) == 4)
         return false;
@@ -126,7 +126,7 @@ bool inUse (Param p, const ParamSet& s) noexcept
         return false;
     if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && voice && s.choice (Param::BleedModel) == 3)
         return false;
-    if (p > Param::MouthEngine && p <= Param::MouthAdaptive && p != Param::MouthSensitivity && p != Param::MouthReduction && p != Param::MouthRepair && voice && ! live && s.choice (Param::MouthEngine) == 2)
+    if (p > Param::MouthEngine && p <= Param::MouthAdaptive && p != Param::MouthSensitivity && p != Param::MouthReduction && p != Param::MouthRepair && voice && ! live && s.choice (Param::MouthEngine) == 2 && s.choice (Param::Networks) != 0)
         return false;
     if (p >= Param::ClipMethod && p <= Param::ClipLookahead && p != Param::ClipSeverity && p != Param::ClipStrength && s.choice (Param::ClipShape) == 1)
         return false;
