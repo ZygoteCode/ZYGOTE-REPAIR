@@ -45,7 +45,7 @@ void ImpulseRepair::reset() noexcept
         c.lowPass2.reset();
         c.sigma = 0.0;
         c.repairedUntil = 0;
-        c.budget = 0.0f;
+        c.budget = c.clicky = 0.0f;
         c.levelScale = 0.0;
         c.given = {};
     }
@@ -184,6 +184,7 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
     {
         auto& c = channel[(std::size_t) k];
         c.budget = std::min (capacityOfBudget, c.budget + refill);
+        c.clicky *= (float) std::exp (-hop / (4.0 * fs));
         if (! valid[(std::size_t) k])
             continue;
         const auto& a = models[(std::size_t) k];
@@ -534,8 +535,16 @@ double ImpulseRepair::repair (Channel& c, int& start, int& length, float scale, 
     // glottal pulses and the ends of plosives, one to three milliseconds and hardly above the threshold. True clicks are short or strong: 97 of 100 stay
     // (515 of them, against 149 false ones in 32 voices, of which 31 of 100 stay).
     // (Where a recording has no highs every click is long and weak: there this says nothing.)
-    if (set.standOut > 0.0f && band == 0.0 && standsOut < std::exp2 (std::min (4.5, set.standOut * (ZR_TUNED (standBase, 1.5) + 1000.0 * count / fs / ZR_TUNED (standLength, 0.78)))))
-        return -1.0;
+    // A voice without any click and an old record are not the same place: where many have been seen that nobody could doubt, the weak ones are clicks as well.
+    if (set.standOut > 0.0f && band == 0.0)
+    {
+        const double doubt = 1.0 - smoothstep (c.clicky, ZR_TUNED (clicky0, 2.0), ZR_TUNED (clicky1, 6.0));
+        const double asked = std::min (4.5, set.standOut * (ZR_TUNED (standBase, 1.5) + 1000.0 * count / fs / ZR_TUNED (standLength, 0.78)));
+        if (standsOut >= std::exp2 (asked))
+            c.clicky += 1.0f;
+        else if (standsOut < std::exp2 (doubt * asked))
+            return -1.0;
+    }
 
     const float* extra = excited ? excitation.data() + (from - low) : nullptr;
     if (! a.interpolate (x + from, count, solution.data(), extra))

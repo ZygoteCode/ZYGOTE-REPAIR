@@ -175,6 +175,9 @@ $$ e\;\ge\;2^{\min\left(4{,}5,\;2t\,(1{,}5+L/0{,}78)\right)} . $$
 
 Restano 97 click veri su 100 e 31 falsi su 100 (32 voci, 515 e 149 eventi): da 61 a 5 riparazioni al minuto nelle voci di studio, cambiamento da −42 a −50 dB. Dove la registrazione non ha acuti ogni click è lungo e debole: lì la regola tace.
 
+La regola da sola lasciava i click deboli di un vecchio disco (qualità stimata 4,56 invece di 4,67 su otto scene di click e crepitio). Ma una voce senza click e un disco non sono lo stesso posto: ogni evento che la supera conta come prova, con memoria di quattro secondi, e fra due e sei prove la richiesta si
+azzera. Nei dischi il risultato torna quello di prima, bit per bit nelle otto scene; nelle voci pulite restano 10 interventi al minuto invece di 31.
+
 **Thump.** Stesse formule sul segnale decimato di 16, dove un colpo a bassa frequenza è corto.
 
 **Frequenze alte: si ricampiona la modifica, non la registrazione [originale nella forma].** Un file a 48 kHz in una sessione a 96 è sovracampionato: metà

@@ -126,6 +126,7 @@ private:
         Svf highPass, lowPass, lowPass2;
         double sigma = 0.0, levelScale = 0.0;
         float budget = 0.0f;   // samples that may still be repaired
+        float clicky = 0.0f;   // undoubted clicks of the last seconds
         int repairedUntil = 0; // index into x: events that start before are already repaired
         struct Given
         {
