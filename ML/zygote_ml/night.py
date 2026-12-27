@@ -55,8 +55,9 @@ PLAN = {
              ("bleed-grid-live", "bleed", L, 15, "noise-grid-live", "bleed-voice")],
 }
 # Version 0.3. What the trials of 27 December 2026 chose: small gains that close (--law), haze and holes counted in decibels, what the filter makes of the voice alone and of the
-# defect alone (--parts; where two versions of the recording come in there is no such thing), and a critic for the last part of the time. Nothing of PESQ any more.
-NEW3 = ["--law", "1", "--haze", "0.5", "--holes", "0.8", "--keep", "0.5", "--clear", "0.15", "--ear", "0", "--ratio", "0.08", "--critic", "0.5", "--since", "0.55", "--alone", "300", "--known", "5", "--calm", "1", "--lr", "7e-4", "--memory", "5.3"]
+# defect alone (--parts; where two versions of the recording come in there is no such thing), levels that jump where the voice does not (--flutter), and a critic for the last
+# part of the time. Nothing of PESQ any more.
+NEW3 = ["--law", "1", "--haze", "0.5", "--holes", "0.8", "--flutter", "0.8", "--keep", "0.5", "--clear", "0.15", "--ear", "0", "--ratio", "0.08", "--critic", "0.5", "--since", "0.55", "--alone", "300", "--known", "5", "--calm", "1", "--lr", "7e-4", "--memory", "5.3"]
 B3 = [*SHAPE, "--blocks", "5", "--batch", "7", *NEW3]
 S3 = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "3", *NEW3]
 L3 = [*NEW, "--live", "--blocks", "5", "--batch", "5", "--frames", "1024", *NEW3]
@@ -64,14 +65,17 @@ PLAN.update({
     "balanced3": [("noise-grid-b3", "noise", [*B3, "--parts", "1", "--rest", "1", "--tag=-b3"], 90, "noise-grid-b", "noise-grid-b"),
                   ("reverb-grid-b3", "reverb", [*B3, "--tag=-b3"], 50, "reverb-grid-b", "reverb-grid-b"),
                   ("clip-grid-b3", "clip", [*B3, "--law", "0", "--tag=-b3"], 45, "clip-grid-b", "clip-grid-b"),
-                  ("wind-grid-b3", "wind", [*B3, "--parts", "0.3", "--rest", "1", "--tag=-b3"], 35, "wind-grid-b", "wind-grid-b"),
+                  # The noise network knows what a pause is; begun with it the one for wind leaves -48 dB there instead of -30, begun with its own weights of 0.2 only -38.
+                  ("wind-grid-b3", "wind", [*B3, "--parts", "1", "--rest", "1", "--tag=-b3"], 45, "noise-grid-b3", "wind-grid-b"),
                   ("bleed-grid-b3", "bleed", [*B3, "--parts", "0.5", "--rest", "1", "--tag=-b3"], 20, "bleed-grid-b", "bleed-grid-b")],
     "live3": [("noise-grid-live3", "noise", [*L3, "--parts", "1", "--rest", "1", "--tag=3"], 60, "noise-grid-live", "noise-grid-live"),
               ("reverb-grid-live3", "reverb", [*L3, "--batch", "4", "--tag=3"], 25, "reverb-grid-live", "reverb-grid-live"),
-              ("wind-grid-live3", "wind", [*L3, "--parts", "0.3", "--rest", "1", "--tag=3"], 20, "wind-grid-live", "wind-grid-live"),
+              ("wind-grid-live3", "wind", [*L3, "--parts", "1", "--rest", "1", "--tag=3"], 20, "noise-grid-live3", "wind-grid-live"),
               ("bleed-grid-live3", "bleed", [*L3, "--parts", "0.5", "--rest", "1", "--tag=3"], 12, "bleed-grid-live", "bleed-grid-live")],
     "studio3": [("noise-grid-s3", "noise", [*S3, "--parts", "1", "--rest", "1", "--tag=-s3"], 60, "noise-grid-s2", "noise-grid-s2"),
-                ("reverb-grid-s3", "reverb", [*S3, "--tag=-s3"], 40, "reverb-grid-s2", "reverb-grid-s2")],
+                ("reverb-grid-s3", "reverb", [*S3, "--tag=-s3"], 40, "reverb-grid-s2", "reverb-grid-s2"),
+                # Under wind the lows of a voice are a guess, and 64 ms of what comes help more there than anywhere else.
+                ("wind-grid-s3", "wind", [*S3, "--parts", "1", "--rest", "1", "--tag=-s3"], 30, "noise-grid-s3", "wind-grid-b3")],
 })
 JUDGING = 0.2  # minutes of the card for the figures of one network: 20 s for noise, 6 for the others
 WAITS = (20, 60, 180, 600, 1200, 1800, 3600)  # seconds before a broken run is started again; the others come first

@@ -591,7 +591,7 @@ class Mixer:
         alike, unevenly, or on one side only. Then it goes on through a chain, and that is what 0.2 had never heard: after nothing but a high-pass at 80 Hz not one
         plateau is flat, and De-Clip did nothing at all. The target goes through the same chain, but for the curve. (Encoders: pairs.py.)
         What was cut may be anything that was in front of the microphone: a network that had met quiet rooms only took loud noise for the traces of clipping and
-        doubled it. One scene in six was never bent."""
+        doubled it. One scene in six was never bent, and three in ten are cut and left like that: with one in ten a network lost a little on clean cuts, where 0.2 was at home."""
         s = self.voice(b, n, 0.2, 0.04)
         h, _ = self.responses(b)
         s = torch.where(self.chance(0.35, b) > 0, convolve(s, h), s)
@@ -604,7 +604,8 @@ class Mixer:
         s, = self.limited(s)
         s = s / s.abs().amax(1, keepdim=True).clamp(min=1e-5)
         want = self.u(1.5, 22, b, 1)  # ratio of the voice to what is cut off, dB
-        hard = self.chance(0.55, b) > 0
+        plain = self.chance(0.3, b)
+        hard = (self.chance(0.55, b) + plain) > 0
         knee = 2 ** self.u(0.6, 4.0, b, 1)  # 1.5 (tape) to 16 (nearly hard)
         kind = self.u(0, 1, b, 1)
         side = torch.where(kind < 0.15, self.u(1.0, 2.0, b, 1), torch.where(kind < 0.27, torch.full((b, 1), 1e3, device=self.device), torch.ones(b, 1, device=self.device)))  # the lower side against the upper one
@@ -625,19 +626,19 @@ class Mixer:
             lo, hi = torch.where(r < want, t, lo), torch.where(r < want, hi, t)
         x = torch.where(self.chance(0.16, b) > 0, s, bent(t))
         # The chain behind it, for both.
-        cut = self.chance(0.5, b) * 10 ** self.u(1.15, 2.15, b, 1)  # high-pass from 14 to 140 Hz, of first or second order, with its phase
+        cut = self.chance(0.5, b) * (1 - plain) * 10 ** self.u(1.15, 2.15, b, 1)  # high-pass from 14 to 140 Hz, of first or second order, with its phase
         order = torch.where(self.chance(0.6, b) > 0, 2, 1)
         f = torch.linspace(0, FS / 2, n // 2 + 1, device=self.device)[None].clamp(min=0.01)
         z = 1j * f / cut.clamp(min=1e-3)
         H = torch.where(cut > 0, torch.where(order == 2, z ** 2 / (z ** 2 + 1.4142 * z + 1), z / (z + 1)), torch.ones_like(z))
         x, s = (torch.fft.irfft(torch.fft.rfft(v) * H, n) for v in (x, s))
-        some = (self.chance(0.25, b)[:, 0] > 0).nonzero()[:, 0]  # another rate, another microphone cable: no highs behind the curve
+        some = (self.chance(0.25, b)[:, 0] * (1 - plain[:, 0]) > 0).nonzero()[:, 0]  # another rate, another microphone cable: no highs behind the curve
         if len(some):
             k = torch.arange(-255, 256, device=self.device)[None]
             c = 2 * 10 ** self.u(3.85, 4.32, len(some), 1) / FS  # 7 to 21 kHz
             h = c * torch.sinc(c * k) * torch.blackman_window(511, periodic=False, device=self.device)
             x, s = (v.index_copy(0, some, convolve(torch.nn.functional.pad(v[some], (0, 255)), h)[:, 255:]) for v in (x, s))
-        hiss = self.n(b, n) * 10 ** (self.u(-75, -50, b, 1) / 20) * self.chance(0.25, b)
+        hiss = self.n(b, n) * 10 ** (self.u(-75, -50, b, 1) / 20) * self.chance(0.25, b) * (1 - plain)
         x, s = x + hiss, s + hiss  # it is not for De-Clip to take it away
         top = torch.maximum(x.abs().amax(1, keepdim=True), s.abs().amax(1, keepdim=True)).clamp(min=1e-5)
         g = 0.8 / top * 10 ** (self.u(-14, 0, b, 1) / 20)  # with room above the peaks for a reconstruction that goes too far

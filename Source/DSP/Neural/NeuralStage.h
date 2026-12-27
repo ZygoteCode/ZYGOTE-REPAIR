@@ -27,7 +27,8 @@ namespace zygote::repair
     A network that thinks once for two frames has two ways to pair them. The networks made for Studio go both ways at once: every frame is
     answered as the first of a step and as the second of another one, each time with other neighbours, and the mean of the two answers counts.
     The mistakes they do not share are halved: PESQ +0.05 with noise and +0.04 in rooms against one way alone, for twice the load of the
-    network. */
+    network. The networks since 0.3 go one way: their small gains close, and the mean of an open and a closed answer is the veil they were made to avoid (estimated votes on 24 voices
+    in noise: 3.68 one way, 3.46 to 3.59 for five ways to join two). */
 class NeuralStage
 {
 public:

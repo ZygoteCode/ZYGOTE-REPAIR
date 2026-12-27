@@ -706,6 +706,24 @@ TEST_CASE ("Networks that think in every second frame take turns, and the chain 
     CHECK (10.0 * std::log10 (error / power + 1.0e-20) < -80.0);
 }
 
+TEST_CASE ("A network whose small gains close answers once in Studio, too", "[neural][grid][studio]")
+{
+    for (const int law : { 0, 1 })
+    {
+        const auto m = std::make_shared<NetworkModel> (*passingNetwork (false, 1, 2, false));
+        m->grid.law = law;
+        NetworkSet set;
+        set[(size_t) Quality::Studio] = m;
+        NeuralStage stage;
+        stage.prepare (513);
+        stage.setModels (set);
+        SpectralLayout l;
+        l.wanted = Quality::Studio;
+        stage.configure (l);
+        CHECK (stage.thinksTwice() == (law == 0));
+    }
+}
+
 TEST_CASE ("The networks made for Studio pair the frames both ways, and the mean of the two answers counts", "[neural][grid][studio]")
 {
     // A network with weights that mean nothing: what it answers depends on everything it hears, and on which frame of a step is asked for.

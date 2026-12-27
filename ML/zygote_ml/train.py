@@ -251,7 +251,7 @@ class Trainer:
     def weights(self):
         """What the figure of the validation is made of."""
         a = self.a
-        return [a.ear, a.clear] + ([a.haze, a.holes, a.parts, a.keep, a.ratio, a.event] if a.haze or a.holes or a.parts or a.event else [])
+        return [a.ear, a.clear] + ([a.haze, a.holes, a.parts, a.keep, a.ratio, a.event, a.flutter] if a.haze or a.holes or a.parts or a.event or a.flutter else [])
 
     def scene(self):
         """The next piece in turn; a set of scenes that is read to its end is replaced."""
@@ -289,11 +289,11 @@ class Trainer:
         bands = ((d ** 2 + 8 * d ** 4) * weight).sum() / weight.sum().clamp(min=1)
         turn = self.chain.turns(X, scene.count, self.before, delay, net.ORDER) if self.a.rotor else 0
         Y = self.chain.apply(X, g, q, self.before, delay, other, share.float(), turn, self.a.add, rest, net.law)
-        parts = self.parts(Y, self.chain.apply(wanted, g, q, self.before, delay, None, None, turn, 0, rest, net.law), wanted[:, here], scene, first) if self.a.parts and other is None and not self.a.add else 0.0
+        parts = self.parts(Y, self.chain.apply(wanted, g, q, self.before, delay, None, None, turn, 0, rest, net.law), wanted[:, here.start: here.stop], scene, first) if self.a.parts and other is None and not self.a.add else 0.0
         y = self.chain.sound(Y)[:, whole]
         if known is not None:
             y = unclipped(y, *known)
-        spectrum, clear, error, haze, holes = self.measure(y, s, scene.scale, scene.usual, scene.loudest)
+        spectrum, clear, error, haze, holes, flutter = self.measure(y, s, scene.scale, scene.usual, scene.loudest)
         heard = (4.5 - score(*self.ear(y, s, 1 / scene.usual[:, None].sqrt()))).mean() if self.a.ear else torch.zeros((), device=self.dev)
         # Presence: a voice in this frame.
         event = torch.zeros((), device=self.dev)
@@ -314,10 +314,10 @@ class Trainer:
             there = (power.mean(2) > scene.top[:, None] * 1e-3).float()[:, first:]
         pr = p[:, first:, 0].clamp(1e-4, 1 - 1e-4)
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
-        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event or self.a.task == "clip" else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.event * event
+        total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event or self.a.task == "clip" else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.flutter * flutter + self.a.event * event
         if self.critic is not None and not details and self.gone() >= self.a.since:
             total = total + self.criticised(y, s, scene, spectrum)
-        return (total, bands, spectrum, clear, seen, 10 * error, heard, 10 * haze, 10 * holes) if details else total
+        return (total, bands, spectrum, clear, seen, 10 * error, heard, 10 * haze, 10 * holes, 10 * flutter) if details else total
 
     def criticised(self, y, s, scene, spectrum):
         """The part of the loss that comes from the critic, from one second of every scene. It comes in at --since of the time, learns alone for --alone steps, and then its share grows over as many.
@@ -356,7 +356,7 @@ class Trainer:
     @torch.no_grad()
     def check(self):
         """Mean over the pieces of the validation scenes after the first one."""
-        out = torch.zeros(9, device=self.dev)
+        out = torch.zeros(10, device=self.dev)
         self.mean.eval()
         for s in self.valid:
             s.to(self.dev)
@@ -406,7 +406,7 @@ class Trainer:
             v = self.check()
             self.best = v[0]
             self.save("best.pt")
-            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} dB)"
+            line = f"step 0, as it came: valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} flutter {v[9]:.2f} dB)"
             print(line, flush=True)
             log.write(line + "\n")
             since = time.time()
@@ -455,7 +455,7 @@ class Trainer:
                 self.train_mix.renew()
             if self.step % a.every == 0 or self.step == a.steps or self.spent >= a.minutes * 60:
                 v = self.check()
-                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} dB) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
+                line = f"step {self.step} {self.spent / 60:.1f} min lr {self.rate():.2e} train {float(total) / count:.4f} valid {v[0]:.4f} (bands {v[1]:.4f} spectrum {v[2]:.4f} clarity {v[3]:.4f} presence {v[4]:.3f} error {v[5]:.2f} dB hearing {v[6]:.3f} haze {v[7]:.2f} holes {v[8]:.2f} flutter {v[9]:.2f} dB) {busy / max(1, (self.step - first) // 20 * 20) * 1000:.0f} ms/step"
                 if self.dev.type == "cuda":
                     line += f" {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB"
                 line += f" gradient {np.median(norms) if norms else 0:.2f} ({100 * cut / count:.0f} % cut)"
@@ -501,6 +501,7 @@ def arguments():
     p.add_argument("--haze", type=float, default=0.0, help="weight of what is heard and should not be there, in bels (losses.py)")
     p.add_argument("--event", type=float, default=0.0, help="weight of what is left of every moment with a defect (mouth)")
     p.add_argument("--holes", type=float, default=0.0, help="weight of what should be heard and is missing, in bels")
+    p.add_argument("--flutter", type=float, default=0.0, help="weight of levels that jump where those of the voice do not, in bels")
     p.add_argument("--heights", type=int, default=0, help="1: the network also hears how far every low bin stands above its own floor")
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--until", type=float, default=0, help="pause after so many minutes of the schedule: to compare two ways of training")

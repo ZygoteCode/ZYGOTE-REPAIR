@@ -10,6 +10,79 @@ Ambiente separato dal plug-in: `ML/`, Python 3.11, PyTorch con CUDA. Niente di q
 4. senza perdere più voce della rete precedente in nessuna delle situazioni di `stress.py`;
 5. altrimenti resta fuori, e la modalità corrispondente non compare come consigliata.
 
+# Le reti della 0.3
+
+La struttura resta quella della 0.2: cambia **che cosa si chiede alle reti**. Le tabelle della 0.2 dicevano "primi in PESQ"; chi ha ascoltato ha sentito un fondo sotto le parole e la voce intaccata. Aveva ragione chi ascoltava.
+
+## Il giudice
+
+Due modelli di voti umani pubblicati, NISQA 2.0 (qualità, rumore, salti, colore, da 1 a 5) e UTMOS, su 24 registrazioni per difetto. Servono a confrontare versioni; non entrano in nessuna perdita e nulla di loro sta nel plug-in. L'ultima parola è dell'ascolto.
+
+Che cosa spiega i voti? Quattro sistemi sulle stesse 48 registrazioni di rumore e vento, differenze entro la stessa registrazione (correlazione di rango):
+
+| Misura | qualità | rumore | salti | colore |
+|---|---|---|---|---|
+| **velo**: livello in più della voce vera, contato fino a 60 dB sotto | **−0,58** | −0,74 | −0,31 | −0,38 |
+| **tremolio**: sussulti del livello di ogni banda che la voce vera non ha | **−0,59** | −0,55 | −0,39 | −0,45 |
+| rapporto segnale/errore | 0,29 | 0,22 | 0,22 | 0,19 |
+| buchi: livello in meno della voce vera | 0,06 | 0,16 | −0,05 | 0,03 |
+
+Il tremolio conta anche a parità di velo (−0,33). Quanta voce manca, da solo, i voti non lo vedono: resta nella perdita perché chi restaura una voce non la può perdere, non perché alzi un voto.
+
+## Cause trovate, e rimedi
+
+| Causa | Misura | Rimedio |
+|---|---|---|
+| le voci "pulite" hanno il loro fondo (studio −42 dB, lettori −48) | le reti lasciavano le pause a −39 dB, i rivali a −50 | `Mixer.quieted`: il fondo esce dal bersaglio, la voce cambia di 0,01-0,07 dB |
+| il bersaglio di De-Reverb teneva 50 ms di stanza | voto 2,59, la stanza intera 2,46, la voce asciutta 4,30 | la stanza del bersaglio muore di 60 dB in 50 ms: voto 4,18 |
+| ogni hertz contava uguale | tre quarti del peso sopra 6 kHz, meno di un cinquantesimo sotto 400 Hz | pesi per bande dell'orecchio (Glasberg e Moore 1990), un quinto uniforme |
+| PESQ ed ESTOI nella perdita | chi ascolta preferisce la rete senza PESQ, 60 a 40 e 84 a 16 ([2609.35054](https://arxiv.org/abs/2609.35054)) | PESQ via, ESTOI a 0,15 |
+| nel vento il rumore attorno faceva parte del bersaglio | pause a −30 dB; la rete del rumore, sullo stesso vento, a −47 | tutto ciò che non è voce se ne va; la rete del vento nasce da quella del rumore |
+| De-Clip conosceva solo piatti intatti | nessun effetto dopo un passa-alto a 80 Hz | curve, catene e encoder veri; ogni campione può cambiare, ma solo se la rete dice che qualcosa è stato piegato |
+| la prima prova di quella rete rovinava il rumore forte mai tagliato | fino a +13 dB di cambiamento | rumore, stanze, strumenti e file codificati mai tagliati fra le scene; voci pulite di nuovo identiche bit per bit |
+
+## Perdita
+
+$$ L = 0{,}4\,L_{bande}+L_{spettro}+L_{componenti}+0{,}5\,V+0{,}8\,B+0{,}8\,T+0{,}15\,L_{chiarezza}+0{,}08\,L_{errore} $$
+
+Con $\ell(x)$ il livello di una banda in bel, limitato in basso a un pavimento contato dal momento più forte della voce (6 bel per il velo, 4,5 per i buchi, 5,5 per il tremolio), $y$ la risposta e $s$ la voce:
+
+$$ V=\overline{\max(0,\ell(y)-\ell(s))},\qquad B=\overline{\max(0,\ell(s)-\ell(y))},\qquad T=\overline{\left|\Delta_t\ell(y)-\Delta_t\ell(s)\right|} . $$
+
+**Componenti** (Xu et al. 2021). Il filtro è lineare: si applica alla sola voce e al solo difetto, e si giudicano separatamente. Confrontando la somma, il rumore rimasto può passare per voce mancante. Dove entrano due versioni della registrazione (De-Reverb, De-Clip) non esiste una scomposizione, e questa parte manca.
+
+**Critico.** Una perdita che confronta con l'unica voce vera premia la media di tutte le voci possibili, e la media è più debole di ognuna. Nell'ultima parte dell'addestramento una seconda rete impara a distinguere le risposte dalle voci vere (tre spettri, uno per passo, coppie dallo stesso istante) e la sua quota è fissata
+dove le perdite si incontrano, sul suono finito. Non entra nel plug-in.
+
+## Prove brevi
+
+Ogni prova: 1200 passi dai pesi della 0.2, 5-14 minuti. Voti su 24 voci naturali della parte di convalida.
+
+| Rumore | qualità | rumore | pause | voce persa |
+|---|---|---|---|---|
+| voce pulita | 4,27 | 4,29 | | |
+| 0.2 | 3,34 | 3,30 | −35 dB | 3,0 dB |
+| 0.2 con la legge di chiusura | 3,57 | 3,96 | −42 | 3,3 |
+| perdita nuova, componenti a 0,3 | 3,44 | 3,67 | −45 | 3,4 |
+| perdita nuova, componenti a 1 | 3,69 | 3,86 | −48 | 4,5 |
+| la stessa con il critico | 3,68 | 3,95 | −48 | 3,5 |
+| **e con il tremolio nella perdita** | **3,69** | **3,95** | **−48** | **3,4** |
+
+Sul vento il tremolio è ciò che ancora manca: a pari difetto rimasto (−57 dB) e a pari voce persa, il miglior sistema fuori linea ha sussulti più piccoli del 25-30 %, soprattutto fra 100 e 400 Hz (1,28 dB da un frame all'altro contro 1,78). In 1200 passi la perdita non lo cambia: è incertezza della stima,
+e la curano più addestramento e, in Studio, 64 ms di futuro.
+
+Non hanno reso, e non ci sono più: un filtro più lungo con coefficienti liberi per i bassi (0,1 dB), e guadagni su righe da 11,7 Hz con un filtro in forma chiusa (0,2 dB, nessun voto): quel che manca nei bassi non è risoluzione.
+
+Le reti di prova dentro il plug-in, in Balanced (32 ms, sul processore), su 24 registrazioni per difetto che non hanno scelto nulla:
+
+| | rumore, qualità | vento, qualità |
+|---|---|---|
+| voce pulita | 4,24 | 4,37 |
+| 0.2.1 | 3,75 | 3,55 |
+| prova della 0.3 | **4,24** | **3,71** |
+
+Il vento resta il punto debole.
+
 # Le reti della 0.2
 
 La 0.1 aveva una rete per compito, uguale per tutte le qualità. La 0.2 ne ha una per ogni qualità, con un'altra struttura.

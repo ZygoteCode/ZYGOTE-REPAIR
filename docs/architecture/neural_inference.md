@@ -58,6 +58,19 @@ dieci millisecondi, con peso P₂² / (10 P₁² + P₂²) alla risposta di De-W
 De-Plosive dopo De-Wind lascia passare: è la stessa rete, e i colpi li ha già tolti. Da solo passa a De-Noise il suo risultato e basta: fuori da un colpo la registrazione è intatta. Vale solo se il primo modulo dà la sua risposta intera (Mix al 100 %, guadagni a zero, non in Mid/Side), e solo per le reti della 0.2. Difetti di
 specie diversa restano in fila, perché rendono di più: stanza e poi rumore +3,9 contro +3,6 dB, rientri e poi rumore +12,3 contro +10,2.
 
+## Le reti della 0.3 (file ZRN3)
+
+Stessa struttura, altre regole attorno. Il motore le riconosce dalla versione del file; quelle della 0.1 e della 0.2 rispondono come prima, bit per bit.
+
+- **I guadagni piccoli si chiudono** ([dsp_formulation 12.3](../mathematics/dsp_formulation.md)): 128 moltiplicazioni per frame.
+- ***Reduction* al massimo vuol dire tutto.** Prima restava sempre una quota della registrazione sotto la risposta, a −36…−48 dB: un velo per costruzione.
+- **Una risposta sola anche in Studio.** La media di una risposta aperta e di una chiusa rifà il velo. Voti stimati su 24 voci nel rumore con la prima rete di prova: 3,68 con una risposta; 3,46-3,59 con cinque modi di unirne due. Il carico della rete in Studio si dimezza.
+- **De-Reverb**: la predizione davanti alla rete comincia dopo 21 ms invece di 48, perché la rete vuole la voce asciutta.
+- **De-Clip** può cambiare ogni campione, ma solo dopo che la rete ha detto che qualcosa è stato piegato (sale in 30 ms, dura due secondi). Senza quel sì esce ciò che è entrato, bit per bit, con i soli campioni tagliati ricostruiti. Dove i piatti sono intatti valgono le regole di prima.
+- **Mouth De-Click non usa più una rete grande.** Una da 17 441 pesi dice dove sta un click, il resto è calcolo ([capitolo 10](../mathematics/dsp_formulation.md)). Circa 26 milioni di moltiplicazioni al secondo per canale invece di 1,6 miliardi.
+
+Provate e scartate: far scendere piano la chiusura (nessuna differenza nei voti) e tenere fermo dopo la rete il livello delle bande (peggio: 3,77-3,82 invece di 3,86, perché spiana anche la voce).
+
 ## Un frame
 
 1. 40 bande di potenza; volume corrente e pavimento corrente per banda; quanto ogni banda conserva la fase da una finestra all'altra;
@@ -91,7 +104,9 @@ La riga del silenzio vale mezzo decibel: senza, dopo ogni silenzio il pavimento 
 
 Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede un modello completo o nessuno.
 
-## Sessioni della 0.1
+## Sessioni della 0.1 e della 0.2
 
 Le reti della 0.1 restano nel plug-in. Una sessione salvata con quella versione si apre con *Networks: Version 0.1* e suona come allora, bit per bit; chi vuole passa a *Current*. Vale anche per la rete e le regole di De-Breath.
 Provato con il plug-in 0.1.0 pubblicato: 17 sessioni salvate da quello (ogni modulo, catene, Live, Studio, musica, side-chain, 44,1 e 48 kHz), aperte in un host con la 0.2.0, danno gli stessi campioni.
+
+Lo stesso vale per la 0.2 (*Version 0.2*): le sue reti e le regole di De-Hum, De-Breath, De-Click, De-Plosive, Mouth De-Click e dell'analisi della voce. 270 confronti con il motore della 0.2.1 (ogni modulo, catene, tre qualità, 44,1, 48 e 96 kHz): identici campione per campione.

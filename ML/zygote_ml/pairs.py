@@ -122,7 +122,8 @@ def main():
             if task == "clip":  # a third of them went through an encoder after the damage was done
                 def one(k):
                     q = np.random.default_rng(7 * at + 100003 * k + (split == "valid"))
-                    if q.random() > 0.33:
+                    loud = np.abs(x[k])[np.abs(x[k]) > 0.966 * np.abs(x[k]).max()]
+                    if q.random() > (0.12 if np.mean(loud > 0.9977 * loud.max()) > 0.5 else 0.42):  # most recordings that were cut and left like that stay so
                         return
                     whole = np.array_equal(x[k], s[k])
                     with tempfile.TemporaryDirectory() as d:

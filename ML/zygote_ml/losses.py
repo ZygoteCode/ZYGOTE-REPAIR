@@ -15,7 +15,7 @@ def compressed(X, c=0.3):
 
 class Resolutions:
     SIZES = (512, 1024, 2048, 4096)
-    HAZE, HOLES = 6.0, 4.5  # floors, tenths of dB / 100 below the loudest moment of the voice
+    HAZE, HOLES, FLUTTER = 6.0, 4.5, 5.5  # floors, bels below the loudest moment of the voice
 
     def __init__(self, device, keep=0.6, gather=None):
         """keep: how much losing voice counts beside the difference as such. gather: bands x bins of a frame of 1024 samples."""
@@ -35,19 +35,22 @@ class Resolutions:
         self.thirds = ((f[None] >= c[:, None] * 2 ** (-1 / 6)) & (f[None] < c[:, None] * 2 ** (1 / 6))).float()
 
     def veil(self, Y, S, top):
-        """(haze, holes): how much of what is heard should not be there, and how much of what should be there is missing, in bels, band by band and moment by
-        moment. Decibels of the error count the loud moments only. Listeners do not: on 48 recordings and five systems their votes (as two models of them
+        """(haze, holes, flutter): how much of what is heard should not be there, how much of what should be there is missing, and how much the levels jump from one
+        moment to the next where those of the voice do not, in bels, band by band. Decibels of the error count the loud moments only. Listeners do not: on 48 recordings and five systems their votes (as two models of them
         give them) went with the haze, down to 60 dB below the voice (correlation -0.8 between versions of one recording), and hardly with the error (0.3) or
-        with PESQ. top: batch x 1, power of the mean band in the loudest moment of the voice."""
+        with PESQ. The votes for interruptions were a riddle: what is missing of a voice does not explain them (0.0). What does, beside the haze, is flutter: against the votes for
+        quality -0.59, as strong as the haze, and -0.33 once the haze is accounted for (four systems, 48 recordings of noise and wind). top: batch x 1, power of the mean band in the
+        loudest moment of the voice."""
         a, b = (torch.clamp((v.real ** 2 + v.imag ** 2) @ self.gather.T, min=1e-12) for v in (Y, S))
         level = lambda v, floor: torch.log10(torch.maximum(v, top[:, :, None] * 10 ** -floor))
-        return torch.relu(level(a, self.HAZE) - level(b, self.HAZE)).mean(), torch.relu(level(b, self.HOLES) - level(a, self.HOLES)).mean()
+        e = level(a, self.FLUTTER) - level(b, self.FLUTTER)
+        return torch.relu(level(a, self.HAZE) - level(b, self.HAZE)).mean(), torch.relu(level(b, self.HOLES) - level(a, self.HOLES)).mean(), (e[:, 1:] - e[:, :-1]).abs().mean()
 
     def __call__(self, y, s, scale, usual, top=None):
         """y, s: batch x samples. scale: brings the recording to a common level (batch x 1). usual: power of a sample of the voice
-        in the whole scene. top: see veil(). Returns (spectral loss, loss of intelligibility, logarithm of the error, haze, holes)."""
+        in the whole scene. top: see veil(). Returns (spectral loss, loss of intelligibility, logarithm of the error, haze, holes, flutter)."""
         grad = y.requires_grad
-        whole, haze, holes = 0.0, y.new_zeros(()), y.new_zeros(())
+        whole, haze, holes, flutter = 0.0, y.new_zeros(()), y.new_zeros(()), y.new_zeros(())
         clear = self.clarity(y * scale, s * scale, usual * scale[:, 0] ** 2)
         # In training the short window and the long ones take turns.
         others = [n for n in self.SIZES if n != 1024]
@@ -60,7 +63,7 @@ class Resolutions:
             hop = n // 4 if n == 1024 else n // 2
             Y, S = (torch.fft.rfft((v * k).unfold(1, n, hop) * w) for v in (y, s))
             if n == 1024 and top is not None:
-                haze, holes = self.veil(Y, S, top)
+                haze, holes, flutter = self.veil(Y, S, top)
             ym, yc = compressed(Y)
             sm, sc = compressed(S)
             over = torch.relu(sm - ym)  # losing voice is worse than leaving noise
@@ -68,7 +71,7 @@ class Resolutions:
             whole = whole + part * ((((ym - sm) ** 2 + 0.35 * (yc - sc).abs().pow(2) + self.keep * over ** 2) @ even) / len(even)).mean()
         e = (y - s).pow(2).sum(1)
         r = torch.log10(e / torch.maximum(s.pow(2).sum(1), 0.1 * usual * s.shape[1]) + 1e-4)
-        return whole, clear, r.mean(), haze, holes
+        return whole, clear, r.mean(), haze, holes, flutter
 
     def clarity(self, y, s, usual, length=30, step=8):
         """1 - extended short-time intelligibility (Jensen & Taal 2016), taken as the official measure takes it: envelopes of 15 third-octave

@@ -38,7 +38,7 @@ void NeuralStage::setModels (const NetworkSet& set)
             for (auto& n : nets[q])
                 n.prepare (set[q]);
     const auto& studio = set[(std::size_t) Quality::Studio];
-    const auto twice = studio != nullptr && studio->kind == NetworkModel::Kind::Grid && studio->grid.pace == kWays ? studio : nullptr;
+    const auto twice = studio != nullptr && studio->kind == NetworkModel::Kind::Grid && studio->grid.pace == kWays && ! studio->closes() ? studio : nullptr;
     if (shifted[0].get() != twice.get())
         for (auto& n : shifted)
             n.prepare (twice);
