@@ -42,6 +42,8 @@ Il tremolio conta anche a parità di velo (−0,33). Quanta voce manca, da solo,
 | la prima prova di quella rete rovinava il rumore forte mai tagliato | fino a +13 dB di cambiamento | rumore, stanze, strumenti e file codificati mai tagliati fra le scene; voci pulite di nuovo identiche bit per bit |
 | ogni somma di perdite contratta voce contro rumore | in Live la voce persa saliva da 3,5 a 5,1 dB, nel vento i bassi della voce da −1,7 a −4,0 | la voce diventa una condizione, non una voce del conto: vedi *Vincolo* |
 | i toni fermi (bobine, monitor, alimentatori, rete elettrica) quasi non ci sono nelle raccolte | passavano intatti attraverso ogni prova | `Mixer.whistles`: da uno a tre toni fermi, o la rete elettrica con 32 armoniche, in un ottavo dei rumori |
+| a Z-BreathNet nessuno aveva detto che la f, la s o la h con cui comincia una parola non sono respiri: nelle etichette erano "non si sa" | l'8 % di quegli inizi preso per respiro, il 20 % nel primo secondo | ciò che lega la stanza a una vocale in meno di 140 ms è una consonante, con peso triplo: 1,9 % e 3,8 %, e più respiri trovati di prima |
+| Z-WhereNet sentiva 30 ms: non poteva sapere che uno scoppio segue la chiusura di una T | 65 schiocchi trovati su 100 | un quinto strato, 83 ms, nessuna latenza in più: 70 su 100 a pari errori |
 | Z-BreathNet non aveva mai sentito l'inizio di una registrazione | il primo respiro restava a una regola | 4 secondi che cominciano con un respiro (`breath.py first`), con la memoria piena del primo frame come nel plug-in |
 
 ## Perdita
@@ -59,7 +61,7 @@ pezzi di 64 ms, dove la voce è entro 25 dB dalla sua banda più forte:
 
 $$ P_r=-\overline{\log_{10}\left(\frac{|\langle Y,S\rangle|}{\|S\|^2}\right)},\qquad L\leftarrow L+\sum_r\lambda_rP_r,\qquad \lambda_r\leftarrow\lambda_r\,e^{\,0{,}15\,\mathrm{clamp}(P_r/P_r^{0.2}-1,\,-1,\,1)} . $$
 
-$P_r^{0.2}$ è ciò che perde la rete della 0.2 sulle stesse scene. Finché la nuova ne perde di più il prezzo $\lambda_r$ sale, quando c'è margine scende (ascesa duale: Platt e Barr 1988). De-Reverb ha 0,5 dB di margine, perché il suo bersaglio è più asciutto; De-Clip in Live, che prima non c'era, non può perdere più voce di quanta ne manca già
+$P_r^{0.2}$ è ciò che perde la rete della 0.2 sulle stesse scene. Finché la nuova ne perde di più il prezzo $\lambda_r$ sale, quando c'è margine scende (ascesa duale: Platt e Barr 1988). De-Reverb ha un piccolo margine, perché il suo bersaglio è più asciutto; De-Clip in Live, che prima non c'era, non può perdere più voce di quanta ne manca già
 in ciò che riceve.
 
 **Critico.** Una perdita che confronta con l'unica voce vera premia la media di tutte le voci possibili, e la media è più debole di ognuna. Nell'ultima parte dell'addestramento una seconda rete impara a distinguere le risposte dalle voci vere (tre spettri, uno per passo, coppie dallo stesso istante) e la sua quota è fissata
@@ -94,6 +96,42 @@ Le reti di prova dentro il plug-in, in Balanced (32 ms, sul processore), su 24 r
 | prova della 0.3 | **4,24** | **3,71** |
 
 Il vento resta il punto debole.
+
+## Prove con il vincolo
+
+Pezzi mai provati prima, dai pesi della 0.2 (De-Reverb e De-Clip da una prova precedente). Dentro il plug-in, sul processore, 24 registrazioni per difetto che non hanno scelto nulla; *persa*: quanta voce manca.
+
+| | minuti | qualità | persa | 0.2.1 | voce pulita |
+|---|---|---|---|---|---|
+| De-Noise, Balanced, senza vincolo | 14 | **4,24** | 1,59 dB | 3,75, 1,61 dB | 4,24 |
+| De-Noise, Balanced, non più voce persa della 0.2.1 sulle scene di addestramento | 13 | 4,04 | **1,11 dB** | 3,75, 1,61 dB | 4,24 |
+| De-Noise, Live, vincolata | 8 | 3,80 | 1,83 dB | 3,56, 2,12 dB | 4,24 |
+| De-Wind, Studio, righe dei bassi, vincolata | 12 | 3,90 | 3,18 dB | 3,55, 2,81 dB | 4,37 |
+| De-Clip, Live (prima non c'era una rete) | 6 | 4,09 | 0,36 dB | 3,98, 0,37 dB | 4,24 |
+| De-Reverb, Balanced, vincolata (otto voci in stanze misurate) | 16 | 3,33 | 2,08 dB | 3,18, 1,12 dB | 4,49 |
+
+- **Sul rumore il vincolo era troppo stretto.** Quella rete perde meno voce di chiunque (i due migliori sistemi fuori linea: 1,28 e 2,00 dB) e lascia rumore che poteva togliere. La prova senza vincolo perde quanto la 0.2.1 e viene votata come la voce pulita: la notte riparte da lei e deve perderne 0,3 dB di meno.
+- **De-Reverb è il più lontano dal traguardo.** Il resto della stanza scende da −2,2 a −8,3 dB, ma la voce persa sale: più minuti, e un margine più piccolo (0,2 dB).
+- **De-Clip dopo una catena** era il caso in cui la 0.2 non faceva nulla. Otto voci tagliate a 6, 9 e 12 dB, qualità:
+
+| | com'era | 0.2.1 | prova, Balanced | prova, Live | voce pulita |
+|---|---|---|---|---|---|
+| taglio netto, intatto | 2,57 | 4,26 | 4,51 | 4,49 | 4,56 |
+| taglio netto, poi un passa-alto a 80 Hz | 2,86 | 2,86 | **3,76** | **3,22** | 4,57 |
+| taglio netto, poi 44,1 kHz e ritorno | 2,60 | 4,17 | 4,42 | 4,22 | 4,55 |
+| curva morbida, poi un passa-alto | 2,89 | 2,89 | **3,80** | **3,29** | 4,57 |
+
+## Il piano della notte
+
+`python -m zygote_ml.night small3 balanced3 live3 studio3`, avviato solo a mano. Ogni rete riparte da dove si è fermata la sua prova migliore.
+
+| | De-Noise | De-Reverb | De-Clip | De-Wind e De-Plosive | De-Bleed | somma |
+|---|---|---|---|---|---|---|
+| Balanced | 65 min | 75 | 45 | 45 | 20 | 250 |
+| Live | 45 | 30 | 30 | 20 | 12 | 137 |
+| Studio | 40 | 50 | come Balanced | 40 | come Balanced | 130 |
+
+Più 11 minuti per Z-WhereNet e 3 di giudizio: 530 minuti di scheda, e 10 di prova generale prima (`--rehearsal`). Ogni rete entra nel plug-in solo se batte quella che c'è, nel motore, su registrazioni mai viste.
 
 # Le reti della 0.2
 

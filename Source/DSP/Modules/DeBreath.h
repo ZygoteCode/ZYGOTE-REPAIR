@@ -51,15 +51,17 @@ private:
     static constexpr float kUnknown = 1.0e9f;
 
     void decide (const VoiceFrame& v, double probability, std::int64_t frame, const ModuleContext& context) noexcept;
-    void finish (std::int64_t end, bool intoVoice, const ModuleContext& context) noexcept;
+    /** end: the first frame after the candidate; frame: the newest one. */
+    void finish (std::int64_t end, std::int64_t frame, bool intoVoice, const ModuleContext& context) noexcept;
     void captureRoomTone (const float* const* x, int channels, const VoiceFrame& v) noexcept;
     /** Level of the room when nobody makes a sound. */
-    [[nodiscard]] double roomLevel (const VoiceFrame& v) noexcept;
+    [[nodiscard]] double roomLevel (const VoiceFrame& v, bool today) noexcept;
 
     double fs = 48000.0;
     int hop = 256, latency = 0, lookahead = 0;
     int lag = 0; // frames between the newest one and the one that is decided
     std::array<float, kFrames> plan {};  // wanted reduction of each analysis frame, dB
+    std::array<float, kFrames> above {}; // its level over that of the room, dB
     std::int64_t decided = 0;            // next analysis frame to look at
     std::int64_t start = -1, last = -1;  // running candidate
     std::int64_t opening = -1;           // frame in which the sound after a breath began
@@ -70,7 +72,9 @@ private:
     bool confirmed = false, rejected = false;
     float wantedDb = 0.0f;
     std::array<float, 8> quietest {}; // noise floor of the shared analysis, lowest of every second
-    int second = 0, inSecond = 0;
+    int second = 0, inSecond = 0, whole = 0; // whole: frames since the recording began or came back
+    std::array<double, 8> levels {}; // power of the last frames
+    std::array<float, 8> past {};    // their level, dB
 
     std::array<std::vector<float>, kMaxChannels> line, tone;
     int pos = 0, toneLength = 0, toneWrite = 0, toneRead = 0, quiet = 0;

@@ -3,6 +3,35 @@
 All notable changes to ZYGOTE REPAIR. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 0.3.0, without its new networks yet
+
+What a listener heard in the published examples and the tables had not shown: a rest of the defect under the voice, and a voice that had suffered. The tables of 0.2 left the first second out and counted what the ear forgives.
+
+### Repair
+
+- **De-Clip**: the network and the model of the voice give one answer together instead of one replacing the other, so that no step is left where repaired samples meet untouched ones. 24 clipped recordings, voted by a model of listeners (1 to 5): 3.83 with 0.2.1, now 4.19, the clean voice 4.24. No latency
+  added, the same network. In Live it has a place for a network of its own.
+- **De-Hum** finds a hum in a quarter of a second where it stands alone, and under a voice that speaks from the first sample on it needs about one second instead of two to four: both mains frequencies are heard from the first sample on, and a hum is what keeps its phase in all of its lines at once. A hum
+  that stands still is learned over ten seconds, one that changes is followed as before. 48 harmonics from the factory instead of 16. On 48 voices with a hum, half of which begin at once: -17 dB between 1 and 1.5 s, -25 dB between 2 and 2.5 s, -27 dB later. Of 140 clips of singers without any hum 3 are
+  touched; it had been 10.
+- **De-Click** leaves voices alone: 27 instead of 47 repairs a minute in voices without any click, 2 dB less change, and on none of the recordings with clicks less is taken out than before. A tick alone in digital silence, after a gate or an edit, goes as well: it used to stay.
+- **De-Crackle**: where many ticks come that nobody can doubt, the weak ones between them count as ticks, most of all in the quiet moments where they are heard. 3.94 becomes 4.28 (clean voice 4.50), 3 dB less crackle in the pauses, and a clean voice changes less than before.
+- **Mouth De-Click** has two ways instead of one. A small detector says where a click is; one that stands alone is rebuilt from the voice around it, and those that hang together or hide in the voice go to the network of 0.2, which acts nowhere else any more. On 798 clicks in pauses -16 dB instead of -14, 83 %
+  instead of 77 % of them gone; in Live 89 % instead of 83 %. A repair can never be louder than what was there.
+- **De-Breath** removes breaths down to the tone of the room and never below it: 7 dB over the room are left on the average instead of 16, without a hole. It takes the breath before the first word, too. Its network has learned that the f, the s or the h a word begins with is no breath: 2 % of them are taken
+  for one instead of 8 %. *Remove* with the tone of the room is the factory setting.
+- **De-Plosive** is no longer blinded for a quarter of a second by something that goes on.
+- Full *Reduction* means everything: nothing of the recording stays under the answer of a network.
+
+### Assistant
+
+- Hears overdriven recordings in which no flat top is left: a high-pass, another rate or an encoder after the damage. It asks the network of De-Clip how much it would change.
+- The first second no longer counts in the measurement after the repair.
+
+### Sessions
+
+- *Networks* has a third choice, *Version 0.2*. Sessions saved with 0.2.0 and 0.2.1 open with it and give the same samples, bit for bit (270 sessions checked in all qualities at 44.1, 48 and 96 kHz).
+
 ## [0.2.1] - 2026-12-24
 
 *Studio* has networks of its own for De-Noise and De-Reverb. *Live* and *Balanced* give the same samples as in 0.2.0.

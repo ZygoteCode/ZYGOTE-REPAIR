@@ -22,7 +22,8 @@ namespace zygote::repair
     bit.
 
     Neural Repair: the small network says where a click is, and the samples there are rebuilt from the voice on both sides: least squares under an autoregressive
-    model with the pitch of the voice, in the region that explains the recording best (Impulse/ImpulseRepair.h). A frame that is made quieter keeps the click inside it, and the voice
+    model with the pitch of the voice, in the region that explains the recording best (Impulse/ImpulseRepair.h). Clicks that hang together for longer than anybody can rebuild, and those
+    that hardly stand above the voice, go to the large network, which acts nowhere but there. A frame that is made quieter keeps the click inside it, and the voice
     of the same 21 ms goes down with it; a sample that is rebuilt has never heard the click. On 798 clicks in 16 voices: in pauses -24 dB (0.2: -14), up to 20 dB over the
     voice -15 (-7).
 
@@ -60,15 +61,22 @@ private:
         float odds = -20.0f; // of the frame that is judged now
         float best = 0.0f;   // highest score of the stretch
         std::vector<float> high; // kFrames levels of everything above 1 kHz, dB
+        std::vector<float> other; // what the large network would take out, ring like `fix`
+        std::vector<float> left;  // 1: that sample is the network's; 0: it is rebuilt
+        float gate = 0.0f;        // how far the network may act where it is now
     };
     void rebuild (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
     void restore (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
+    /** The large network beside it: what the voice was like without a click, for the places where nothing can be rebuilt. */
+    void help (int channels, const ModuleContext& context, float strength) noexcept;
     void setThresholds (const ParamSet& p) noexcept;
     void score (int channels, std::int64_t judged, const VoiceFrame& v, bool adaptive) noexcept;
     /** The release of a T, a K or a P begins with the same spike as a click, but something as loud goes on behind it. How loud against the stretch, dB, 3 to 14 ms later. (A click right
         before something louder is hardly heard: nothing is lost by leaving it.) */
     [[nodiscard]] float goesOn (const Channel& c, std::int64_t newest) const noexcept;
-    /** The score of the stretch is enough for what follows it. */
+    /** What was there 3 to 14 ms before the stretch, against its peak, dB. */
+    [[nodiscard]] float cameBefore (const Channel& c) const noexcept;
+    /** The score of the stretch is enough for what is around it. */
     [[nodiscard]] bool isOver (const Channel& c, std::int64_t newest) const noexcept;
     /** Lowers one frame to the level around it, as far as `open` says; returns the depth in dB (<= 0). */
     float lower (Channel& c, std::int64_t frame, float open, float deepest, float strength, float texture, bool& any) noexcept;
@@ -96,7 +104,8 @@ private:
     std::array<Channel, kMaxChannels> channel;
     double activity = 0.0;
     NeuralLane lane;
-    bool rebuilding = false, restoring = false;
+    bool rebuilding = false, restoring = false, helped = false;
+    int wait = 0, laneFill = 0; // helped: samples the repair is held back to meet the network
     BaseRateRepair samples; // Neural Repair
     int longest = 480;      // samples of the longest event that is rebuilt
     float sure = 0.0f; // how open the gate of the last frame was

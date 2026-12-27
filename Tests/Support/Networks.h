@@ -117,13 +117,14 @@ inline std::shared_ptr<const NetworkModel> passingNetwork (bool live, int look, 
     return m;
 }
 
-/** passingNetwork for De-Clip in the manner of version 0.3, for Balanced: everything below 6 kHz comes out twice as loud. odds: of its opinion that something was cut off or bent. */
-inline std::shared_ptr<NetworkModel> doublingNetwork (float odds, int generation = 3)
+/** passingNetwork for De-Clip in the manner of version 0.3, for Balanced: everything below 6 kHz comes out twice as loud, or `times` as loud. odds: of its opinion that something was
+    cut off or bent. */
+inline std::shared_ptr<NetworkModel> doublingNetwork (float odds, int generation = 3, float times = 2.0f)
 {
     auto m = std::make_shared<NetworkModel> (*passingNetwork (false, 0, 2, true));
     for (auto& part : m->grid.low)
         for (auto& v : part.b)
-            v *= 2.0f;
+            v *= times;
     m->grid.presence.back() = odds;
     m->generation = generation;
     return m;

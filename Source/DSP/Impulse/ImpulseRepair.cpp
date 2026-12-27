@@ -45,7 +45,7 @@ void ImpulseRepair::reset() noexcept
         c.lowPass2.reset();
         c.sigma = 0.0;
         c.repairedUntil = 0;
-        c.budget = c.clicky = 0.0f;
+        c.budget = c.clicky = c.quietest = 0.0f;
         c.levelScale = 0.0;
         c.given = {};
     }
@@ -110,6 +110,44 @@ void ImpulseRepair::step (int channels) noexcept
             std::copy (c.input.begin(), c.input.begin() + hop, c.det.begin() + keep);
         c.repairedUntil = std::max (0, c.repairedUntil - hop);
     }
+}
+
+/** A burst alone in digital silence: after a gate, an edit, on a muted track. Every threshold is zero there, the event seems to be without end, and it used to stay: the one tick
+    that everybody hears. Shorter than the longest event, and with nothing that moves on both sides for as long as the context of an event reaches, it is no voice. (Nothing that moves,
+    not zeros: the engine takes the offset of a recording away, and what it takes glides on through the silence.) Returns the number of samples that were cleared. */
+int ImpulseRepair::clearSilence (int k, int begin, int end) noexcept
+{
+    auto& c = channel[(std::size_t) k];
+    const auto& x = c.x;
+    const int size = total(), calm = set.lookahead() - set.maxGap - set.levelDelay;
+    const auto moves = [&x] (int j) { return std::abs (x[(std::size_t) j] - x[(std::size_t) j - 1]) > 1.0e-6f; }; // -120 dBFS
+    int cleared = 0;
+    for (int i = std::max ({ begin, c.repairedUntil + 1, calm + 1 }); i < end && numEvents < kMaxEvents; ++i)
+    {
+        if (! moves (i))
+            continue;
+        int before = i - 1;
+        while (before > i - calm && ! moves (before)) // in a recording that sounds this ends at once
+            --before;
+        if (before > i - calm)
+            continue;
+        int back = i; // the last sample that moved: there it is over
+        for (int j = i + 1; j < size && j - back <= calm && back - i <= set.maxGap; ++j)
+            back = moves (j) ? j : back;
+        const float from = x[(std::size_t) i - 1], to = x[(std::size_t) back];
+        if (back > i && back - i <= set.maxGap && back + calm < size && std::abs (to - from) < 1.0e-4f)
+        {
+            const int length = back - i;
+            for (int j = 0; j < length; ++j)
+                c.x[(std::size_t) (i + j)] = from + (to - from) * (float) (j + 1) / (float) (length + 1);
+            std::fill (c.det.begin() + i, c.det.begin() + back + calm, 0.0f);
+            events[(std::size_t) numEvents++] = { i - begin, length, k, 4.0f, 10.0f };
+            cleared += length;
+            c.repairedUntil = back;
+        }
+        i = back;
+    }
+    return cleared;
 }
 
 void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
@@ -183,8 +221,13 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
     for (int k = 0; k < channels; ++k)
     {
         auto& c = channel[(std::size_t) k];
-        c.budget = std::min (capacityOfBudget, c.budget + refill);
+        // A record that crackles has 6 to 50 ticks a second with four times the height that is asked for, a voice without any at most two. Where they come like that, the small ones
+        // between them are ticks as well: 51 a second were found and 80 were there.
+        const float crowded = set.crowd > 0.0f ? (float) smoothstep (c.clicky, ZR_TUNED (crowd0, 12.0), ZR_TUNED (crowd1, 48.0)) : 0.0f;
+        c.budget = std::min (capacityOfBudget * (1.0f + 3.0f * crowded), c.budget + refill * (1.0f + 3.0f * crowded));
         c.clicky *= (float) std::exp (-hop / (4.0 * fs));
+        if (set.silence)
+            repairedSamples += clearSilence (k, begin, end);
         if (! valid[(std::size_t) k])
             continue;
         const auto& a = models[(std::size_t) k];
@@ -194,7 +237,13 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
         const float global = (float) c.sigma;
         const float nearby = median (c.e, begin - 2 * hop, std::min (last, end + set.lookahead() / 2));
         const float sigma = std::max (set.level ? global : std::min (global, 1.15f * nearby), 1.0e-9f);
-        const float base = set.threshold * sigma;
+        loud = 1.0f; // against the quietest moment of the last seconds; what lies before the first sample of a recording is none
+        if ((crowded > 0.0f || set.standOut > 0.0f) && received > 2 * size && sigma > 1.0e-7f)
+        {
+            c.quietest = c.quietest > 0.0f ? std::min (c.quietest * (float) std::exp (hop / (ZR_TUNED (crowdMemory, 8.0) * fs)), sigma) : sigma;
+            loud = (float) smoothstep (std::log2 (sigma / c.quietest), ZR_TUNED (crowdNear, 0.5), ZR_TUNED (crowdFar, 1.5));
+        }
+        const float base = set.threshold * sigma * (1.0f - (set.crowd + loud * (set.crowdLoud - set.crowd)) * crowded);
         int i = std::max (begin, c.repairedUntil);
         while (i < end && numEvents < kMaxEvents)
         {
@@ -360,6 +409,8 @@ void ImpulseRepair::detectAndRepair (int channels, int period) noexcept
             {
                 auto& ev = events[(std::size_t) numEvents++];
                 ev = { start - begin, length, k, peak / std::max (needed, 1.0e-12f), (float) evidence };
+                if (set.crowd > 0.0f && peak > 4.0f * set.threshold * sigma)
+                    c.clicky += 1.0f;
                 repairedSamples += length;
                 c.budget -= (float) length;
                 c.repairedUntil = start + length;
@@ -457,11 +508,19 @@ double ImpulseRepair::repair (Channel& c, int& start, int& length, float scale, 
         for (int i = 0; i < span; ++i)
             observed[(std::size_t) i] -= excitation[(std::size_t) i];
 
+    // Somebody else has found the event: what surprises most there belongs to it. Without this the search may leave out the spike at its beginning, take it for a part of the voice,
+    // and what is laid behind it swings as far as the spike.
+    int core = -1;
+    if (set.given)
+        for (int i = start; i < start + length; ++i)
+            if (core < 0 || std::abs (observed[(std::size_t) (i - low)]) > std::abs (observed[(std::size_t) (core - low)]))
+                core = i;
+
     const int effort = std::clamp (1400 / std::max (length, 1), 3, set.level ? 20 : 12);
     const int iterations = length <= 64 ? 5 : 3;
     const auto evaluate = [&] (int from, int count) {
         // Log-likelihood ratio of "a disturbance on [from, from + count)" against "no disturbance".
-        if (from < low || from + count > high || count < 1 || from + count + p >= size)
+        if (from < low || from + count > high || count < 1 || from + count + p >= size || (core >= 0 && (core < from || core >= from + count)))
             return -1.0e30;
         const float* extra = excited ? excitation.data() + (from - low) : nullptr;
         if (! a.interpolate (x + from, count, solution.data(), extra))
@@ -532,14 +591,15 @@ double ImpulseRepair::repair (Channel& c, int& start, int& length, float scale, 
     if (best < needed)
         return -1.0;
     // The longer an event, the more it has to stand out. Three quarters of what was changed in voices without any click were long, weak events: rough
-    // glottal pulses and the ends of plosives, one to three milliseconds and hardly above the threshold. True clicks are short or strong: 97 of 100 stay
-    // (515 of them, against 149 false ones in 32 voices, of which 31 of 100 stay).
+    // glottal pulses and the ends of plosives, one to three milliseconds and hardly above the threshold. True clicks are short or strong. With these figures 57 of 100 false
+    // events stay in 64 voices, and in none of nine recordings with clicks less is taken out than without the rule; asking for more lost two clicks that everybody hears.
     // (Where a recording has no highs every click is long and weak: there this says nothing.)
     // A voice without any click and an old record are not the same place: where many have been seen that nobody could doubt, the weak ones are clicks as well.
     if (set.standOut > 0.0f && band == 0.0)
     {
-        const double doubt = 1.0 - smoothstep (c.clicky, ZR_TUNED (clicky0, 2.0), ZR_TUNED (clicky1, 6.0));
-        const double asked = std::min (4.5, set.standOut * (ZR_TUNED (standBase, 1.5) + 1000.0 * count / fs / ZR_TUNED (standLength, 0.78)));
+        // Nor is a pause: there a weak one is heard, and nothing is there that could be taken for one.
+        const double doubt = (1.0 - smoothstep (c.clicky, ZR_TUNED (clicky0, 2.0), ZR_TUNED (clicky1, 6.0))) * (ZR_TUNED (standQuiet, 1.0) > 0.5 ? loud : 1.0);
+        const double asked = std::min (ZR_TUNED (standCap, 3.0), set.standOut * (ZR_TUNED (standBase, 1.25) + 1000.0 * count / fs / ZR_TUNED (standLength, 0.78)));
         if (standsOut >= std::exp2 (asked))
             c.clicky += 1.0f;
         else if (standsOut < std::exp2 (doubt * asked))
@@ -551,6 +611,20 @@ double ImpulseRepair::repair (Channel& c, int& start, int& length, float scale, 
         return -1.0;
     if (set.replace < 1.0f)
         a.estimateBurst (x + from, count, solution.data(), extra, power, set.replace, 6);
+    if (set.given)
+    {
+        // A click comes on top of the voice, and the two know nothing of each other: together they are as strong as both. What is laid there and what is taken away for it are each
+        // other's mirror image where the model invents something: then nothing is touched.
+        double was = 0.0, both = 0.0;
+        for (int i = 0; i < count; ++i)
+        {
+            const double v = x[from + i], y = solution[(std::size_t) i];
+            was += v * v;
+            both += y * y + (v - y) * (v - y);
+        }
+        if (was < ZR_TUNED (givenOpposed, 0.5) * both)
+            return -1.0;
+    }
     if (set.texture > 0.0f && set.replace > 0.0f)
     {
         // A replaced region is smoother than the signal: give back a part of the unpredictable power.

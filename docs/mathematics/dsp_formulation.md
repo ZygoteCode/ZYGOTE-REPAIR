@@ -114,6 +114,19 @@ media semplice. In questa modalità la soluzione autoregressiva guarda avanti 51
 **Neural (dalla 0.2, predefinito).** Una rete sente la soluzione autoregressiva e la registrazione tagliata, e dice com'era la voce. Ne prende la risposta solo chi è stato tagliato, e nessuno scende sotto il livello di taglio; il resto esce bit per
 bit. La rete aspetta comunque 32 ms, quindi la soluzione autoregressiva può guardare avanti il doppio (512 campioni invece di 256, latenza totale 2176): ne ha imparata una più corta, ma di una migliore fa di più.
 
+**Una stima sola da due testimoni (dalla 0.3) [originale nella forma].** Fino alla 0.2 la risposta della rete *prendeva il posto* di quella del modello. Ma le due non combaciano ai bordi: ogni gruppo di campioni rifatti cominciava e finiva con un gradino. Ora decidono insieme. Sia $y$ la
+risposta della rete, $v$ la varianza dell'eccitazione del modello, $r$ l'errore quadratico medio della rete misurato sui campioni *noti* degli ultimi 21 ms, dove si sa quanto sbaglia, e $c$ l'insieme dei campioni tagliati:
+
+$$ \min_s\;\frac{\|A\,s\|^2}{v}+\frac{\|s_c-y_c\|^2}{\kappa\,r}\qquad\text{con}\quad s_iu_i\ge\theta_i,\quad\kappa=24 . $$
+
+È la stima più probabile se rete e modello sbagliano ciascuno per conto suo. Dove la rete è buona $r$ è piccolo e conta lei; dove il modello prevede bene conta lui; ai bordi il modello obbliga la rete a passare per i campioni veri. Il sistema è a banda come prima, la latenza la stessa, la rete quella già
+pubblicata. 24 registrazioni tagliate, voto di un modello degli ascoltatori da 1 a 5:
+
+| | com'era | autoregressivo | 0.2, rete | **0.3, insieme** | voce pulita |
+|---|---|---|---|---|---|
+| voto | 2,03 | 3,98 | 3,83 | **4,19** | 4,24 |
+| errore | −9,0 dB | −17,5 dB | −19,9 dB | **−20,1 dB** | |
+
 **In Live (dalla 0.3).** Fino alla 0.2 qui lavorava l'autoregressivo da solo: la rete aspettava 32 ms. Una rete addestrata per Live sente e risponde attraverso le finestre di Live (finestra lunga 21 ms che finisce ripida, un frame ogni 1,3 ms, sintesi degli ultimi 5,3 ms). La soluzione autoregressiva resta quella corta.
 Latenza totale 640 campioni, 13,3 ms, invece di 384.
 
@@ -174,12 +187,24 @@ fretta. Su 40 voci pulite il cambio più grande scende da −20 a −34 dB; la r
 **Più è lungo, più deve spiccare (dalla 0.3) [originale].** Tre quarti di ciò che il modulo cambiava in voci senza click erano eventi lunghi e deboli: impulsi glottidali ruvidi e code di esplosive, da uno a tre millisecondi, appena sopra
 la soglia. I click veri sono corti *o* forti. Con $e$ picco dell'evento contro la soglia, $L$ la sua durata in millisecondi e $t$ la *Transient Protection* (0-1):
 
-$$ e\;\ge\;2^{\min\left(4{,}5,\;2t\,(1{,}5+L/0{,}78)\right)} . $$
+$$ e\;\ge\;2^{\min\left(3,\;2t\,(1{,}25+L/0{,}78)\right)} . $$
 
-Restano 97 click veri su 100 e 31 falsi su 100 (32 voci, 515 e 149 eventi): da 61 a 5 riparazioni al minuto nelle voci di studio, cambiamento da −42 a −50 dB. Dove la registrazione non ha acuti ogni click è lungo e debole: lì la regola tace.
+Con valori più severi (4,5 e 1,5) i falsi calavano ancora, ma due click su nove registrazioni restavano, uno di 15 dB più forte della voce: qui la misura che conta è che **nessuna** registrazione perda qualcosa. Così è: su 64 voci pulite 27 interventi al minuto invece di 47, cambiamento da −44,8 a −46,9 dB, e su
+nove registrazioni con click errore +16,0 dB invece di +15,4, nessuna peggiore. Dove la registrazione non ha acuti ogni click è lungo e debole: lì la regola tace. Tace anche nelle pause (residuo entro 1,4 volte quello del momento più quieto degli ultimi secondi): lì un click debole si sente, e niente gli somiglia.
 
 La regola da sola lasciava i click deboli di un vecchio disco (qualità stimata 4,56 invece di 4,67 su otto scene di click e crepitio). Ma una voce senza click e un disco non sono lo stesso posto: ogni evento che la supera conta come prova, con memoria di quattro secondi, e fra due e sei prove la richiesta si
 azzera. Nei dischi il risultato torna quello di prima, bit per bit nelle otto scene; nelle voci pulite restano 10 interventi al minuto invece di 31.
+
+**Nel silenzio digitale (dalla 0.3).** Dopo un gate o un taglio attorno a un click non c'è nulla: ogni soglia vale zero, l'evento sembra senza fine, e restava proprio il click che sentono tutti. Un tratto più corto dell'evento più lungo, con niente che si muove da entrambe le parti per tutto il
+contesto, non è voce: sparisce.
+
+**Dove i crepitii sono una folla (dalla 0.3) [originale].** Un disco rovinato dà 51 crepitii al secondo che nessuno può negare (picco oltre quattro volte la soglia), uno leggero 5,8, una voce pulita al massimo 2,2. Dove sono tanti, anche i deboli fra l'uno e l'altro sono crepitii. Con $n$ il loro numero negli ultimi
+quattro secondi la soglia di De-Crackle diventa $\theta\,\bigl(1-c\,\operatorname{smoothstep}(n;12,48)\bigr)$, con $c=0{,}6$ vicino al silenzio della registrazione e $0{,}3$ altrove: lì qualcuno parla, copre i più deboli, e le consonanti somigliano a crepitii. In una voce pulita la regola non può scattare.
+
+| De-Crackle | voto | errore | PESQ | nelle pause | voce pulita cambiata |
+|---|---|---|---|---|---|
+| 0.2.1 | 3,94 | +8,6 dB | +1,69 | −16,9 dB | −41,5 dB |
+| **0.3** | **4,28** | **+9,2 dB** | **+1,73** | **−20,0 dB** | **−42,9 dB** |
 
 **Thump.** Stesse formule sul segnale decimato di 16, dove un colpo a bassa frequenza è corto.
 
@@ -344,7 +369,7 @@ Se l'ampiezza cambia, le due si allontanano e si torna alla memoria corta. 48 vo
 | | 0,5 s | 1 s | 1,5 s | 2 s | 2,5 s | 3 s | quarto peggiore a 1,5 s | mezzi secondi peggiorati | cantanti toccati | note toccate |
 |---|---|---|---|---|---|---|---|---|---|---|
 | prima | −9,6 | −13,1 | −15,6 | −19,9 | −22,2 | −23,9 | −0,8 | 3 | 10 di 140 | 11 di 140 |
-| **adesso** | **−11,9** | **−17,2** | **−20,4** | **−25,0** | **−26,2** | **−27,4** | **−15,8** | **0** | **3** | **9** |
+| **adesso** | **−11,7** | **−17,1** | **−19,9** | **−24,9** | **−26,2** | **−27,4** | **−13,6** | **0** | **3** | **9** |
 
 ## 6. De-Plosive
 
@@ -522,19 +547,33 @@ bit. Nessuna statistica di curtosi, di proposito.
 **Neural Repair (dalla 0.3, predefinito): la rete dice *dove*, la matematica *che cosa c'era* [originale].** Abbassare un frame non toglie un click: lo rimpicciolisce insieme alla voce degli stessi 21 ms, e anche il guadagno ideale si ferma a −7 dB dentro una parola. Se invece si sa
 dove sta, i suoi campioni si buttano e si ricostruiscono da quelli attorno (capitolo 2: modello autoregressivo, eccitazione del periodo precedente, estremi di massima verosimiglianza).
 
-*Dove*: Z-WhereNet (17 441 pesi, `ML/zygote_ml/where.py`). Ogni 0,67 ms riceve i livelli di 12 bande contro il momento più forte degli ultimi secondi; quattro strati da 32 unità guardano 30 ms, di cui 9 avanti (5 in Live). Le voci hanno click propri che nessuno ha segnato: un frame che spicca di 8 dB su
+*Dove*: Z-WhereNet (22 593 pesi, `ML/zygote_ml/where.py`). Ogni 0,67 ms riceve i livelli di 12 bande contro il momento più forte degli ultimi secondi; cinque strati da 32 unità guardano 83 ms, di cui 9 avanti (5 in Live). Con quattro strati e 30 ms non poteva sapere che lo scoppio viene dopo la chiusura di una T,
+né che gli impulsi di una voce ruvida ritornano: con lo stesso numero di errori trovava 65 schiocchi su 100, ora 70. Le voci hanno click propri che nessuno ha segnato: un frame che spicca di 8 dB su
 tutto ciò che sta fra 2,5 e 14 ms da entrambe le parti non insegna nulla. Contano invece quattro volte i due sosia: il rilascio di T, K e P, e gli impulsi di una voce che gratta a fine frase, che portano con sé anche i bassi.
 
 *È finito davvero?* Con $p$ il massimo livello del tratto sopra 1 kHz e $m$ la mediana fra 3 e 14 ms dopo, più $m-p$ è alto più certezza si chiede: una consonante continua, un click no. La mediana e non il massimo, perché i click vengono a due o tre per volta.
 
-*Che cosa c'era*: metà strada fra togliere il disturbo stimato e sostituire i campioni. Fuori da un evento l'uscita è l'ingresso ritardato, bit per bit. Schiocchi oltre 10 ms si abbassano come prima. Latenza 23,7 ms (Live 13,7).
+*Spicca, o comincia qualcosa?* Due altre domande dello stesso genere. Se 3-14 ms *prima* il suono era già entro 12 dB dal picco, l'evento spicca appena sulla voce: sono il 40 % dei falsi allarmi e due terzi di tutto il danno, ma solo il 12 % degli schiocchi che si sentono. E se *dopo* c'è più di 10 dB di quanto c'era
+prima, comincia una consonante.
 
-| 16 voci, 798 click di un altro generatore: quanto ne resta (quanti calano di 10 dB) | nelle pause | da 10 a 20 dB sopra la voce | da 0 a 10 |
-|---|---|---|---|
-| 0.2, rete grande | −13,6 dB (77 %) | −8,9 dB (45 %) | −4,2 dB (8 %) |
-| **0.3** | **−20,3 dB (80 %)** | **−12,0 dB (61 %)** | **−6,3 dB (26 %)** |
+*Che cosa c'era*: metà strada fra togliere il disturbo stimato e sostituire i campioni. Fuori da un evento l'uscita è l'ingresso ritardato, bit per bit.
 
-Sotto la voce non si tocca nulla. Su 5,6 minuti di voci pulite: 91 interventi al minuto, più della metà sono click veri dei parlanti; 5 rilasci di consonante toccati su 100. La rete grande resta per le sessioni della 0.2:
+*Mai più forte di prima.* Uno schiocco si somma alla voce e non ne sa nulla: insieme hanno la potenza di tutti e due. Con $x$ ciò che c'era e $\hat x$ la ricostruzione, se $\sum x^2<\tfrac12\sum\bigl(\hat x^2+(x-\hat x)^2\bigr)$ la parte aggiunta e quella tolta sono l'una lo specchio dell'altra: il modello inventa, e non si tocca
+niente. Succedeva dopo lo scoppio di una T: preso lo scoppio per voce, dove c'era silenzio nasceva un tonfo di 0,7.
+
+*Due metodi, ciascuno dove è il migliore* **[originale]**. Ricostruire vale per lo schiocco che sta da solo. Tre schiocchi attaccati, 45 ms, non li ricostruisce nessuno, e uno appena sopra la voce nemmeno. Lì lavora la rete grande della 0.2, che dice com'era la voce senza: ma solo dove il rilevatore ha almeno un sospetto
+(3 unità logaritmiche sotto la sua soglia), non più ovunque. Un campione appartiene a uno solo dei due, con un millisecondo di passaggio. In questo assetto si ricostruisce solo ciò che spicca di 20 dB. Latenza 32 ms come nella 0.2; senza rete (Live) si ricostruisce tutto, in 13,7 ms.
+
+| quanto resta (quanti calano di 10 dB) | nelle pause | da 10 a 20 dB sopra la voce | da 0 a 10 | altrove |
+|---|---|---|---|---|
+| 798 schiocchi di un altro generatore, 0.2.1 | −13,6 dB (77 %) | −8,9 dB (45 %) | −4,2 dB (8 %) | −46,4 dB |
+| **0.3** | **−16,2 dB (83 %)** | **−10,8 dB (53 %)** | **−4,6 dB (11 %)** | −45,5 dB |
+| 638 schiocchi delle scene fisse, 0.2.1 | −18,5 dB (96 %) | −12,9 dB (74 %) | −6,7 dB (10 %) | −41,3 dB |
+| **0.3** | **−21,5 dB (94 %)** | **−14,1 dB (79 %)** | **−7,1 dB (20 %)** | −39,6 dB |
+| le stesse in Live, 0.2.1 | −17,1 dB (83 %) | −12,2 dB (62 %) | −4,3 dB (13 %) | −39,3 dB |
+| **0.3** | **−20,7 dB (89 %)** | **−14,0 dB (74 %)** | −2,5 dB (18 %) | **−42,6 dB** |
+
+*Un errore da ricordare*: lo strumento di taratura guardava solo sopra 1 kHz, dove gli schiocchi stanno. Il tonfo di cui sopra stava sotto, e la tabella non lo vedeva. Il danno alla voce si misura su tutta la banda.
 
 **Neural Repair nella 0.2.** Una rete grande dice com'era la voce senza il click, e con quale probabilità $p$ in quel frame ce n'è uno. Si toglie la differenza fra registrazione e risposta, per una quota che dipende da $p$. In una stanza un click
 arriva spalmato e la rete non è mai sicura: una soglia a metà ($p=0{,}5$) la fermava quasi sempre. Ma *quanto* togliere lo dice già la risposta; $p$ serve solo a sapere dove non deve cambiare nulla. La soglia sta quindi sulla scala delle probabilità relative,
@@ -593,6 +632,28 @@ seguente: niente di ciò che viene prima è più trattenuto, e il livello torna 
 
 **Prima della prima parola (dalla 0.3).** Quasi ogni registrazione comincia con un respiro, e lì "forte come la voce" non vuol dire nulla: la voce non si è ancora sentita. Finché non ha parlato per un decimo di secondo decide la rete da sola (0,45-0,7). E il rimbombo di uno studio, 60-80 Hz con quasi
 niente sopra, non passa più per una voce a bassa voce. Di fabbrica *Remove* con il tono della stanza: respiri fra le parole da −16,5 a −26,9 dB.
+
+**Mai sotto il livello della stanza (dalla 0.3) [originale nella forma].** *Remove* mette al posto del respiro il tono della stanza. Ma quel tono va prima registrato, e quasi ogni registrazione comincia con un respiro: l'uscita scendeva a −100 dB dove la stanza stava a −65, e un buco si sente quanto un respiro. Era così
+nel 26 % delle pause. Ora in ogni istante $t$ la riduzione è al più $L(t)-N$, con $L$ il livello di quell'istante e $N$ quello della stanza (12 dB in più se c'è il tono da metterci sotto). $N$ non viene più dall'analisi condivisa: i suoi primi frame contengono anche ciò che c'era *prima* della registrazione, cioè nulla, e per otto
+secondi il fondo risultava 12 dB troppo basso. È il più quieto fra i 43 ms *interi* degli ultimi otto secondi. Buchi: 1,1 % delle pause.
+
+**La h, la f e la s con cui comincia una parola (dalla 0.3).** Suonano come un respiro, e la rete le prendeva per tali. La causa stava nelle etichette: nelle pause delle registrazioni ci sono respiri veri che nessuno ha segnato, quindi tutto ciò che vi si sente era "non si sa", e fra quello anche le consonanti iniziali. A
+nessuno era venuto in mente di dirle alla rete. Ciò che porta dal livello della stanza a una vocale, o da una vocale alla stanza, in meno di 140 ms è una consonante. Con queste etichette, e un peso triplo per gli inizi:
+
+| | inizi di parola presi per respiro | respiri trovati, 1 % di falsi | nel primo secondo |
+|---|---|---|---|
+| prima | 8,0 % | 77,4 % | 61,8 % |
+| **adesso** | **1,9 %** | **80,2 %** | **64,3 %** |
+
+Tre regole fanno il resto. *Chi ha inspirato ferma l'aria prima di parlare*, quindi fra respiro e parola il livello scende ancora una volta; una consonante sale dritta nella vocale: se non c'è avvallamento e il tratto è corto, è della parola. *Un respiro si gonfia e si spegne*: se torna al livello della stanza è finito, se salta
+di 8 dB è cominciato un altro suono. E l'analisi riconosce una voce 30-60 ms dopo che è cominciata, più dell'anticipo di *Balanced*: fa fede il salto di livello, che è immediato. Finché non è sicuro, il modulo toglie al più 5 dB.
+
+| 24 registrazioni con respiri, 24 senza | respiro sopra la stanza | inizi di parola abbassati di 6 dB | code | dentro le parole |
+|---|---|---|---|---|
+| 0.2.1 | 16,3 dB | 10,4 % | 0,6 % | 0,0 % |
+| **0.3** | **6,9 dB** | **9,0 %** | **0,5 %** | 0,0 % |
+| 0.2.1, Live | 18,2 dB | 7,6 % | 0,3 % | 0,0 % |
+| **0.3, Live** | **12,7 dB** | **5,2 %** | 0,4 % | 0,0 % |
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo

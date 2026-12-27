@@ -168,6 +168,84 @@ TEST_CASE ("De-Crackle takes the ticks out of a voice, also where they stand clo
     CHECK (after > before + 7.0);
 }
 
+TEST_CASE ("A tick alone in digital silence goes, a word there stays", "[declick][decrackle][silence]")
+{
+    // After a gate or an edit there is nothing around a tick. Every threshold is zero there, and until 0.2.1 the tick everybody hears was the one that stayed.
+    for (const double fs : { 44100.0, 48000.0, 96000.0 })
+        for (const bool crackle : { false, true })
+        {
+            const int n = (int) (3.0 * fs), from = (int) (1.0 * fs), word = (int) (2.0 * fs);
+            // Syllables without a constant offset (voice() has one, and what the engine does about that is another story).
+            std::vector<float> speech ((size_t) n), clean ((size_t) n, 0.0f);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / fs, cycle = std::fmod (t, 0.32), w = kTwoPi * 150.0 * t;
+                speech[(size_t) i] = cycle < 0.22 ? (float) (0.1 * std::pow (std::sin (kPi * cycle / 0.22), 2.0) * (std::sin (w) + 0.6 * std::sin (2.0 * w) + 0.4 * std::sin (5.0 * w))) : 0.0f;
+            }
+            std::copy (speech.begin(), speech.begin() + from - (int) (0.05 * fs), clean.begin()); // ends in a gap between two syllables
+            std::copy (speech.begin(), speech.begin() + (int) (0.22 * fs), clean.begin() + word);
+            auto x = clean;
+            int at = from + (int) (0.1 * fs);
+            for (const int length : { 1, 3, 9, (int) (0.0004 * fs) })
+            {
+                for (int i = 0; i < length; ++i)
+                    x[(size_t) (at + i)] = 0.2f * std::exp (-3.0f * (float) i / (float) length) * (i % 5 == 4 ? -0.5f : 1.0f);
+                at += (int) (0.13 * fs);
+            }
+            const auto on = crackle ? Param::CrackleOn : Param::ClickOn;
+            const auto now = render (with ({ { on, 1 } }), x, x, fs), before = render (with ({ { on, 1 }, { Param::Networks, 2 } }), x, x, fs);
+            double left = 0.0, came = 0.0, old = 0.0;
+            for (int i = from; i < word - 200; ++i)
+            {
+                left += std::pow ((double) now.left[(size_t) i], 2.0);
+                old += std::pow ((double) before.left[(size_t) i], 2.0);
+                came += std::pow ((double) x[(size_t) i], 2.0);
+            }
+            INFO (fs << " Hz, " << (crackle ? "De-Crackle" : "De-Click") << ": left " << 10.0 * std::log10 (left / came + 1.0e-20) << " dB, in version 0.2 " << 10.0 * std::log10 (old / came + 1.0e-20));
+            CHECK (left < (fs > 88200.0 ? 1.0e-3 : 1.0e-6) * came); // at the high rates both work on half of them, and a filter lies before and behind
+            CHECK (snrDb (clean, now.left, word, word + (int) (0.22 * fs)) > 40.0);
+        }
+}
+
+TEST_CASE ("De-Crackle: where many ticks stand that nobody can doubt, the weak ones between them go as well", "[decrackle]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (8.0 * fs), from = (int) (3.0 * fs);
+    const auto clean = gaussian (n, 31, 0.002f); // the groove of a record between two pieces
+    // Sixty strong ones a second, and behind each of them a weak one, eight times as high as the hiss.
+    const auto run = [&] (int version) {
+        auto x = clean;
+        std::vector<int> weak;
+        for (int at = 3000, k = 0; at + 1000 < n; at += 800, ++k)
+        {
+            const float sign = k % 2 == 0 ? 1.0f : -1.0f;
+            for (int i = 0; i < 12; ++i)
+            {
+                x[(size_t) (at + i)] += sign * 0.3f * std::exp (-0.3f * (float) i);
+                x[(size_t) (at + 400 + i)] += sign * 0.016f * std::exp (-0.3f * (float) i);
+            }
+            weak.push_back (at + 400);
+        }
+        const auto out = render (with ({ { Param::CrackleOn, 1 }, { Param::Networks, version } }), x, x, fs);
+        double left = 1.0e-20, came = 1.0e-20;
+        for (const int at : weak)
+            for (int i = at - 2; at > from && i < at + 14; ++i)
+            {
+                left += std::pow ((double) out.left[(size_t) i] - clean[(size_t) i], 2.0);
+                came += std::pow ((double) x[(size_t) i] - clean[(size_t) i], 2.0);
+            }
+        return 10.0 * std::log10 (left / came);
+    };
+    const double now = run (0), before = run (2);
+    INFO ("weak ticks between strong ones: " << now << " dB left, in version 0.2 " << before);
+    CHECK (now < before - 2.0);
+    // A clean voice does not know any of this.
+    const auto speech = voice (n, fs);
+    const auto same = render (with ({ { Param::CrackleOn, 1 } }), speech, speech, fs), old = render (with ({ { Param::CrackleOn, 1 }, { Param::Networks, 2 } }), speech, speech, fs);
+    INFO ("clean voice " << snrDb (speech, same.left, from, n) << " dB, in version 0.2 " << snrDb (speech, old.left, from, n));
+    CHECK (snrDb (speech, same.left, from, n) > snrDb (speech, old.left, from, n) - 1.0);
+}
+
 TEST_CASE ("Thump mode takes out long low-frequency clicks and nothing else", "[declick][thump]")
 {
     const double fs = 48000.0;

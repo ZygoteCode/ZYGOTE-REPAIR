@@ -54,6 +54,8 @@ void MouthDeClick::prepare (double sampleRate, int maxBlock)
         c.band.assign ((std::size_t) (kFrames * (kBands + 1)), -120.0f);
         c.score.assign ((std::size_t) kFrames, 0.0f);
         c.high.assign ((std::size_t) kFrames, -120.0f);
+        c.other.assign ((std::size_t) ringSize, 0.0f);
+        c.left.assign ((std::size_t) ringSize, 1.0f);
     }
     reset();
 }
@@ -74,9 +76,12 @@ void MouthDeClick::reset() noexcept
         c.tooLong = c.passed = false;
         c.finder.reset();
         c.odds = -20.0f;
+        std::fill (c.other.begin(), c.other.end(), 0.0f);
+        std::fill (c.left.begin(), c.left.end(), 1.0f);
+        c.gate = 0.0f;
     }
     samples.reset();
-    fill = 0;
+    fill = laneFill = 0;
     frames = clock = 0;
     activity = 0.0;
 }
@@ -85,6 +90,7 @@ int MouthDeClick::configure (const ParamSet& p, Quality q, int) noexcept
 {
     reset();
     const bool music = p.choice (Param::Content) != 0, today = p.choice (Param::Networks) == 0;
+    helped = false;
     restoring = today && ! music && p.choice (Param::MouthEngine) == kRebuild;
     rebuilding = ! today && p.choice (Param::MouthEngine) == kRebuild && lane.has (q, music);
     if (rebuilding)
@@ -119,6 +125,14 @@ int MouthDeClick::configure (const ParamSet& p, Quality q, int) noexcept
         s.replace = (float) ZR_TUNED (mrReplace, 0.5); // half way between taking the click off the samples and replacing them
         samples.configure (s);
         latency = samples.latency();
+        helped = lane.has (q, music) && ZR_TUNED (mwHelp, 1.0) > 0.5;
+        wait = 0;
+        if (helped)
+        {
+            lane.configure (q, music);
+            wait = std::max (0, lane.latency() - latency);
+            latency += wait;
+        }
     }
     return latency;
 }
@@ -538,6 +552,19 @@ float MouthDeClick::lower (Channel& c, std::int64_t frame, float open, float dee
     return depth;
 }
 
+float MouthDeClick::cameBefore (const Channel& c) const noexcept
+{
+    const auto at = [&c] (std::int64_t f) { return c.high[(std::size_t) (std::max<std::int64_t> (f, 0) & (kFrames - 1))]; };
+    float peak = -200.0f;
+    for (std::int64_t f = c.firstOn; f <= c.lastOn; ++f)
+        peak = std::max (peak, at (f));
+    std::array<float, 18> earlier;
+    for (int i = 0; i < (int) earlier.size(); ++i)
+        earlier[(std::size_t) i] = at (c.firstOn - 4 - i);
+    std::nth_element (earlier.begin(), earlier.begin() + 8, earlier.end());
+    return earlier[8] - peak;
+}
+
 float MouthDeClick::goesOn (const Channel& c, std::int64_t newest) const noexcept
 {
     const auto at = [&c] (std::int64_t f) { return c.high[(std::size_t) (std::max<std::int64_t> (f, 0) & (kFrames - 1))]; };
@@ -559,8 +586,47 @@ float MouthDeClick::goesOn (const Channel& c, std::int64_t newest) const noexcep
 bool MouthDeClick::isOver (const Channel& c, std::int64_t newest) const noexcept
 {
     // On 24 voices and 798 inserted clicks: with this 5 of 100 releases are touched instead of 11, and 80 of 100 clicks in pauses go instead of 84.
-    const double after = goesOn (c, newest);
-    return c.best > consonant * (ZR_TUNED (mwRelease, 5.0) * smoothstep (after, -9.0, -7.0) + ZR_TUNED (mwLouder, 20.0) * smoothstep (after, -7.0, -5.0));
+    const double after = goesOn (c, newest), before = cameBefore (c);
+    double asked = ZR_TUNED (mwRelease, 5.0) * smoothstep (after, -9.0, -7.0) + ZR_TUNED (mwLouder, 20.0) * smoothstep (after, -7.0, -5.0);
+    // What hardly stands above the voice around it is seldom a click, and none that anybody hears: 40 of 100 events in voices without clicks, and two thirds of all that was taken away
+    // from them; 12 of 100 clicks that can be heard. With the large network beside it only what stands alone is rebuilt: all the rest is better off there.
+    const double stands = helped ? ZR_TUNED (mwStands, -20.0) : ZR_TUNED (mwStandsAlone, -12.0);
+    asked += (helped ? ZR_TUNED (mwAmong, 20.0) : ZR_TUNED (mwAmongAlone, 4.0)) * smoothstep (before, stands - 1.0, stands + 1.0);
+    // The release of a consonant after its closure: silence before, breath or voice behind it, even if both are far below the spike.
+    asked += (helped ? ZR_TUNED (mwBegins, 20.0) : ZR_TUNED (mwBeginsAlone, 7.0)) * smoothstep (after - before, ZR_TUNED (mwRise, 10.0) - 1.0, ZR_TUNED (mwRise, 10.0) + 1.0) * smoothstep (after, ZR_TUNED (mwDeep, -32.0) - 2.0, ZR_TUNED (mwDeep, -32.0) + 2.0);
+    return c.best > consonant * asked;
+}
+
+void MouthDeClick::help (int channels, const ModuleContext& context, float strength) noexcept
+{
+    const std::int64_t start = clock - lane.size();
+    std::array<const float*, kMaxChannels> now {};
+    for (int c = 0; c < channels; ++c)
+        now[(std::size_t) c] = channel[(std::size_t) c].input.last (lane.size());
+    const float odds = (float) ZR_TUNED (mrOdds, -5.0), width = (float) ZR_TUNED (mrWidth, 1.2);
+    bool any = false;
+    lane.run (
+        now, nullptr, channels, context.linked, context,
+        [&] (SpectralFrame& f, const NeuralStage& stage) {
+            const float chance = std::clamp (stage.presence(), 1.0e-6f, 1.0f - 1.0e-6f);
+            const float o = strength * (float) smoothstep (std::log (chance / (1.0f - chance)), odds - width, odds + width);
+            any = o > 0.0f;
+            for (int c = 0; c < f.channels; ++c)
+            {
+                float *re = f.re[(std::size_t) c], *im = f.im[(std::size_t) c];
+                const float *xr = stage.originalRe (c), *xi = stage.originalIm (c);
+                for (int k = 0; k <= lane.size() / 2; ++k)
+                {
+                    re[k] = o * (xr[k] - re[k]);
+                    im[k] = o * (xi[k] - im[k]);
+                }
+            }
+        },
+        [&] (int c, const float* v, int back) {
+            if (any)
+                for (int k = 0; k < lane.size(); ++k)
+                    channel[(std::size_t) c].other[(std::size_t) ((start - back + k) & (ringSize - 1))] += v[k];
+        });
 }
 
 /** Neural Repair: from the first to the last frame of a click its samples are given to the interpolation. */
@@ -641,7 +707,7 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
                         }
                         ch.lastOn = judged;
                         ch.best = std::max (ch.best, at (ch, judged));
-                        if (! ch.tooLong && (ch.lastOn - ch.firstOn) * hop + 3 * hop / 2 > longest)
+                        if (! ch.tooLong && ! helped && (ch.lastOn - ch.firstOn) * hop + 3 * hop / 2 > longest)
                         {
                             // Longer than anything that can be rebuilt: lowered frame by frame, as the engine Neural does it.
                             ch.tooLong = true;
@@ -654,7 +720,22 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
                     {
                         const std::int64_t from = centre (ch.firstOn) - 3 * hop / 4;
                         const int length = (int) (ch.lastOn - ch.firstOn) * hop + 3 * hop / 2;
-                        if (! ch.tooLong)
+                        if (helped)
+                        {
+                            if (length <= longest && isOver (ch, frames - 1))
+                            {
+                                samples.give (c, from + wait, length);
+                                // It belongs to the repair; within a millisecond on both sides the network lets go.
+                                const int soft = (int) (0.001 * fs);
+                                for (int i = -soft; i < length + soft; ++i)
+                                {
+                                    const float w = (float) std::max (0, i < 0 ? -i : i - length + 1) / (float) soft;
+                                    float& l = ch.left[(std::size_t) ((from + i) & (ringSize - 1))];
+                                    l = std::min (l, w);
+                                }
+                            }
+                        }
+                        else if (! ch.tooLong)
                         {
                             if (isOver (ch, frames - 1))
                                 samples.give (c, from, length);
@@ -669,10 +750,20 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
                 }
             }
         }
+        if (helped)
+        {
+            if ((laneFill += m) >= lane.hop())
+            {
+                laneFill -= lane.hop();
+                help (channels, context, strength);
+            }
+            for (int c = 0; c < channels; ++c) // the repair works on the recording as it was when the network heard it
+                std::copy_n (channel[(std::size_t) c].input.last (wait + m), m, part[(std::size_t) c]);
+        }
         samples.process (
             part.data(), channels, m, [] (int) { return 0.0f; },
             [&] (int at, int length, const ImpulseEvent& e) {
-                event (context.inputTime + done + at, length, 18.0f, e.channel);
+                event (context.inputTime + done + at - wait, length, 18.0f, e.channel);
                 most = std::max (most, 18.0f);
                 busy += std::max (1, length / hop);
             });
@@ -681,11 +772,32 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
             auto& ch = channel[(std::size_t) c];
             const float* delayed = ch.input.last (latency + m);
             float* y = part[(std::size_t) c];
+            // The network acts where the detector has at least a suspicion.
+            float open = 0.0f;
+            if (helped)
+            {
+                const std::int64_t f = (clock - latency + size / 2) / hop - 1;
+                float o = -20.0f;
+                for (std::int64_t j = std::max<std::int64_t> (f - 6, 0); j <= f + 8; ++j)
+                    for (int k = 0; k < channels; ++k)
+                        if (k == c || context.linked)
+                            o = std::max (o, channel[(std::size_t) k].score[(std::size_t) (j & (kFrames - 1))]);
+                open = (float) smoothstep (o, -ZR_TUNED (mwSuspect, 3.0) - 1.0, -ZR_TUNED (mwSuspect, 3.0) + 1.0);
+            }
+            const float slope = (open - ch.gate) / (float) m;
             for (int i = 0; i < m; ++i)
             {
-                float& f = ch.fix[(std::size_t) ((clock - m + i - latency) & (ringSize - 1))];
+                const auto slot = (std::size_t) ((clock - m + i - latency) & (ringSize - 1));
+                float& f = ch.fix[slot];
                 y[i] -= f;
                 f = 0.0f;
+                if (helped)
+                {
+                    ch.gate += slope;
+                    y[i] -= ch.gate * ch.left[slot] * ch.other[slot];
+                    ch.other[slot] = 0.0f;
+                    ch.left[slot] = 1.0f;
+                }
                 if (context.detector[(std::size_t) c] != nullptr)
                     context.detector[(std::size_t) c][done + i] = delayed[i] - y[i];
             }

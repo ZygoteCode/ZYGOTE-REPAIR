@@ -312,25 +312,49 @@ def auc(p, y):
     return (o[y].sum() - n * (n - 1) / 2) / (n * (~y).sum())
 
 
+def borders(x, y, c, longest=26):
+    """The consonants at the edge of a word were `unknown` until 0.2: nobody had ever told the network that the f, the s or the h in front of a vowel is no breath, and it took the
+    beginnings of words away. What leads from the level of the room into a vowel, or from a vowel down to it, in less than 140 ms is a consonant (2). What lasts longer may be a
+    breath of the recording and stays unknown. Returns the labels and the frames at the beginning of words."""
+    y, first = y.copy(), np.zeros(len(y), bool)
+    level = x[:, 1] * 20  # over the noise, dB
+    voiced, quiet = (x[:, 2] > 0.5) & (x[:, 8] > 0.5), level < 7
+    edge = np.r_[True, c[1:] != c[:-1]]
+    for way in (-1, 1):
+        for a in np.flatnonzero(voiced & ~np.r_[False, voiced[:-1]] if way < 0 else voiced & ~np.r_[voiced[1:], False]):
+            k = a + way
+            while 0 < k < len(y) - 1 and abs(k - a) <= longest and not quiet[k] and not voiced[k] and y[k] != 1 and not (edge[k + 1] if way < 0 else edge[k]):
+                k += way
+            if 0 < k < len(y) - 1 and quiet[k] and 2 < abs(k - a) <= longest and y[k] != 1:
+                i = slice(k + 1, a) if way < 0 else slice(a + 1, k)
+                new = y[i] == -1
+                y[i] = np.where(new, 2, y[i])
+                if way < 0:
+                    first[i] = True
+    return y, first
+
+
 def frames_of(d, name):
-    """(inputs, breath or not, frames that count, consonant or another noise, first frame of every recording)"""
+    """(inputs, breath or not, frames that count, consonant or another noise, first frame of every recording, beginnings of words)"""
     x, y, c = (d[f"{name}_{k}"] for k in "xyc")
+    y, first = borders(x, y, c)
     k = np.arange(len(y))
     begin = np.maximum.accumulate(np.where(np.r_[True, c[1:] != c[:-1]], k, 0))
     ok = (y >= 0) & (k + 4 < len(y))
     ok[ok] = c[k[ok] + 4] == c[k[ok]]
-    return torch.tensor(x), torch.tensor((y == 1).astype(np.float32)), torch.tensor(k[ok]), torch.tensor(y == 2), torch.tensor(begin)
+    return torch.tensor(x), torch.tensor((y == 1).astype(np.float32)), torch.tensor(k[ok]), torch.tensor(y == 2), torch.tensor(begin), torch.tensor(first)
 
 
 @torch.no_grad()
 def figures(answer, data, early=0):
     """What a network finds of breaths at 1 % of false frames, and what it takes of consonants and noises at 0.8, in %. early: only of the first so many frames of every recording."""
-    x, y, index, hard, begin = data
+    x, y, index, hard, begin, first = data
     if early:
         index = index[index - begin[index] < early]
     p = answer(x, index, begin).numpy()
-    t, h = y[index].numpy() > 0.5, hard[index].numpy()
-    return dict(auc=auc(p, t), found=100 * float(np.mean(p[t] > np.quantile(p[~t], .99))), sure=100 * float(np.mean(p[t] > .7)), consonants=100 * float(np.mean(p[h] > .8)))
+    t, h, f = y[index].numpy() > 0.5, hard[index].numpy(), first[index].numpy() & hard[index].numpy()
+    return dict(auc=auc(p, t), found=100 * float(np.mean(p[t] > np.quantile(p[~t], .99))), sure=100 * float(np.mean(p[t] > .7)), consonants=100 * float(np.mean(p[h] > .8)),
+                begins=100 * float(np.mean(p[f] > .5)) if f.any() else 0.0)
 
 
 def used(model):
@@ -344,16 +368,16 @@ def used(model):
     return lambda x, index, begin: torch.sigmoid(net(x, index, begin))
 
 
-def train(future, epochs=14, seed=1):
+def train(future, epochs=14, seed=1, edges=3.0):
     torch.manual_seed(seed)
     torch.set_num_threads(1)  # small steps: several threads only wait for each other on a busy machine
     offsets = OFFSETS + ((2, 4) if future else ())
     usual, early = np.load(STORE), np.load(FIRST)
-    a, b = frames_of(usual, "train"), frames_of(early, "train")
-    x, y, hard = (torch.cat([p, q]) for p, q in ((a[0], b[0]), (a[1], b[1]), (a[3], b[3])))
-    begin, index = torch.cat([a[4], b[4] + len(a[1])]), torch.cat([a[2], b[2] + len(a[1])])
+    a, b_ = frames_of(usual, "train"), frames_of(early, "train")
+    x, y, hard = (torch.cat([p, q]) for p, q in ((a[0], b_[0]), (a[1], b_[1]), (a[3], b_[3])))
+    begin, index = torch.cat([a[4], b_[4] + len(a[1])]), torch.cat([a[2], b_[2] + len(a[1])])
     # Every beginning is learned from twice: before the first word there are few frames, and there the network is alone.
-    index = torch.cat([index, b[2] + len(a[1])])
+    index = torch.cat([index, b_[2] + len(a[1])])
     mean, scale = x.mean(0), x.std(0) + 1e-3
     x = (x - mean) / scale
     net = Net(offsets)
@@ -363,7 +387,8 @@ def train(future, epochs=14, seed=1):
     # Breaths, consonants, and the rest (voice, and the room after it) count one, one and a half, and one.
     count = lambda m: float(m.sum())
     b, h = y[index] == 1, hard[index]
-    w = torch.where(y == 1, 1.0 / count(b), torch.where(hard, 1.5 / count(h), 1.0 / count(~b & ~h))) * len(index) / 3.5
+    begins = torch.cat([a_[5] for a_ in (a, b_)]) & hard  # one consonant in nine: they count more, a word without its beginning is the worst that can happen here
+    w = torch.where(y == 1, 1.0 / count(b), torch.where(hard, 1.5 / count(h), 1.0 / count(~b & ~h))) * len(index) / 3.5 * torch.where(begins, edges, 1.0)
     since = time.time()
     for e in range(epochs):
         for b in torch.randperm(len(index)).split(2048)[: len(index) // 2048]:
@@ -387,7 +412,7 @@ def better(tag, new, old):
         answer = used(model)
         out[name] = figures(answer, frames_of(np.load(STORE), "valid")), figures(answer, frames_of(np.load(FIRST), "valid"), 190)
         for where, f in zip(("usual", "first second"), out[name]):
-            print(f"{tag} {name}, {where}: AUC {f['auc']:.4f} | breaths found at 1 % false {f['found']:.1f} %, above 0.7 {f['sure']:.1f} % | consonants and noises above 0.8: {f['consonants']:.2f} %", flush=True)
+            print(f"{tag} {name}, {where}: AUC {f['auc']:.4f} | breaths found at 1 % false {f['found']:.1f} %, above 0.7 {f['sure']:.1f} % | consonants and noises above 0.8: {f['consonants']:.2f} %, beginnings of words above 0.5: {f['begins']:.1f} %", flush=True)
     (a, b), (c, d) = out["new"], out["now"]
     return a["found"] >= c["found"] - 0.3 and a["consonants"] <= c["consonants"] + 0.1 and b["found"] > d["found"] and b["consonants"] <= d["consonants"] + 0.3
 

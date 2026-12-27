@@ -10,8 +10,9 @@ namespace zygote::repair
 {
 /** Z-WhereNet: where are the clicks of a mouth? (ML/zygote_ml/where.py)
 
-    Every 0.67 ms the levels of twelve bands, against the loudest moment of the last seconds, go through four layers of 32 units; each hears five frames of the one
-    before it, up to four frames apart. The answer is for the frame ahead() frames before the newest one. Nothing is allocated. */
+    Every 0.67 ms the levels of twelve bands, against the loudest moment of the last seconds, go through five layers of 32 units; each hears five frames of the one
+    before it, up to sixteen frames apart: 83 ms in all, enough to know that a spike comes after the closure of a consonant, or that the pulses of a rough voice return. The
+    answer is for the frame ahead() frames before the newest one. Nothing is allocated. */
 class MouthFinder
 {
 public:
@@ -48,16 +49,19 @@ public:
     }
 
 private:
-    static constexpr int kUnits = mouthwhere::kUnits, kMask = 31; // frames kept: more than the longest layer reaches back
+    static constexpr int kUnits = mouthwhere::kUnits, kMask = 127; // frames kept: more than the longest layer reaches back
+    static_assert (kMask >= (mouthwhere::kKernel - 1) * mouthwhere::kDilation[mouthwhere::kLayers - 1]);
     struct Weights
     {
         const float* matrix;
         const float* bias;
     };
     static constexpr std::array<Weights, (std::size_t) mouthwhere::kLayers> kFull { { { mouthwhere::kWhere0, mouthwhere::kWhere0Bias }, { mouthwhere::kWhere1, mouthwhere::kWhere1Bias },
-                                                                                      { mouthwhere::kWhere2, mouthwhere::kWhere2Bias }, { mouthwhere::kWhere3, mouthwhere::kWhere3Bias } } };
+                                                                                      { mouthwhere::kWhere2, mouthwhere::kWhere2Bias }, { mouthwhere::kWhere3, mouthwhere::kWhere3Bias },
+                                                                                      { mouthwhere::kWhere4, mouthwhere::kWhere4Bias } } };
     static constexpr std::array<Weights, (std::size_t) mouthwhere::kLayers> kQuick { { { mouthwhere::kLive0, mouthwhere::kLive0Bias }, { mouthwhere::kLive1, mouthwhere::kLive1Bias },
-                                                                                       { mouthwhere::kLive2, mouthwhere::kLive2Bias }, { mouthwhere::kLive3, mouthwhere::kLive3Bias } } };
+                                                                                       { mouthwhere::kLive2, mouthwhere::kLive2Bias }, { mouthwhere::kLive3, mouthwhere::kLive3Bias },
+                                                                                       { mouthwhere::kLive4, mouthwhere::kLive4Bias } } };
 
     /** One frame of a layer: units x frames (the oldest first) x inputs. */
     template <int Inputs, typename Past, typename Out>

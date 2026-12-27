@@ -243,13 +243,15 @@ void DeClip::prepare (double sampleRate, int)
     unknown.assign ((std::size_t) (maxReach + maxHop), 0);
     sign.assign ((std::size_t) (maxReach + maxHop), 0);
     limit.assign ((std::size_t) (maxReach + maxHop), 0.0f);
-    rhs.assign ((std::size_t) (maxReach + maxHop), 0.0);
+    for (auto* v : { &rhs, &aimed, &pull })
+        v->assign ((std::size_t) (maxReach + maxHop), 0.0);
     residual.assign ((std::size_t) (maxReach + maxHop + 170), 0.0);
     truncated.assign (170, 0.0);
     for (auto& c : channel)
     {
         c.in.assign ((std::size_t) (2 * lineSize), 0.0f);
         c.out.assign ((std::size_t) (2 * lineSize), 0.0f);
+        c.settled.assign ((std::size_t) (2 * lineSize), 0.0f);
         c.sparse.assign ((std::size_t) lineSize, 0.0f);
         c.fused.assign ((std::size_t) lineSize, 0.0f);
         c.frame.assign ((std::size_t) maxFrame, 0.0f);
@@ -285,7 +287,7 @@ void DeClip::reset() noexcept
 {
     for (auto& c : channel)
     {
-        for (auto* v : { &c.in, &c.out, &c.sparse, &c.fused })
+        for (auto* v : { &c.in, &c.out, &c.sparse, &c.fused, &c.settled })
             std::fill (v->begin(), v->end(), 0.0f);
         c.level = {};
         c.soft = {};
@@ -462,8 +464,12 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
         return;
     const int past = std::min (memory, lineSize - span - 8);
     const float* y = at (c.out, from);
-    if (! ar.estimate (y - past, past + span, order, 1.0e-6))
-        return;
+    if (ar.estimate (y - past, past + span, order, 1.0e-6))
+        solve (c.out, from, span, count, false);
+}
+
+void DeClip::solve (std::vector<float>& line, std::int64_t from, int span, int count, bool pulled) noexcept
+{
     const int p = ar.currentOrder();
     const double* a = ar.coefficients();
 
@@ -473,8 +479,8 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
         // Prediction error with the free samples at zero, for times first .. span - 1.
         const int t0 = unknown[0];
         for (int k = 0; k < free; ++k)
-            store (c.out, from + unknown[(std::size_t) k], 0.0f);
-        y = at (c.out, from);
+            store (line, from + unknown[(std::size_t) k], 0.0f);
+        const float* y = at (line, from);
         for (int i = t0; i < span; ++i)
         {
             double s = 0.0;
@@ -489,7 +495,7 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
             double g = 0.0;
             for (int j = 0; j <= top; ++j)
                 g += a[j] * residual[(std::size_t) (t + j - t0)];
-            rhs[(std::size_t) k] = -g;
+            rhs[(std::size_t) k] = pulled ? pull[(std::size_t) k] * aimed[(std::size_t) k] - g : -g;
             int first = k;
             while (first > 0 && t - unknown[(std::size_t) first - 1] <= p)
                 --first;
@@ -509,6 +515,8 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
             for (int j = solver.firstOf (k); j <= k; ++j)
                 solver.at (k, j) = truncated[(std::size_t) (t - unknown[(std::size_t) j])];
             solver.at (k, k) *= 1.0 + 1.0e-9;
+            if (pulled)
+                solver.at (k, k) += pull[(std::size_t) k];
         }
         const bool good = solver.solve (free, rhs.data());
         // Whatever falls below the clipping level goes there and counts as known in the next round.
@@ -520,10 +528,12 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
             const int s = sign[(std::size_t) k];
             const float v = good ? (float) rhs[(std::size_t) k] * (float) s : l;
             if (v < l)
-                store (c.out, from + t, l * (float) s);
+                store (line, from + t, l * (float) s);
             else
             {
-                store (c.out, from + t, std::min (v, 5.0f * l) * (float) s);
+                store (line, from + t, std::min (v, 5.0f * l) * (float) s);
+                aimed[(std::size_t) left] = aimed[(std::size_t) k];
+                pull[(std::size_t) left] = pull[(std::size_t) k];
                 unknown[(std::size_t) left] = t;
                 limit[(std::size_t) left] = l;
                 sign[(std::size_t) left] = (signed char) s;
@@ -534,6 +544,65 @@ void DeClip::autoregressive (Channel& c, std::int64_t from, std::int64_t until, 
             break;
         free = left;
     }
+}
+
+/** Network and linear model as one estimate. The model says that the voice s has a small prediction error, A s, with the variance v; the network says s = y, and how far it may be
+    trusted is seen where the samples are known: there it is wrong by r on the average, inside a gap by many times that. The most likely voice minimises
+
+        |A s|^2 / v + |s - y|^2 / (kappa r)
+
+    over the samples that were cut off, none below its level. That is the system the module solves already, with v / (kappa r) added to its diagonal. The network alone met the known
+    samples beside a gap with a step; the model alone has to guess the height of a long peak. (Six voices with a sixth of their energy in the cut, estimated votes from 1 to 5: network
+    3.3, model 3.7, both 4.3, the voice itself 4.3.) from .. until: the block that leaves next, for which the answer of the network is complete; what comes behind it is known as it
+    came, and where it was cut, up to `known`, as the first solution says. */
+void DeClip::settle (Channel& c, std::int64_t from, std::int64_t until, std::int64_t known) noexcept
+{
+    const double rate = std::max (1.0, fs / 48000.0);
+    const int block = (int) (until - from), span = block + (int) std::lround (128 * rate), further = std::max (span, (int) std::min<std::int64_t> (known - from, (std::int64_t) std::lround (640 * rate)));
+    const float* x = at (c.in, from);
+    const float* first = at (c.out, from);
+    int count = 0;
+    bool any = false;
+    for (int i = 0; i < span; ++i)
+    {
+        const int s = (int) c.sparse[(std::size_t) ((from + i) % lineSize)];
+        if (s == 0)
+            continue;
+        any = any || i < block;
+        unknown[(std::size_t) count] = i;
+        sign[(std::size_t) count] = (signed char) s;
+        limit[(std::size_t) count] = std::abs (x[i]);
+        ++count;
+    }
+    for (int i = 0; i < further; ++i)
+        store (c.settled, from + i, first[i]);
+    if (! any)
+        return;
+    // How far the network is off where everybody can see it.
+    const int back = (int) std::lround (1024 * rate);
+    double error = 0.0;
+    int seen = 0;
+    for (int i = -back; i < block; ++i)
+    {
+        const auto t = (std::size_t) ((from + i) % lineSize);
+        if (c.sparse[t] != 0.0f)
+            continue;
+        const double e = (double) x[i] - c.fused[t];
+        error += e * e;
+        ++seen;
+    }
+    const int past = std::min (memory, lineSize - further - 8);
+    const float* y = at (c.settled, from);
+    if (! ar.estimate (y - past, past + further, order, 1.0e-6))
+        return;
+    const double weight = ar.residualVariance() / (ZR_TUNED (clipTrust, 24.0) * error / std::max (1, seen) + 1.0e-14);
+    for (int k = 0; k < count; ++k)
+    {
+        const int i = unknown[(std::size_t) k];
+        aimed[(std::size_t) k] = c.fused[(std::size_t) ((from + i) % lineSize)];
+        pull[(std::size_t) k] = i < block ? weight : 0.0;
+    }
+    solve (c.settled, from, span, count, true);
 }
 
 // ---- sparse -----------------------------------------------------------------------------------------------
@@ -870,6 +939,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     const auto& p = *context.params;
     if (rounded)
         return straighten (x, channels, n, context);
+    settling = method == kNeural && p.choice (Param::Networks) == 0 && ZR_TUNED (clipSettle, 1.0) > 0.5;
     automatic = p.on (Param::ClipAuto);
     manual = (float) dbToGain (p.get (Param::ClipThreshold));
     const double severity = p.unit (Param::ClipSeverity);
@@ -967,6 +1037,9 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
             laneFill = 0;
             if (method == kNeural)
                 refine (channels, clock - solved, context);
+            if (settling)
+                for (int c = 0; c < channels; ++c)
+                    settle (channel[(std::size_t) c], clock - latency, clock - latency + lane.hop(), clock - reach);
         }
         fusionFill += m;
         if (fusionFill == fusionHop)
@@ -982,6 +1055,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
             const std::int64_t first = clock - m - latency;
             const float* in = at (ch.in, first);
             const float* out = at (ch.out, first);
+            const float* common = at (ch.settled, first);
             // Plateaus as they were cut, or a threshold somebody has set: then it is known which samples are wrong.
             const bool everywhere = method == kNeural && lane.generation() >= 3 && automatic;
             const float ease = (float) (1.0 - std::exp (-1.0 / (0.005 * fs)));
@@ -996,7 +1070,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                     else if (d != 0.0f || s != 0.0f)
                     {
                         // A clipped sample was at least as large as what is left of it.
-                        const float v = ch.fused[(std::size_t) ((first + i) % lineSize)];
+                        const float v = settling ? common[i] : ch.fused[(std::size_t) ((first + i) % lineSize)];
                         d = (in[i] >= 0.0f ? std::max (v, in[i]) : std::min (v, in[i])) - in[i];
                     }
                     if (everywhere)

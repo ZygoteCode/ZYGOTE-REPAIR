@@ -56,36 +56,38 @@ PLAN = {
 }
 # Version 0.3. What the trials of 27 December 2026 chose: small gains that close (--law), haze and holes counted in decibels, what the filter makes of the voice alone and of the
 # defect alone (--parts; where two versions of the recording come in there is no such thing), levels that jump where the voice does not (--flutter), and a critic for the last
-# part of the time. Nothing of PESQ any more. The voice is no part of the bargain (--hold): none may lose more of it, in four regions of frequency, than the network of 0.2.1 in its
-# place. The target of De-Reverb is drier than that of 0.2 and that of De-Clip knows more kinds of damage: they get a little room (--slack). Below 750 Hz those of Studio hear and
-# filter through 107 ms (--fine), without a sample of latency more.
+# part of the time. Nothing of PESQ any more. The voice is no part of the bargain (--hold): none may lose more of it, in four regions of frequency, than a network whose loss is known
+# from real recordings, 0.2.1 in most places. The target of De-Reverb is drier than that of 0.2, and that of De-Clip knows more kinds of damage: they get a little room (--slack).
+# Below 750 Hz those of Studio hear and filter through 107 ms (--fine), without a sample of latency more.
+# De-Noise: held to 0.2.1 it lost less voice than anybody (24 recordings: 1.11 dB; 0.2.1 1.61, the best rivals 1.28 and 2.00) and left more noise than it had to (votes 4.04). The
+# trial v6 loses 1.59 and is voted like the clean voice (4.24): it is where these begin, and 0.3 dB less than that is what they may lose.
+# What the trials of the evening learned is not thrown away: the runs begin where those ended.
 NEW3 = ["--law", "1", "--haze", "0.5", "--holes", "0.8", "--flutter", "0.8", "--keep", "0.5", "--clear", "0.15", "--ear", "0", "--ratio", "0.08", "--critic", "0.5", "--since", "0.55", "--alone", "300", "--known", "5", "--calm", "1", "--lr", "7e-4", "--memory", "5.3"]
 B3 = [*SHAPE, "--blocks", "5", "--batch", "7", *NEW3]
-S3 = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "3", *NEW3]
+S3 = [*SHAPE, "--blocks", "10", "--look", "1", "--plain", "5", "--batch", "5", *NEW3]  # three took half of the memory only
 L3 = [*NEW, "--live", "--blocks", "5", "--batch", "4", "--frames", "1024", *NEW3]  # with five scenes the critic did not fit in beside them, and a step took three times as long
 ALONE = ["--parts", "1", "--rest", "1"]  # one recording comes in: what the filter does to the voice and to the defect is counted apart
 PLAN.update({
-    "balanced3": [("noise-grid-b3", "noise", [*B3, *ALONE, "--hold", "noise-grid-b", "--tag=-b3"], 90, "noise-grid-b", "noise-grid-b"),
-                  ("reverb-grid-b3", "reverb", [*B3, "--hold", "reverb-grid-b", "--slack", "0.5", "--tag=-b3"], 50, "reverb-grid-b", "reverb-grid-b"),
-                  ("clip-grid-b3", "clip", [*B3, "--law", "0", "--hold", "clip-grid-b", "--slack", "0.2", "--tag=-b3"], 45, "clip-grid-b", "clip-grid-b"),
+    "balanced3": [("noise-grid-b3", "noise", [*B3, *ALONE, "--hold", "noise-grid-v6", "--slack", "-0.3", "--tag=-b3"], 65, "noise-grid-v6", "noise-grid-b"),
+                  ("reverb-grid-b3", "reverb", [*B3, "--hold", "reverb-grid-b", "--slack", "0.2", "--tag=-b3"], 75, "reverb-grid-p3", "reverb-grid-b"),
+                  ("clip-grid-b3", "clip", [*B3, "--law", "0", "--hold", "clip-grid-b", "--slack", "0.2", "--tag=-b3"], 45, "clip-grid-c2", "clip-grid-b"),
                   # The noise network knows what a pause is; begun with it the one for wind leaves -48 dB there instead of -30, begun with its own weights of 0.2 only -38.
-                  ("wind-grid-b3", "wind", [*B3, *ALONE, "--hold", "wind-grid-b", "--tag=-b3"], 45, "noise-grid-b3", "wind-grid-b"),
+                  ("wind-grid-b3", "wind", [*B3, *ALONE, "--hold", "wind-grid-b", "--slack", "0.2", "--tag=-b3"], 45, "noise-grid-b3", "wind-grid-b"),
                   ("bleed-grid-b3", "bleed", [*B3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-b", "--tag=-b3"], 20, "bleed-grid-b", "bleed-grid-b")],
-    "live3": [("noise-grid-live3", "noise", [*L3, *ALONE, "--hold", "noise-grid-live", "--tag=3"], 60, "noise-grid-live", "noise-grid-live"),
-              ("reverb-grid-live3", "reverb", [*L3, "--batch", "3", "--hold", "reverb-grid-live", "--slack", "0.5", "--tag=3"], 25, "reverb-grid-live", "reverb-grid-live"),
+    "live3": [("noise-grid-live3", "noise", [*L3, *ALONE, "--hold", "noise-grid-live", "--slack", "0.3", "--tag=3"], 45, "noise-grid-live-p3", "noise-grid-live"),
+              ("reverb-grid-live3", "reverb", [*L3, "--batch", "5", "--hold", "reverb-grid-live", "--slack", "0.2", "--tag=3"], 30, "reverb-grid-live", "reverb-grid-live"),
               # Until 0.2 De-Clip had no network in Live. What is missing of the voice before it is all that may be missing after it.
-              ("clip-grid-live3", "clip", [*L3, "--batch", "3", "--law", "0", "--hold", "input", "--tag=3"], 30, "noise-grid-live3", ""),
-              ("wind-grid-live3", "wind", [*L3, *ALONE, "--hold", "wind-grid-live", "--tag=3"], 20, "noise-grid-live3", "wind-grid-live"),
+              ("clip-grid-live3", "clip", [*L3, "--batch", "5", "--law", "0", "--hold", "input", "--tag=3"], 30, "clip-grid-live-p3", ""),
+              ("wind-grid-live3", "wind", [*L3, *ALONE, "--hold", "wind-grid-live", "--slack", "0.2", "--tag=3"], 20, "noise-grid-live3", "wind-grid-live"),
               ("bleed-grid-live3", "bleed", [*L3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-live", "--tag=3"], 12, "bleed-grid-live", "bleed-grid-live")],
-    "studio3": [("noise-grid-s3", "noise", [*S3, *ALONE, "--fine", "1", "--hold", "noise-grid-s2", "--tag=-s3"], 60, "noise-grid-s2", "noise-grid-s2"),
-                ("reverb-grid-s3", "reverb", [*S3, "--fine", "1", "--hold", "reverb-grid-s2", "--slack", "0.5", "--tag=-s3"], 40, "reverb-grid-s2", "reverb-grid-s2"),
+    "studio3": [("noise-grid-s3", "noise", [*S3, *ALONE, "--fine", "1", "--hold", "noise-grid-v6", "--slack", "-0.3", "--tag=-s3"], 40, "noise-grid-s2", "noise-grid-s2"),
+                ("reverb-grid-s3", "reverb", [*S3, "--fine", "1", "--hold", "reverb-grid-s2", "--slack", "0.2", "--tag=-s3"], 50, "reverb-grid-s2", "reverb-grid-s2"),
                 # Under wind the lows of a voice are a guess, and 64 ms of what comes help more there than anywhere else.
-                ("wind-grid-s3", "wind", [*S3, *ALONE, "--fine", "1", "--hold", "wind-grid-b", "--tag=-s3"], 30, "noise-grid-s3", "wind-grid-b3")],
+                ("wind-grid-s3", "wind", [*S3, *ALONE, "--fine", "1", "--hold", "wind-grid-b", "--slack", "0.2", "--tag=-s3"], 40, "wind-grid-ps", "wind-grid-b3")],
 })
-# The two small networks that say where a breath and where a click of the mouth is: (name, command, minutes). Each is judged beside the one in the plug-in and takes its place, in
-# the header as well, only if it is better.
-SMALL = {"small3": [("where", ["zygote_ml.where", "train", "--minutes", "10", "--steps", "100000", "--take"], 10.8),
-                    ("breath", ["zygote_ml.breath", "train"], 2.5)]}
+# The small network that says where a click of the mouth is: (name, command, minutes). It is judged beside the one in the plug-in and takes its place, in the header as well, only if
+# it is better. (The one for breaths needs no card: python -m zygote_ml.breath train.)
+SMALL = {"small3": [("where", ["zygote_ml.where", "train", "--minutes", "10", "--steps", "100000", "--take"], 10.8)]}
 JUDGING = 0.2  # minutes of the card for the figures of one network: 20 s for noise, 6 for the others
 WAITS = (20, 60, 180, 600, 1200, 1800, 3600)  # seconds before a broken run is started again; the others come first
 # keep: what losing voice costs beside the difference as such. 1.5 instead of 0.6 halved the parts of a singing voice that were lost (9.1 to 4.4 %) for 0.4 dB
@@ -97,10 +99,15 @@ def done(run):
     return (RUNS / run / "done").exists()
 
 
+def there(init):
+    """Weights to begin with: of a run of the plan that is done, or of a trial from outside the plan."""
+    return done(init) or (init not in {p[0] for part in PLAN.values() for p in part} and (RUNS / init / "best.pt").exists())
+
+
 def possible(task, init, live=False):
     made = task + "-live" if live and task in ("reverb", "clip") else task
     pairs = task not in ("clip", "reverb", "music", "mouth") or all((CACHE / f"pairs.{made}.{split}.json").exists() for split in ("train", "valid"))  # begun is enough
-    return pairs and (not init or done(init))
+    return pairs and (not init or there(init))
 
 
 def recorded(task, live=False):

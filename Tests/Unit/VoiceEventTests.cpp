@@ -1,4 +1,5 @@
 #include "Support/AllocationCounter.h"
+#include "DSP/Impulse/ImpulseRepair.h"
 #include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
 #include "Support/ZydaGolden.h"
@@ -178,6 +179,35 @@ TEST_CASE ("De-Breath takes the breath before the first word, also after the rum
     CHECK (snrDb (clean, y.left, begin + samples (0.05, fs), n) > 35.0);
 }
 
+TEST_CASE ("De-Breath: from the first breath on nothing goes below the level of the room", "[debreath][room]")
+{
+    // A recording that begins with the tone of its room, 60 dB below the voice, and with a breath after 0.3 s: nobody has had the time to record that tone. Until now it left a hole
+    // of 12 to 40 dB, and a hole is heard as well as a breath.
+    for (const double fs : { 44100.0, 48000.0, 96000.0 })
+        for (const int quality : { 0, 1, 2 })
+        {
+            const int n = samples (4.0, fs), begin = samples (1.1, fs);
+            const auto speech = voice (n - begin, fs);
+            const auto room = gaussian (n, 21, 1.2e-4f);
+            auto clean = room;
+            for (int i = begin; i < n; ++i)
+                clean[(size_t) i] += speech[(size_t) (i - begin)];
+            auto x = clean;
+            burst (x, samples (0.3, fs), samples (0.42, fs), 1600.0, 2200.0, fs, 0.02f, 4);
+            const auto y = render (with ({ { Param::BreathOn, 1 }, { Param::Quality, quality } }), x, x, fs);
+            const int step = samples (0.02, fs);
+            const double floor = rmsDb (room, 0, begin);
+            double lowest = 0.0;
+            for (int i = samples (0.1, fs); i + step < begin; i += step)
+                lowest = std::min (lowest, rmsDb (y.left, i, i + step));
+            const int a = samples (0.42, fs), b = samples (0.62, fs);
+            INFO (fs << " Hz, quality " << quality << ": room " << floor << " dB, breath " << rmsDb (x, a, b) << " -> " << rmsDb (y.left, a, b) << ", the quietest 20 ms " << lowest);
+            CHECK (lowest > floor - (fs > 88200.0 ? 8.0 : 5.0)); // half of that noise lies above 20 kHz, where no level is taken
+            CHECK (rmsDb (y.left, a, b) < (quality == 0 ? rmsDb (x, a, b) - 12.0 : floor + 8.0));
+            CHECK (snrDb (clean, y.left, begin + samples (0.05, fs), n) > 35.0);
+        }
+}
+
 TEST_CASE ("De-Breath: the tail of a word in a room is not the tone of the room", "[debreath]")
 {
     // Phrases of 1.5 s, half a second between them, never silent: the room rings on. Only the first second and a half is quiet.
@@ -201,6 +231,57 @@ TEST_CASE ("De-Breath: the tail of a word in a room is not the tone of the room"
     INFO (before << " -> " << after << " dB, with the rule of version 0.1 " << old << " dB");
     CHECK (after < before - 7.0);
     CHECK (old > before - 5.0); // sessions of that version keep their sound
+}
+
+TEST_CASE ("What is laid in the place of a click is never louder than what was there", "[mouth][given]")
+{
+    // The release of a T: a spike, and behind it next to nothing before the vowel. Told to repair what comes after the spike, the model took the spike for a part of the voice and swung
+    // as far as the spike itself: a thump of 0.7 where there had been silence.
+    const double fs = 48000.0;
+    const int n = 48000, at = 30000;
+    const auto hiss = gaussian (n, 3, 1.0e-4f);
+    double loudest = 0.0;
+    int repaired = 0;
+    for (int kind = 0; kind < 12; ++kind)
+    {
+        auto x = hiss;
+        for (int i = 0; i < 400; ++i)
+            x[(size_t) (at + i)] += (float) (0.35 * std::exp (-i / (3.0 + kind)) * std::cos (0.02 * (1 + kind) * i) + 0.02 * std::exp (-i / 150.0) * std::sin ((2.0 * kPi) * 180.0 * i / fs));
+        for (int i = at + 600; i < n; ++i)
+            x[(size_t) i] += (float) (0.2 * std::sin ((2.0 * kPi) * 120.0 * (i - at - 600) / fs) * std::min (1.0, (i - at - 600) / 400.0));
+        zygote::repair::ImpulseRepair engine;
+        engine.prepare (fs, 64, 2049, 800, 4000, 721);
+        zygote::repair::ImpulseSettings s;
+        s.given = true;
+        s.order = 48;
+        s.window = 1536;
+        s.history = 720;
+        s.hop = 32;
+        s.maxGap = 481;
+        s.after = 672;
+        s.threshold = 1.0f;
+        s.replace = 0.5f;
+        engine.configure (s);
+        auto y = x;
+        const int from = at + 8 + 4 * kind, length = 150;
+        for (int i = 0; i < n; i += 32)
+        {
+            if (i == at + 320 - at % 32)
+                engine.give (0, from, length);
+            float* io[1] = { y.data() + i };
+            engine.process (io, 1, 32, [] (int) { return 0; }, [&] (const zygote::repair::ImpulseEvent&, int) { ++repaired; });
+        }
+        const int late = s.latency();
+        double was = 1.0e-12, is = 0.0;
+        for (int i = from - 60; i < from + length + 60; ++i)
+        {
+            was = std::max (was, (double) std::abs (x[(size_t) i]));
+            is = std::max (is, (double) std::abs (y[(size_t) (i + late)]));
+        }
+        loudest = std::max (loudest, is / was);
+    }
+    INFO ("loudest answer against what was there: " << loudest << ", " << repaired << " of 12 repaired");
+    CHECK (loudest <= 1.05);
 }
 
 TEST_CASE ("Mouth De-Click removes clicks in the pauses and keeps the voice", "[mouth]")

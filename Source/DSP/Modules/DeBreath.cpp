@@ -159,6 +159,7 @@ void DeBreath::prepare (double sampleRate, int)
 void DeBreath::reset() noexcept
 {
     plan.fill (0.0f);
+    above.fill (0.0f);
     decided = 0;
     start = last = opening = -1;
     levelSum = noiseSum = roomSum = sureSum = 0.0;
@@ -168,7 +169,9 @@ void DeBreath::reset() noexcept
     confirmed = rejected = false;
     wantedDb = 0.0f;
     quietest.fill (kUnknown);
-    second = inSecond = 0;
+    second = inSecond = whole = 0;
+    levels.fill (0.0);
+    past.fill (-120.0f);
     for (auto& l : line)
         std::fill (l.begin(), l.end(), 0.0f);
     pos = toneWrite = toneRead = quiet = 0;
@@ -190,7 +193,7 @@ int DeBreath::configure (const ParamSet& p, Quality q, int freeLookahead) noexce
 /** The shared analysis takes the quietest moment of the last 1.6 seconds for the noise. Where somebody goes on talking in a room, that is
     the tail of the last word, as loud as a breath, and nothing of the breath would be lowered. The lowest of these values over eight
     seconds has seen a pause. */
-double DeBreath::roomLevel (const VoiceFrame& v) noexcept
+double DeBreath::roomLevel (const VoiceFrame& v, bool today) noexcept
 {
     if (++inSecond >= (int) (fs / hop))
     {
@@ -198,20 +201,51 @@ double DeBreath::roomLevel (const VoiceFrame& v) noexcept
         second = (second + 1) % (int) quietest.size();
         quietest[(std::size_t) second] = kUnknown;
     }
+    if (today)
+    {
+        // The frames at the beginning of a recording hold what was before it, nothing: the noise of the shared analysis was 12 dB too low for the first eight seconds, and a breath
+        // that goes down to such a level leaves a hole. The quietest 43 ms, of whole frames only.
+        const bool sounds = v.levelDb > -110.0f;
+        whole = sounds ? whole + 1 : 0;
+        levels[(std::size_t) (whole & 7)] = dbToPower (v.levelDb);
+        if (whole >= 14)
+        {
+            double sum = 0.0;
+            for (const double l : levels)
+                sum += l;
+            quietest[(std::size_t) second] = std::min (quietest[(std::size_t) second], (float) (powerToDb (sum / 8.0) + ZR_TUNED (brBias, 1.0)));
+        }
+        const float lowest = *std::min_element (quietest.begin(), quietest.end());
+        return lowest < kUnknown ? (double) lowest : std::min (v.noiseDb, v.levelDb);
+    }
     if (v.noiseDb > -110.0f && decided > 40) // no digital silence, and not before the analysis has settled
         quietest[(std::size_t) second] = std::min (quietest[(std::size_t) second], v.noiseDb);
     return std::min (v.noiseDb, *std::min_element (quietest.begin(), quietest.end()));
 }
 
 /** End of a candidate: what is known now decides about it. */
-void DeBreath::finish (std::int64_t end, bool intoVoice, const ModuleContext& context) noexcept
+void DeBreath::finish (std::int64_t end, std::int64_t frame, bool intoVoice, const ModuleContext& context) noexcept
 {
     const auto& p = *context.params;
     const double frameSeconds = hop / fs, duration = (double) (end - start) * frameSeconds;
     const double protect = p.unit (Param::BreathVoice);
     // A short hiss that runs into a vowel is an h, an f or an aspirated stop.
     const double sure = sureSum / std::max (1, members);
-    const bool consonant = intoVoice && duration < (0.05 + 0.13 * protect) * (1.0 - smoothstep (sure, ZR_TUNED (brSure0, 0.6), ZR_TUNED (brSure1, 0.95)));
+    double shortest = (0.05 + 0.13 * protect) * (1.0 - smoothstep (sure, ZR_TUNED (brSure0, 0.6), ZR_TUNED (brSure1, 0.95)));
+    if (p.choice (Param::Networks) == 0)
+    {
+        // Who has breathed in stops the air before the voice begins: the level goes down once more. The h or the f at the beginning of a word goes up into the vowel without a gap.
+        float lowest = 200.0f, mean = 0.0f;
+        for (std::int64_t f = start; f < end; ++f)
+            mean += above[(std::size_t) (f & (kFrames - 1))] / (float) (end - start);
+        for (std::int64_t f = std::max (start, end - 8); f < end; ++f)
+            lowest = std::min (lowest, above[(std::size_t) (f & (kFrames - 1))]);
+        // The analysis is sure of a voice 30 to 60 ms after it has begun. Its level is there at once.
+        for (std::int64_t f = end; f <= frame; ++f)
+            intoVoice = intoVoice || above[(std::size_t) (f & (kFrames - 1))] > mean + (float) ZR_TUNED (brRise, 8.0);
+        shortest = lowest > mean - (float) ZR_TUNED (brGap, 4.0) ? ZR_TUNED (brRising, 0.10) + 0.20 * protect : 0.05 + 0.13 * protect;
+    }
+    const bool consonant = intoVoice && duration < shortest;
     if (! confirmed || consonant)
         for (std::int64_t f = start; f < end; ++f)
             plan[(std::size_t) (f & (kFrames - 1))] = 0.0f;
@@ -246,7 +280,8 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     const double frameSeconds = hop / fs;
     const double sensitivity = p.unit (Param::BreathSensitivity), protect = p.unit (Param::BreathVoice);
     plan[(std::size_t) (frame & (kFrames - 1))] = 0.0f;
-    const double room = p.choice (Param::Networks) == 1 ? (double) v.noiseDb : roomLevel (v);
+    const double room = p.choice (Param::Networks) == 1 ? (double) v.noiseDb : roomLevel (v, p.choice (Param::Networks) == 0);
+    above[(std::size_t) (frame & (kFrames - 1))] = (float) std::clamp (v.levelDb - room, 0.0, 60.0);
 
     // Nearly as loud as the voice is an S; for a breath it is taken only when the network has no doubt. As loud as the voice it is never one.
     const double loud = v.levelDb - v.speechLevelDb, unsure = 1.0 - smoothstep (probability, ZR_TUNED (brSafe0, 0.8), ZR_TUNED (brSafe1, 0.95));
@@ -264,6 +299,23 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     if (start >= 0 && opening < start && evidence < keep && v.levelDb > levelSum / std::max (1, members) + ZR_TUNED (brOpen, 3.0) && p.choice (Param::Networks) != 1)
         opening = frame;
 
+    // Breath swells and fades. Once the room is all that is left it is over, and what jumps up inside of it is another sound: the h, the f or the s a word begins with sounds like
+    // breath as well, and is judged by itself from there on.
+    const float recent = *std::max_element (past.begin(), past.end());
+    past[(std::size_t) (frame & 7)] = v.levelDb;
+    if (version == 0 && start >= 0 && members >= 8 && evidence >= keep)
+    {
+        const double mean = levelSum / members;
+        const bool over = v.levelDb < room + ZR_TUNED (brGone, 5.0) && mean > room + ZR_TUNED (brGone, 5.0) + 6.0;
+        if (over || (v.levelDb > recent + ZR_TUNED (brJump, 8.0) && v.levelDb > mean + ZR_TUNED (brJump, 8.0)))
+        {
+            finish (frame, frame, false, context);
+            opening = frame;
+            if (over)
+                return;
+        }
+    }
+
     if (start < 0)
     {
         if (evidence < begin)
@@ -278,9 +330,9 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
                 plan[(std::size_t) (f & (kFrames - 1))] = wantedDb;
         last = frame;
     }
-    else if (voice || (double) (frame - last) * frameSeconds > 0.03)
+    else if (voice || (double) (frame - last) * frameSeconds > 0.03 || (version == 0 && v.levelDb > levelSum / std::max (1, members) + ZR_TUNED (brRise, 8.0)))
     {
-        finish (last + 1, voice, context);
+        finish (last + 1, frame, voice, context);
         return;
     }
     ++members;
@@ -314,10 +366,16 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     // Natural: the breath stays that much above the tone of the room.
     if (p.choice (Param::BreathMode) != 2)
         r = std::min (r, std::max (0.0, level - noise - 14.0 * natural));
+    else if (version == 0)
+        // A room without a breath is not silent. Until its tone has been recorded the breath goes down to its level and no further: a hole in the room is heard as well as a
+        // breath, and what was no breath after all loses less.
+        r = std::clamp (level - noise + (toneReady ? ZR_TUNED (brUnder, 12.0) : ZR_TUNED (brOver, 0.0)) + ZR_TUNED (brEdge, 6.0), 0.0, 60.0);
     wantedDb = (float) r;
 
-    // The surer the network, the sooner. A loud hiss has to last longer than a consonant.
-    const double minimum = 0.001 * p.get (Param::BreathMinimum) * (1.0 - ZR_TUNED (brFast, 0.6) * smoothstep (sure, ZR_TUNED (brSure0, 0.6), ZR_TUNED (brSure1, 0.95)))
+    // The surer the network, the sooner; less so than until 0.2, where every consonant that sounds like breath was one at once, and in Live, where nothing can be taken back, not at
+    // all. A loud hiss has to last longer than a consonant.
+    const double sooner = version != 0 ? 0.6 : (lag == 0 ? ZR_TUNED (brFastLive, 0.0) : ZR_TUNED (brFast, 0.3));
+    const double minimum = 0.001 * p.get (Param::BreathMinimum) * (1.0 - sooner * smoothstep (sure, ZR_TUNED (brSure0, 0.6), ZR_TUNED (brSure1, 0.95)))
                            + protect * ZR_TUNED (brLoud, 0.03) * smoothstep (level - v.speechLevelDb, -22.0, -10.0);
     if (! confirmed && duration >= minimum && sure > 0.8 * begin)
     {
@@ -327,12 +385,14 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     }
     if (confirmed)
         plan[(std::size_t) (frame & (kFrames - 1))] = wantedDb;
-    else
+    else if (version != 0 || lag == 0)
     {
         // Without enough look-ahead: start gently while the evidence grows.
         const double grown = std::clamp ((duration - 0.35 * minimum) / (0.65 * minimum), 0.0, 1.0);
         plan[(std::size_t) (frame & (kFrames - 1))] = (float) (wantedDb * grown * grown);
     }
+    else // a little at once: of a consonant nobody misses that much
+        plan[(std::size_t) (frame & (kFrames - 1))] = std::min (wantedDb, (float) ZR_TUNED (brCap, 5.0));
 }
 
 /** Keeps the last third of a second of undisturbed room tone. */
@@ -415,6 +475,11 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
     const double toneLevel = p.unit (Param::BreathNatural) * 0.5 + 0.5;
     const double quick = std::min (release, std::exp (-1.0 / (0.001 * ZR_TUNED (brQuick, 8.0) / 2.3 * fs)));
     const std::int64_t early = (std::int64_t) (0.001 * ZR_TUNED (brEarly, 5.0) * fs);
+    // A room without a breath is not silent, and a hole in it is heard as well as a breath: at no moment the output goes below the level of the room (with its tone under it: a
+    // little). What was no breath after all loses less, too.
+    const bool bounded = p.choice (Param::Networks) == 0 && p.choice (Param::BreathMode) == 2;
+    const double under = fill ? ZR_TUNED (brUnder, 12.0) : ZR_TUNED (brOver, 0.0);
+    double most = 60.0;
     bool opened = false;
     double deepest = 0.0;
     int busy = 0;
@@ -433,6 +498,13 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
                 a = std::max (a, opening); // nothing from before it is held any longer
             for (std::int64_t f = std::max<std::int64_t> (0, a); f <= b; ++f)
                 goal = std::max (goal, (double) plan[(std::size_t) (f & (kFrames - 1))]);
+            if (bounded)
+            {
+                const double at = std::clamp ((double) now / hop, 0.0, (double) std::max<std::int64_t> (0, known - 2)); // the newest frame that has been judged
+                const auto f = (std::int64_t) at;
+                const auto of = [this] (std::int64_t k) { return (double) above[(std::size_t) (k & (kFrames - 1))]; };
+                most = of (f) + (at - (double) f) * (of (std::min (f + 1, std::max<std::int64_t> (0, known - 2))) - of (f)) + under;
+            }
         }
         reduction = goal + (goal > reduction ? attack : (opened ? quick : release)) * (reduction - goal);
         if (goal == 0.0 && reduction < 0.01)
@@ -443,7 +515,7 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
         {
             ++busy;
             deepest = std::max (deepest, reduction);
-            const float g = fastDbToGain ((float) -reduction);
+            const float g = fastDbToGain ((float) -std::clamp (reduction, 0.0, std::max (0.0, most)));
             // Room tone in the place of a removed breath, equal power, read as an endless crossfaded loop.
             const float w = fill ? (float) (toneLevel * std::sqrt (std::max (0.0, 1.0 - (double) g * g))) : 0.0f;
             const int half = toneLength / 2, other = toneRead < half ? toneRead + half : toneRead - half;

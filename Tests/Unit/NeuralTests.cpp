@@ -1164,7 +1164,59 @@ TEST_CASE ("De-Clip since 0.3: without flat tops the network may change every sa
     CHECK (before.first == 0); // the networks of 0.2 keep to the samples at the level, and nothing is at a level here
 }
 
-TEST_CASE ("De-Clip: a network may raise every sample that was cut off, and no other one", "[neural][engine][declip]")
+TEST_CASE ("De-Clip: network and model answer together, and leave no step beside a gap", "[neural][engine][declip]")
+{
+    // A network that is 8 % too loud everywhere. Whoever takes its answer as it is puts a step at both ends of every gap; the voice has nothing above 5 kHz, a step has.
+    const int n = 96000;
+    const auto clean = voice (n, 48000.0);
+    float top = 0.0f;
+    for (const float v : clean)
+        top = std::max (top, std::abs (v));
+    auto cut = clean;
+    for (auto& v : cut)
+        v = std::clamp (v, -0.35f * top, 0.35f * top);
+    const auto wrong = doublingNetwork (6.0f, 3, 1.08f);
+    struct Result
+    {
+        double error = 0.0, steps = 0.0;
+        int touched = 0, latency = 0;
+    };
+    const auto run = [&] (int version) {
+        RepairEngine engine;
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, 4 }, { Param::Quality, 1 }, { Param::Networks, version } }));
+        engine.prepare (48000.0, 512);
+        engine.setNetwork (ModuleId::DeClip, wrong);
+        engine.applyNow();
+        engine.reset();
+        Result r;
+        r.latency = engine.latency();
+        auto left = cut, right = cut;
+        const ScopedAllocationCounter counter;
+        for (int at = 0; at + 512 <= n; at += 512)
+        {
+            float* io[2] { left.data() + at, right.data() + at };
+            engine.process (io, 2, nullptr, 512);
+        }
+        CHECK (counter.allocations() == 0);
+        for (int i = 24000; i < 90000; ++i)
+        {
+            const auto e = [&] (int j) { return (double) left[(size_t) (i - j + r.latency)] - clean[(size_t) (i - j)]; };
+            const double d = e (0) - 4.0 * e (1) + 6.0 * e (2) - 4.0 * e (3) + e (4); // falls by 24 dB per octave towards the voice
+            r.error += e (0) * e (0);
+            r.steps += d * d;
+            r.touched += std::abs (cut[(size_t) i]) < 0.34f * top && left[(size_t) (i + r.latency)] != cut[(size_t) i] ? 1 : 0;
+        }
+        return r;
+    };
+    const auto together = run (0), before = run (2);
+    INFO ("steps " << 10.0 * std::log10 (together.steps) << " dB, as in 0.2 " << 10.0 * std::log10 (before.steps) << "; error " << 10.0 * std::log10 (together.error) << " and " << 10.0 * std::log10 (before.error));
+    CHECK (together.latency == before.latency); // it costs no time
+    CHECK (together.touched == 0);
+    CHECK (10.0 * std::log10 (before.steps / together.steps) > 15.0);
+    CHECK (together.error < before.error);
+}
+
+TEST_CASE ("De-Clip: in a session of 0.2 a network may raise every sample that was cut off, and no other one", "[neural][engine][declip]")
 {
     const int n = 96000;
     const auto clean = voice (n, 48000.0);
@@ -1178,7 +1230,7 @@ TEST_CASE ("De-Clip: a network may raise every sample that was cut off, and no o
     const auto loud = doublingNetwork (0.0f, 1);
     const auto run = [&] (int method, int& latency) {
         RepairEngine engine;
-        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, 1 } }));
+        engine.setParameters (with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, method }, { Param::Quality, 1 }, { Param::Networks, 2 } }));
         engine.prepare (48000.0, 512);
         engine.setNetwork (ModuleId::DeClip, loud);
         engine.applyNow();

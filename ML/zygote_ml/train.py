@@ -252,8 +252,8 @@ class Trainer:
             self.critic.load_state_dict(s["critic"][0])
             self.critic.step.load_state_dict(s["critic"][1])
             self.heard = s["critic"][2]
-        self.kept, self.allowed, self.price = Kept(self.dev, self.chain.front.gather), None, torch.ones(4, device=self.dev)
-        self.tally, self.running = None, torch.zeros(2, 4, device=self.dev)  # of the last piece; of the last fifty
+        self.kept, self.allowed, self.price = Kept(self.dev, self.chain.front.gather), None, torch.full((4,), 0.5, device=self.dev)
+        self.tally, self.running = None, torch.zeros(2, 4, device=self.dev)  # of the last piece; of the last two hundred
         if a.hold:
             if state.exists() and not a.fresh and "hold" in s:
                 self.allowed, self.price, self.running = (v.to(self.dev) for v in s["hold"])
@@ -293,11 +293,12 @@ class Trainer:
     def bargain(self):
         """The price of the voice. A sum of losses with fixed weights says `so much voice for so much noise`, and every network found another bargain: in Live the voice that was
         lost went from 3.5 to 5.1 dB, in wind the lows of the voice from -1.7 to -4.0. Here the voice is no part of a bargain but a condition: the weight of every region rises as
-        long as more of it is lost than the network of the release before loses, and falls when there is room (a dual ascent; Platt & Barr 1988)."""
+        long as more of it is lost than the network of the release before loses, and falls when there is room (a dual ascent; Platt & Barr 1988). Scenes differ: over fifty pieces what
+        is lost wavers by a third, and the price ran after that; over two hundred it follows the network."""
         if self.allowed is None:
             return
         now = self.running[0] / self.running[1].clamp(min=1e-3)
-        self.price = (self.price * torch.exp(0.15 * (now / self.allowed.clamp(min=0.01) - 1).clamp(-1, 1))).clamp(0.05, 30.0)
+        self.price = (self.price * torch.exp(0.15 * (now / self.allowed.clamp(min=0.01) - 1).clamp(-1, 1))).clamp(0.1, 30.0)
 
     def weights(self):
         """What the figure of the validation is made of."""
@@ -374,7 +375,7 @@ class Trainer:
         seen = -(there * pr.log() + (1 - there) * (1 - pr).log()).mean()
         total = 0.4 * bands + spectrum + self.a.clear * clear + self.a.ratio * error + self.a.ear * heard + (0.2 if self.a.event or self.a.task == "clip" else 0.05) * seen + self.a.parts * parts + self.a.haze * haze + self.a.holes * holes + self.a.flutter * flutter + self.a.event * event + (0.0 if details else price)
         if self.a.hold and not details:
-            self.running = 0.98 * self.running + self.tally.detach()
+            self.running = 0.995 * self.running + self.tally.detach()
         if self.critic is not None and not details and self.gone() >= self.a.since:
             total = total + self.criticised(y, s, scene, spectrum)
         lost = 20 * self.tally[0].sum() / self.tally[1].sum().clamp(min=1) if self.a.hold else 0.0

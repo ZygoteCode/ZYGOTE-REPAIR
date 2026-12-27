@@ -5,8 +5,9 @@ samples knows better than any network (Source/DSP/Modules/MouthDeClick.cpp, rest
     python -m zygote_ml.where train --minutes 10 --steps 100000 --take     the same beside those that are in use: a new one takes their place, also in the header, only if it is better
     python -m zygote_ml.where header                              Source/DSP/Modules/MouthWhere.h
 
-What it hears: the levels of twelve bands in frames of 2.7 ms, against the loudest moment of the last seconds. Four layers of 32 units look 30 ms back in all; the answer
-is for the frame 14 frames before the newest one, in Live 8.
+What it hears: the levels of twelve bands in frames of 2.7 ms, against the loudest moment of the last seconds. Five layers of 32 units look 83 ms back in all; the answer
+is for the frame 14 frames before the newest one, in Live 8. (Four layers with 30 ms could not know that the spike comes after the closure of a T, nor that the pulses of a
+rough voice return.)
 
 Voices bring clicks of their own, and nobody has marked them. A frame that stands 8 dB above everything between 2.5 and 14 ms on both sides may be one: it teaches
 nothing. The release of a T, a K or a P is the same spike, but the consonant goes on behind it: these frames count four times as `no click`. The small detector
@@ -29,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "ML" / "runs"
 SIZE, HOP, BANDS = 128, 32, 12
 EDGES = (1050, 1500, 2100, 2800, 3600, 4600, 5800, 7200, 9000, 11500, 15000, 20000)
-KERNEL, DILATIONS, UNITS = 5, (1, 2, 4, 4), 32
+KERNEL, DILATIONS, UNITS = 5, (1, 2, 4, 8, 16), 32
 AHEAD = {"Live": 8, "Where": 14}  # frames between the newest one and the one it judges
 RELEASE = 5.0  # dB per second at which the loudest moment is forgotten
 
@@ -120,7 +121,7 @@ def train(a):
     nets = {name: (Where().to(dev), ahead) for name, ahead in AHEAD.items()}  # both learn from the same scenes: making them takes the time
     opts = {k: torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-4) for k, (net, _) in nets.items()}
     n = 4 * FS
-    skip = 100  # frames in which it has not heard enough yet
+    skip = 130  # frames in which it has not heard enough yet
     held = []
     with torch.no_grad():
         for _ in range(6):

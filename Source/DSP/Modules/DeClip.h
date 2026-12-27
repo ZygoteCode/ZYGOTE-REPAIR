@@ -23,6 +23,8 @@ namespace zygote::repair
       only the clipped samples take it, and they stay beyond the level: everything else is known. But hardly any recording comes like that. A high-pass
       in the interface, another rate, an encoder, a preamplifier that bends before it cuts: no sample tells any more that it is wrong, and a method that may only change
       those that do can change nothing. Since 0.3 every sample then takes the answer of the network, which has learned such chains and how to leave a good recording alone.
+      And where the plateaus are intact network and linear model make one estimate together (settle): the network knows how high the peak was, the model how the voice runs through it.
+      Taken as it was, the answer of the network met the samples beside a gap with a step, hundreds of times a second.
     - Hybrid: the sparse solver begins at the autoregressive solution; both are then compared in the spectrum, and what
       they disagree on is taken out of their mean.
 
@@ -81,6 +83,7 @@ private:
         std::vector<float> in, out;    // written twice: always contiguous
         std::vector<float> sparse;     // ring: overlap-add of the sparse estimate (difference to the input)
         std::vector<float> fused;      // ring: overlap-add of what both reconstructions agree on
+        std::vector<float> settled;    // written twice: the common estimate of network and model, behind it the first solution
         std::array<Level, 2> level;    // positive, negative
         std::array<Blur, 2> blur;
         std::array<float, 2> soft {};  // blurred level in use for each polarity, 0 = the exact one
@@ -126,6 +129,10 @@ private:
     void choose (const Channel& c, const float* x, int n) noexcept;
     void findBlurred (Channel& c, float forget, float decay) noexcept;
     void autoregressive (Channel& c, std::int64_t from, std::int64_t until, std::int64_t end) noexcept;
+    /** Samples unknown[0 .. count) of line, times from `from` on, so that the model `ar` finds the whole as predictable as it can be, none below its limit. pulled: each of them is
+        also drawn to aimed[k] with the weight pull[k], against that of a prediction error. */
+    void solve (std::vector<float>& line, std::int64_t from, int span, int count, bool pulled) noexcept;
+    void settle (Channel& c, std::int64_t from, std::int64_t until, std::int64_t known) noexcept;
     void smooth (Channel& c, std::int64_t from, std::int64_t until, std::int64_t end) noexcept;
     void beginFrame (Channel& c, std::int64_t start) noexcept;
     void iterate (Channel& c) noexcept;
@@ -150,7 +157,8 @@ private:
     static constexpr int kGrow = 24;
     int grow = 0;            // samples beside a blurred plateau that are rebuilt with it
     double blurMargin = 0.6; // dB below a blurred level from where on samples count as cut off
-    std::vector<double> rhs, residual, truncated;
+    std::vector<double> rhs, residual, truncated, aimed, pull;
+    bool settling = false; // network and model answer together (not in sessions of earlier versions)
     std::vector<float> limit, frameWindow, wRe, wIm, wMag, wTime, zRe, zIm;
     std::array<RealFft, 3> fft; // one per look-ahead: configure() must not allocate
     int plan = 1;

@@ -36,6 +36,9 @@ struct ImpulseSettings
     double lowHz = 0.0, highHz = 0.0; // detection focus, 0 = off
     bool level = false;      // detect on the level of the focus band instead of the model residual (thumps)
     int levelDelay = 0;      // delay of the focus filters, compensated in that mode
+    float crowd = 0.0f;      // how much less is asked of an event, as a share, where many that nobody could doubt come every second
+    float crowdLoud = 0.0f;  // the same where somebody speaks or plays: that covers the small ones, and consonants look like them
+    bool silence = false;    // what stands alone in digital silence is an event as well, though no model can say so
     bool given = false;      // somebody else finds the events (ImpulseRepair::give): nothing is looked for here
     [[nodiscard]] int lookahead() const noexcept { return maxGap + std::max (order + 8, after) + levelDelay; }
     [[nodiscard]] int latency() const noexcept { return hop + lookahead(); }
@@ -127,6 +130,7 @@ private:
         double sigma = 0.0, levelScale = 0.0;
         float budget = 0.0f;   // samples that may still be repaired
         float clicky = 0.0f;   // undoubted clicks of the last seconds
+        float quietest = 0.0f; // residual of the quietest moment of the last half minute, 0: not known yet
         int repairedUntil = 0; // index into x: events that start before are already repaired
         struct Given
         {
@@ -138,6 +142,7 @@ private:
 
     void step (int channels) noexcept;
     void detectAndRepair (int channels, int period) noexcept;
+    [[nodiscard]] int clearSilence (int k, int begin, int end) noexcept;
     void repairGiven (int channels) noexcept;
     double repair (Channel& c, int& start, int& length, float scale, double needed) noexcept;
     double fallback (Channel& c, int start, int length) noexcept;
@@ -155,6 +160,7 @@ private:
     bool focus = false, excited = false;
     double band = 0.0;
     float standsOut = 0.0f;   // the event in hand: its peak over the threshold
+    float loud = 1.0f; // 0: this step is about as quiet as the recording gets, 1: something sounds
     double unexplained = 1.0; // part of the residual power left after the pitch prediction
     std::array<Channel, 2> channel;
     std::array<ImpulseEvent, kMaxEvents> events {};
