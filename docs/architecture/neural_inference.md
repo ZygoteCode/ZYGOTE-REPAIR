@@ -20,7 +20,7 @@ serve: De-Clip soltanto i campioni tagliati, Mouth De-Click soltanto dove il suo
 |---|---|---|
 | Live | addestrata nella catena di Live: finestra lunga che finisce ripida, frame ogni 64 campioni | nessuno |
 | Balanced | una risposta ogni 10,7 ms per due frame | 10,7 ms |
-| Studio | De-Noise e De-Reverb: quella di Balanced con cinque blocchi in più che guardano avanti, e due risposte per frame | 64 ms |
+| Studio | De-Noise, De-Reverb e, dalla 0.3, De-Wind: quella di Balanced con cinque blocchi in più che guardano avanti | 64 ms |
 | Studio, altri moduli | la stessa di Balanced | 10,7 ms |
 | Musica | solo De-Reverb: strumenti invece di voci | 10,7 ms |
 
@@ -55,7 +55,7 @@ dieci millisecondi, con peso P₂² / (10 P₁² + P₂²) alla risposta di De-W
 | all'aperto con vento | +0,68 | **+1,47** | +1,17 | +1,44 |
 | vento forte in una stanza tranquilla | +1,22 | +1,31 | +1,22 | **+1,38** |
 
-De-Plosive dopo De-Wind lascia passare: è la stessa rete, e i colpi li ha già tolti. Da solo passa a De-Noise il suo risultato e basta: fuori da un colpo la registrazione è intatta. Vale solo se il primo modulo dà la sua risposta intera (Mix al 100 %, guadagni a zero, non in Mid/Side), e solo per le reti della 0.2. Difetti di
+De-Plosive dopo De-Wind lascia passare: la rete del vento conosce anche i colpi, e li ha già tolti. Da solo passa a De-Noise il suo risultato e basta: fuori da un colpo la registrazione è intatta. Vale solo se il primo modulo dà la sua risposta intera (Mix al 100 %, guadagni a zero, non in Mid/Side), e solo per le reti della 0.2. Difetti di
 specie diversa restano in fila, perché rendono di più: stanza e poi rumore +3,9 contro +3,6 dB, rientri e poi rumore +12,3 contro +10,2.
 
 ## Le reti della 0.3 (file ZRN3)
@@ -66,7 +66,13 @@ Stessa struttura, altre regole attorno. Il motore le riconosce dalla versione de
 - ***Reduction* al massimo vuol dire tutto.** Prima restava sempre una quota della registrazione sotto la risposta, a −36…−48 dB: un velo per costruzione.
 - **Una risposta sola anche in Studio.** La media di una risposta aperta e di una chiusa rifà il velo. Voti stimati su 24 voci nel rumore con la prima rete di prova: 3,68 con una risposta; 3,46-3,59 con cinque modi di unirne due. Il carico della rete in Studio si dimezza.
 - **De-Reverb**: la predizione davanti alla rete comincia dopo 21 ms invece di 48, perché la rete vuole la voce asciutta.
-- **De-Clip** può cambiare ogni campione, ma solo dopo che la rete ha detto che qualcosa è stato piegato (sale in 30 ms, dura due secondi). Senza quel sì esce ciò che è entrato, bit per bit, con i soli campioni tagliati ricostruiti. Dove i piatti sono intatti valgono le regole di prima.
+- **De-Clip** può cambiare ogni campione, ma solo dopo che la rete ha detto che qualcosa è stato piegato (sale in 30 ms, dura due secondi). Senza quel sì esce ciò che è entrato, bit per bit, con i soli campioni tagliati ricostruiti. Dove i piatti sono intatti valgono le regole di prima. Il sì vale solo dove si
+  sente una nota: delle voci pulite la rete chiama piegato meno di un passo sonoro su 100, di quelle tagliate tre su quattro; nei respiri, nel rumore e nel silenzio prima della prima parola tira a indovinare (da 5 a 11 su 100, tagliato o no). Senza questa regola un respiro apriva i primi secondi di 16 voci pulite su 24; ora 5,
+  tutte sotto −44 dB.
+- **De-Plosive tiene le reti della 0.2.** Quelle nuove del vento tolgono anche il rumore fermo: giusto contro il vento, sbagliato per un decimo di secondo, perché lascia un buco nel rumore. E un difetto era già della 0.2: su una voce con rumore, senza un solo colpo d'aria, il modulo agiva per il 60 % del tempo, perché prendeva per colpi le
+  oscillazioni di ciò che la rete toglie sempre. Ora un colpo deve stare 10 dB sopra la sua media in decibel (un secondo); nel primo mezzo secondo, quando una media non c'è, decide la forma: ciò che manca sotto i 800 Hz almeno 35 dB sopra ciò che manca fra 1,5 e 4 kHz. Dove un fondo si sente (entro 26-36 dB dalla voce), un colpo
+  scende fino al fondo, banda per banda, e non oltre. De-Plosive e De-Noise in fila, 20 voci con rumore e colpi, voto di un modello di ascoltatori: 3,90 con la 0.2.1, 4,16 ora.
+- **Restano della 0.2** anche le reti di De-Bleed, quella di De-Wind in Live, quella per la musica e quella grande di Mouth De-Click: le nuove non le hanno battute, o non c'erano ([addestramento](../machine_learning/training_strategy.md)).
 - **De-Clip ha una rete anche in Live**, addestrata per le finestre di Live: 5,3 ms in più dell'autoregressivo, 13,3 in tutto.
 - **I bassi in Studio** ([dsp_formulation 12.4](../mathematics/dsp_formulation.md)): 64 righe distanti 11,7 Hz sotto 750 Hz, viste su sedici frame e tolte su diciassette. Circa 15 000 moltiplicazioni per frame e altrettante nella rete, nessuna latenza in più. Il file dice con un numero se la rete le usa.
 - **Mouth De-Click ha due reti, ciascuna per il suo mestiere** ([capitolo 10](../mathematics/dsp_formulation.md)). Una da 22 593 pesi, 34 milioni di moltiplicazioni al secondo per canale, dice dove sta un click; quello che sta da solo si ricostruisce per calcolo. Quelli attaccati fra loro o

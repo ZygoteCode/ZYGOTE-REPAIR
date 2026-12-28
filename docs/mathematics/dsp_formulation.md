@@ -396,6 +396,28 @@ $W(d)=\cos(\pi d)/(1-4d^2)$, che altrimenti sembrerebbe soffio e terrebbe aperto
 **Guadagno.** Log-spettrale pesato con la probabilità che lì ci sia voce (Cohen e Berdugo 2001); la probabilità *a priori* viene
 dall'altezza: alta sulle armoniche, quasi nulla fra l'una e l'altra **[originale nella combinazione]**.
 
+**Motore con la rete: che cosa è un colpo (dalla 0.3) [originale].** La rete lavora sempre, il modulo prende la sua risposta solo durante un colpo. Conta la potenza che la rete toglie sotto quattro volte la frequenza di fuoco, $q_t=\sum_k|X_k-Y_k|^2$ in dB. Fino
+alla 0.2.1 bastava che salisse in fretta sopra il suo minimo di 25-70 ms prima; ma in una voce con rumore $q_t$ è il rumore, e ondeggia: senza un solo colpo il modulo agiva per il 60 % del tempo. Ora un colpo deve anche superare di 10 dB (con *Sensitivity* al centro) ciò che la rete toglie di solito, cioè la media in decibel
+
+$$ \bar q_t=\bar q_{t-1}+\max\left(\tfrac{\Delta t}{1\,\text{s}},\tfrac1n\right)(q_t-\bar q_{t-1}) . $$
+
+Nel primo mezzo secondo una media non c'è, e la prima parola può cominciare con una P: decide la forma, $q_t$ almeno 35 dB sopra la stessa somma fra 1,5 e 4 kHz. Un soffio scende di 12-18 dB per ottava, il rumore bruno di 3 (sommato per ottava).
+
+**Il fondo resta (dalla 0.3).** La rete toglie il rumore insieme al soffio, e per un decimo di secondo sarebbe un buco. In venti bande $b$ si segue il fondo $F_b$ dell'ingresso del modulo (minimo di 1,5 s della potenza su 50 ms, per 1,6 perché il minimo di molti sta sotto la media), e durante un colpo ogni banda riceve indietro
+ciò che manca:
+
+$$ Y\leftarrow Y+\eta\,\beta_b\,(X-Y),\qquad \beta_b=\sqrt{\min\left(1,\frac{\max(0,\,F_b-\|Y\|_b^2)}{\|X-Y\|_b^2}\right)} . $$
+
+$\eta$ va da 0 a 1 fra 36 e 26 dB di rumore sotto la voce: in una stanza silenziosa il fondo non manca a nessuno, e ciò che starebbe al suo posto è un resto del soffio.
+
+| 20 voci con rumore e colpi, voto stimato | De-Plosive e poi De-Noise | solo De-Noise |
+|---|---|---|
+| 0.2.1 | 3,90 | |
+| 0.3 senza queste regole, rete nuova del vento | 3,97 | 4,20 |
+| 0.3 | 4,16 | 4,20 |
+
+(La seconda riga su 12 voci.)
+
 **Motore a filtri.** Quattro bande a fase lineare con lo stesso rilevatore, per la latenza più bassa (12 ms). Nelle due bande alte, dove
 sta la prima formante, il soffio si prevede dalle due basse.
 
@@ -650,10 +672,18 @@ di 8 dB è cominciato un altro suono. E l'analisi riconosce una voce 30-60 ms do
 
 | 24 registrazioni con respiri, 24 senza | respiro sopra la stanza | inizi di parola abbassati di 6 dB | code | dentro le parole |
 |---|---|---|---|---|
-| 0.2.1 | 16,3 dB | 10,4 % | 0,6 % | 0,0 % |
-| **0.3** | **6,9 dB** | **9,0 %** | **0,5 %** | 0,0 % |
+| 0.2.1, di fabbrica (*Natural*) | 16,3 dB | 10,4 % | 0,6 % | 0,0 % |
+| 0.2.1, *Remove* | 2,7 dB | 15,3 % | 0,9 % | 0,3 % |
+| **0.3, di fabbrica (*Remove*)** | **6,9 dB** | **9,0 %** | **0,5 %** | 0,0 % |
+| 0.3, Studio | 3,5 dB | 8,6 % | 1,3 % | 0,0 % |
 | 0.2.1, Live | 18,2 dB | 7,6 % | 0,3 % | 0,0 % |
-| **0.3, Live** | **12,7 dB** | **5,2 %** | 0,4 % | 0,0 % |
+| **0.3, Live** | **9,8 dB** | **7,2 %** | 0,4 % | 0,0 % |
+
+È uno scambio: chi nella 0.2.1 sceglieva *Remove* toglieva più respiro, e con lui un inizio di parola su sette. Oltre questo punto serve tempo: in Studio, con un decimo di secondo di anticipo, migliorano tutte e due le colonne.
+
+**Una nota tenuta non è un respiro (dalla 0.3).** La rete ha imparato da chi parla, e prendeva per respiri note piane e soffiate di chi canta: fra le voci cantate senza alcun respiro aggiunto, tratti con un'altezza stabile per 200 ms e più. Nei respiri veri l'altezza, se l'analisi ne vede una, dura 20 ms. Dove la periodicità sta
+sopra 0,6 per più di 50 ms c'è una voce, dal primo di quei frame in poi, qualunque cosa dica la rete. Pezzi di canto abbassati di più di 2 dB: 0,62 % nella 0.2.1, 0,93 senza la regola, **0,25** con. (24 voci; i respiri veri scendono quanto prima. Un caso costruito a mano non inganna la rete, quindi la regola non ha un
+test automatico: la misura si rifà con le voci.)
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo

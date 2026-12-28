@@ -1304,7 +1304,7 @@ TEST_CASE ("De-Clip: in a session of 0.2 a network may raise every sample that w
 
 TEST_CASE ("De-Plosive: noise that wavers is no burst, a burst in it leaves no hole, and the first sound may be one", "[neural][engine][deplosive]")
 {
-    // The network takes nine tenths of everything out, all the time.
+    // The network takes nine tenths of everything out, all the time. It is of the kind of today, which answers for all frequencies.
     const double fs = 48000.0;
     const int quality = GENERATE (0, 1), n = 240000, at = 144000, length = 4800;
     const bool today = GENERATE (true, false);
@@ -1324,12 +1324,20 @@ TEST_CASE ("De-Plosive: noise that wavers is no burst, a burst in it leaves no h
         for (int i = 0; i < length; ++i)
             x[(size_t) (from + i)] += (float) (0.5 * std::min (1.0, i / 200.0) * std::exp (-i / 1200.0) * std::sin (2.0 * 3.14159265358979 * 75.0 * i / fs));
     };
+    const auto lowering = [&] {
+        const auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, 0, quality == 0 ? 1 : 2, false));
+        for (auto& part : m->grid.low)
+            for (auto& v : part.b)
+                v *= 0.1f;
+        std::fill (m->grid.level.begin(), m->grid.level.end(), std::log (0.1f / 0.9f));
+        return std::shared_ptr<const NetworkModel> (m);
+    }();
     const auto run = [&] (const std::vector<float>& x, std::vector<std::int64_t>& starts) {
         const auto p = with ({ { Param::PlosiveOn, 1 }, { Param::PlosiveEngine, 2 }, { Param::PlosiveReduction, 40 }, { Param::Quality, quality }, { Param::Networks, today ? 0 : 2 } });
         RepairEngine e;
         e.setParameters (p);
         e.prepare (fs, 512);
-        e.setNetwork (ModuleId::DePlosive, constantNetwork (0.1f, 0.5f));
+        e.setNetwork (ModuleId::DePlosive, lowering);
         const auto y = render (p, x, x, fs, 512, &e).left;
         starts.clear();
         for (std::uint64_t i = 0; i < e.events().total(); ++i)
@@ -1357,13 +1365,16 @@ TEST_CASE ("De-Plosive: noise that wavers is no burst, a burst in it leaves no h
     blast (x, at);
     const auto y = run (x, starts);
     const double gone = rmsDb (x, at + 200, at + 2400) - rmsDb (y, at + 200, at + 2400), hole = top (y, at + 200, at + 2400) - top (hiss, at + 200, at + 2400);
-    INFO ("the burst goes down by " << gone << " dB, the noise over it by " << -hole);
+    INFO ("the burst goes down by " << gone << " dB, the noise over it by " << -hole << ", " << starts.size() << " events");
+    CHECK (std::count_if (starts.begin(), starts.end(), [&] (std::int64_t s) { return s > at - 2400 && s < at + length; }) == 1);
     CHECK (gone > 14.0);
     CHECK (hole > -2.5);
     // A word that begins with a P right at the start, in a quiet room.
     std::vector<float> first ((size_t) n, 0.0f);
     blast (first, 4000);
     const auto z = run (first, starts);
+    INFO (starts.size() << " events for one burst");
+    CHECK (starts.size() == 1);
     CHECK (rmsDb (first, 4200, 6400) - rmsDb (z, 4200, 6400) > 14.0);
 }
 

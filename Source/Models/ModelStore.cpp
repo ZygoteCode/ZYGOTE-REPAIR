@@ -154,6 +154,8 @@ void ModelStore::refresh()
                 else if (e.isReady() && e.task == t.name && e.place == place)
                 {
                     e.installed = true;
+                    if (chosen.isReady() && chosen.generation <= 2 && e.generation > 2)
+                        before.push_back (chosen); // sessions of version 0.2, and De-Plosive, still need it
                     chosen = std::move (e);
                 }
                 else
@@ -220,6 +222,9 @@ juce::Result ModelStore::install (const juce::File& file)
     const auto e = read (data.getData(), data.getSize());
     if (! e.isReady())
         return juce::Result::fail ("This model was refused: " + e.error + ".");
+    for (const auto& b : builtIn)
+        if (b.task == e.task && b.place == e.place && b.generation > e.generation)
+            return juce::Result::fail ("This model (" + e.name + " v" + e.version + ") is older than the one inside the plug-in, " + b.name + " v" + b.version + ", and would not be used.");
     if (const auto r = folder().createDirectory(); r.failed())
         return r;
     const auto target = fileOf (e.task, e.place);

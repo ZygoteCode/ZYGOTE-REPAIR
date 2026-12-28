@@ -232,9 +232,9 @@ def _make(recipe, seed, seconds):
         count, _, level = spec["plosive"].partition(":")
         lo, hi = (float(v) for v in level.split(".."))
         y = y + D.plosives(x, r, int(float(count)), (lo, hi))[0]
-    if "room" in spec:  # decay:direct to reverberant[:early part that stays, ms]
+    if "room" in spec:  # decay:direct to reverberant[:early part that stays, ms; without it the room should die within 50 ms]
         q = spec["room"].split(":")
-        where = dict(t60=between(q[0], r), drr_db=between(q[1], r), early_ms=float(q[2]) if len(q) > 2 else 40.0)
+        where = dict(t60=between(q[0], r), drr_db=between(q[1], r), **(dict(early_ms=float(q[2])) if len(q) > 2 else dict(dying=0.05)))
         s = int(r.integers(1 << 30))
         t = np.asarray(D.room(t.astype(np.float32), np.random.default_rng(s), **where)[1], np.float64)
         y = np.asarray(D.room(y.astype(np.float32), np.random.default_rng(s), **where)[0], np.float64)

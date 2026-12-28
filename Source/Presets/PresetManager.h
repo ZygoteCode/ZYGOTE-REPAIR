@@ -16,7 +16,7 @@ namespace zygote::presets
     }
 
     Parameters missing from a file take their default value, so presets stay valid when new
-    parameters are added; in a file of schema version 1, written up to 0.2.1, the default of that time.
+    parameters are added; in a file of schema version 1, written up to 0.2.1, what 0.2.1 took for them.
     Unknown keys are ignored. Values are clamped by the parameter range. */
 struct PresetInfo
 {

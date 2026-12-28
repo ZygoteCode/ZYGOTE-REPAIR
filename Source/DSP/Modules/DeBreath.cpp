@@ -165,7 +165,7 @@ void DeBreath::reset() noexcept
     levelSum = noiseSum = roomSum = sureSum = 0.0;
     net.reset();
     opinions.fill (0.0f);
-    members = 0;
+    members = pitched = 0;
     confirmed = rejected = false;
     wantedDb = 0.0f;
     quietest.fill (kUnknown);
@@ -295,6 +295,25 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     const double begin = std::clamp (1.0 - sensitivity, 0.04, 0.96), keep = ZR_TUNED (brKeep, 0.5) * begin;
     const bool voice = v.voicing > 0.45f && v.active > 0.5f && probability < 0.5;
 
+    // A breath has no pitch, whatever the network says: it learnt from people who speak, and took soft notes of singers for breaths. In those the pitch holds for 200 ms and more, in
+    // breaths for 20. Such a note is a voice from its first frame on.
+    pitched = v.voicing > 0.6f && v.active > 0.5f ? pitched + 1 : 0;
+    if (version == 0 && pitched * frameSeconds > ZR_TUNED (brPitched, 0.05))
+    {
+        const std::int64_t note = frame - pitched + 1;
+        if (start >= 0 && note > start)
+            finish (note, frame, true, context);
+        start = last = -1;
+        members = 0;
+        levelSum = noiseSum = roomSum = sureSum = 0.0;
+        confirmed = rejected = false;
+        for (std::int64_t f = std::max (note, frame - kFrames + 1); f <= frame; ++f)
+            plan[(std::size_t) (f & (kFrames - 1))] = 0.0f;
+        opening = std::max (opening, note);
+        past[(std::size_t) (frame & 7)] = v.levelDb;
+        return;
+    }
+
     // Something louder than the breath begins, and it is none: the level has to be back when it does, not some time after.
     if (start >= 0 && opening < start && evidence < keep && v.levelDb > levelSum / std::max (1, members) + ZR_TUNED (brOpen, 3.0) && p.choice (Param::Networks) != 1)
         opening = frame;
@@ -372,9 +391,10 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
         r = std::clamp (level - noise + (toneReady ? ZR_TUNED (brUnder, 12.0) : ZR_TUNED (brOver, 0.0)) + ZR_TUNED (brEdge, 6.0), 0.0, 60.0);
     wantedDb = (float) r;
 
-    // The surer the network, the sooner; less so than until 0.2, where every consonant that sounds like breath was one at once, and in Live, where nothing can be taken back, not at
-    // all. A loud hiss has to last longer than a consonant.
-    const double sooner = version != 0 ? 0.6 : (lag == 0 ? ZR_TUNED (brFastLive, 0.0) : ZR_TUNED (brFast, 0.3));
+    // The surer the network, the sooner. Balanced waits a little longer than until 0.2, where every consonant that sounds like breath was one at once. Live cannot take anything back, and
+    // what it waits for has been heard. What stays of a breath over the room, and moments of the beginnings of words lowered by 6 dB: Balanced 6.9 dB and 9 % (0.2.1: 16 and 10), Live
+    // 9.8 dB and 7 % (0.2.1: 18 and 8). A loud hiss has to last longer than a consonant.
+    const double sooner = version != 0 ? 0.6 : (lag == 0 ? ZR_TUNED (brFastLive, 0.8) : ZR_TUNED (brFast, 0.3));
     const double minimum = 0.001 * p.get (Param::BreathMinimum) * (1.0 - sooner * smoothstep (sure, ZR_TUNED (brSure0, 0.6), ZR_TUNED (brSure1, 0.95)))
                            + protect * ZR_TUNED (brLoud, 0.03) * smoothstep (level - v.speechLevelDb, -22.0, -10.0);
     if (! confirmed && duration >= minimum && sure > 0.8 * begin)

@@ -486,6 +486,68 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
     ModelStore::setFolderOverride ({});
 }
 
+TEST_CASE ("Models: a newer network from a file leaves the one of 0.2 within reach, an older one is refused", "[plugin][models]")
+{
+    using zygote::models::ModelStore;
+    using zygote::models::Place;
+    using zygote::repair::ModuleId;
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto folder = juce::File::createTempFile ("zyrepair-models");
+    ModelStore::setFolderOverride (folder);
+    const auto inside = [] (const char* name) {
+        for (int i = 0; i < ZygoteRepairModels::namedResourceListSize; ++i)
+            if (juce::String (ZygoteRepairModels::originalFilenames[i]) == name)
+            {
+                int size = 0;
+                const char* data = ZygoteRepairModels::getNamedResource (ZygoteRepairModels::namedResourceList[i], size);
+                return juce::MemoryBlock (data, (size_t) size);
+            }
+        return juce::MemoryBlock();
+    };
+    const auto file = juce::File::createTempFile (".zrn");
+    {
+        // A network of the third generation for De-Bleed in Live, where the plug-in has one of the second: that of De-Noise under another name.
+        auto data = inside ("noise-live.zrn");
+        REQUIRE (data.getSize() > 1000);
+        auto* bytes = static_cast<unsigned char*> (data.getData());
+        std::int32_t words = 0;
+        std::memcpy (&words, bytes + 4, 4);
+        REQUIRE (std::memcmp (bytes + 12 + words, "noise", 5) == 0);
+        std::memcpy (bytes + 12 + words, "bleed", 5);
+        std::uint64_t sum = 14695981039346656037ull;
+        for (size_t i = 0; i < data.getSize() - 8; ++i)
+            sum = (sum ^ bytes[i]) * 1099511628211ull;
+        std::memcpy (bytes + data.getSize() - 8, &sum, 8);
+        file.replaceWithData (data.getData(), data.getSize());
+
+        ModelStore store;
+        const auto before = store.networks (ModelStore::kVersion02)[(size_t) ModuleId::DeBleed][0];
+        REQUIRE (before != nullptr);
+        REQUIRE (before->generation == 2);
+        const auto result = store.install (file);
+        INFO (result.getErrorMessage());
+        REQUIRE (result.wasOk());
+        const auto now = store.networks (ModelStore::kCurrent)[(size_t) ModuleId::DeBleed][0];
+        REQUIRE (now != nullptr);
+        CHECK (now->generation == 3);
+        CHECK (store.networks (ModelStore::kVersion02)[(size_t) ModuleId::DeBleed][0] == before); // sessions of 0.2 sound as they did
+        store.restore ("bleed", Place::Live);
+        CHECK (store.networks (ModelStore::kCurrent)[(size_t) ModuleId::DeBleed][0] == before);
+    }
+    {
+        const auto old = inside ("noise-balanced-0.2.zrn");
+        file.replaceWithData (old.getData(), old.getSize());
+        ModelStore store;
+        const auto result = store.install (file);
+        CHECK (result.failed());
+        CHECK (result.getErrorMessage().contains ("older"));
+        CHECK_FALSE (folder.getChildFile ("noise-balanced.zrn").existsAsFile());
+    }
+    file.deleteFile();
+    folder.deleteRecursively();
+    ModelStore::setFolderOverride ({});
+}
+
 TEST_CASE ("Models: built in, installed from a file, refused when damaged, restored", "[plugin][models]")
 {
     juce::ScopedJuceInitialiser_GUI juce;

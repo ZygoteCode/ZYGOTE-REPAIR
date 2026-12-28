@@ -324,7 +324,7 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
     meter.activity.store (event > 0 ? 1.0f : 0.0f, std::memory_order_relaxed);
 }
 
-/** De-Wind has worked on this signal with its network at full strength. It is the same network, and it knows bursts as well as wind. */
+/** De-Wind has worked on this signal with its network at full strength: it knows bursts as well as wind. */
 static bool windHasTakenThem (const ParamSet& p) noexcept
 {
     const auto on = [&p] (ModuleId m, Common c) { return p.on (commonParam (m, c)); };
@@ -427,13 +427,13 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     // earlier versions keep their sound.)
     const bool careful = p.choice (Param::Networks) == 0;
     const float now = (float) powerToDb (gone);
-    const double step = layout.hopSeconds();
+    const double step = layout.hopSeconds(), clear = 6.0 - 12.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection);
     if (careful && now > -110.0f)
     {
-        ++heard;
+        heard = std::min (heard + 1, 1 << 20);
         usual += std::max (step / 1.0, 1.0 / heard) * (now - usual);
     }
-    bool stands = ! careful || (now > usual + ZR_TUNED (psUsual, 10.0) && heard * step > 0.08);
+    bool stands = ! careful || (now > usual + clear + ZR_TUNED (psUsual, 4.0) && heard * step > 0.08);
     if (! stands && heard * step < 0.5)
     {
         // Nothing is usual yet, and the first word may begin with a P. Air is all at the bottom, noise is not: of brown noise 12 dB less lie four octaves up, of a burst more than 36.
@@ -458,7 +458,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     // let go more slowly; clean recordings stay as they are (+1.55, no recording worse).
     const bool trusted = stage.knowsAllVoices();
     const auto& voice = frame.context->voice->at (frame.time);
-    const double clear = 6.0 - 12.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection), margin = clear - (trusted ? 6.0 : 0.0);
+    const double margin = clear - (trusted ? 6.0 : 0.0);
     const int longest = std::max (3, (int) std::lround (2.0 * p.get (Param::PlosiveDuration) * 0.001 / step));
     holdOff = std::max (0, holdOff - 1);
     // After something that went on and was no burst it takes a clearer one. (Nothing at all was heard then, and the first plosive after the rumble of a room stayed.)
@@ -476,7 +476,9 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
         ++event;
         strongest = std::max (strongest, now);
         goal = 1.0f;
-        const bool over = now < std::max ({ strongest - 26.0f, (float) voice.speechLevelDb - 34.0f, careful ? (float) (usual + ZR_TUNED (psBack, 3.0)) : -200.0f });
+        // Back at what is usual, once that is known; always below the level at which a burst may begin, or it would end at once and begin again.
+        const double back = careful && heard * step > 0.5 ? usual + std::min (ZR_TUNED (psBack, 3.0), clear + ZR_TUNED (psUsual, 4.0) - 1.0) : -200.0;
+        const bool over = now < std::max ({ strongest - 26.0f, (float) voice.speechLevelDb - 34.0f, (float) back });
         if (over || event > longest)
         {
             DefectEvent e;

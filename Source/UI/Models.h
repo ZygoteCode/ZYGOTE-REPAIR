@@ -33,7 +33,7 @@ private:
     {
         juce::String name, task; // no task: nothing can be installed there
         juce::Colour colour;
-        bool compiled = false; // into the module: every version has it
+        bool compiled = false, always = false; // compiled into the module: into every version, or only into the current one
         std::array<Cell, (std::size_t) kPlaces> cells;
     };
     void rebuild();

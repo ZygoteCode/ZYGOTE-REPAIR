@@ -70,9 +70,10 @@ def response(kind, i, rng, channels=1):
     return (h / np.abs(h).max()).T, name
 
 
-def reverberant(kind="motus", count=12, seconds=6.0, seed=1, channels=1, early=0.05, speakers="vctk"):
-    """Speech in rooms. The target is the direct sound with the reflections of the first 50 ms."""
-    key = hashlib.md5(repr((kind, count, seconds, seed, channels, early, speakers, 3)).encode()).hexdigest()[:12]
+def reverberant(kind="motus", count=12, seconds=6.0, seed=1, channels=1, early=0.05, speakers="vctk", dying=None):
+    """Speech in rooms. The target is the direct sound with the reflections of the first 50 ms; or, with dying, with a room that falls by 60 dB within so many seconds
+    (what the networks of 0.3 learn to leave)."""
+    key = hashlib.md5(repr((kind, count, seconds, seed, channels, early, speakers, 3) + ((dying,) if dying else ())).encode()).hexdigest()[:12]
     path = CACHE / f"rev_{key}.pkl"
     if path.exists():
         return pickle.loads(path.read_bytes())
@@ -81,12 +82,15 @@ def reverberant(kind="motus", count=12, seconds=6.0, seed=1, channels=1, early=0
     out = []
     for i, (n, x) in enumerate(voices):
         if kind == "synthetic" or (kind == "mixed" and i % 3 == 2):
-            y, t, p = D.room(x, rng, early_ms=early * 1000)
+            y, t, p = D.room(x, rng, early_ms=early * 1000, dying=dying)
             y, t, tag = y[None], t[None], "synthetic %.2f s %+.0f dB" % (p["t60"], p["drr_db"])
         else:
             h, tag = response("motus" if kind == "mixed" else kind, i + seed, rng, channels)
             g = h.copy()
-            g[:, 48 + int(early * FS):] = 0
+            if dying:
+                g *= 10 ** (-3 * np.clip(np.arange(g.shape[1]) - 48, 0, None) / FS / dying)
+            else:
+                g[:, 48 + int(early * FS):] = 0
             y = np.stack([fftconvolve(x, a)[: len(x)] for a in h])
             t = np.stack([fftconvolve(x, a)[: len(x)] for a in g])
         k = 0.1 / D.active_rms(y[0])

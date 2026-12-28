@@ -16,7 +16,7 @@ def make(module, count, seed=404):
     """(mix, target, side or None, info) on speakers and material that were not used for tuning."""
     r = np.random.default_rng(seed)
     if module == "reverb":
-        return [(s.mix, s.target, None, {"tag": s.tag}) for s in SC.reverberant("ace", count, 6.0, seed=3, speakers="ptdb")]
+        return [(s.mix, s.target, None, {"tag": s.tag}) for s in SC.reverberant("ace", count, 6.0, seed=3, speakers="ptdb", dying=0.05)]
     out = []
     voices = M.speech(count * (4 if module in ("breath", "plosive") else 1), 6.0, seed)
     others = M.speech(count, 6.0, seed + 1) if module == "bleed" else []

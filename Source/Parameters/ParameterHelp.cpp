@@ -21,7 +21,7 @@ constexpr Entry kHelp[] = {
     { Param::InputGain, "Level into the repair chain." },
     { Param::OutputGain, "Level after the repair chain." },
     { Param::GlobalMix, "Balance between the original (0 %, aligned in time) and the repaired sound." },
-    { Param::Quality, "Size of the shared transform. Live: 5.3 ms. Balanced: 21 ms. Studio: 43 ms, finest frequency resolution. All spectral modules share it, so the latency counts once. Networks add nothing in Live and 11 ms each in Balanced. In Studio those of De-Noise and De-Reverb are deeper: they look 64 ms ahead and need about three times the load, for mixing and rendering." },
+    { Param::Quality, "Size of the shared transform. Live: 5.3 ms. Balanced: 21 ms. Studio: 43 ms, finest frequency resolution. All spectral modules share it, so the latency counts once. Networks add nothing in Live and 11 ms each in Balanced. In Studio those of De-Noise, De-Reverb and De-Wind are deeper: they look 64 ms ahead and need more of the processor, for mixing and rendering." },
     { Param::Bypass, "Click-free bypass, aligned in time." },
     { Param::Delta, "Listen to everything the chain takes out. Words you can understand in here are words you are losing." },
     { Param::GainMatch, "Brings the loud passages of the repaired sound to the level of the original, for a fair comparison." },
@@ -118,7 +118,7 @@ constexpr Entry kHelp[] = {
 
     // ---- De-Noise
     { Param::NoiseMode, "Neural: a network that knows voices takes everything else away, also noise that changes. Hybrid: the same with the signal processing beside it; laughter, effects and music are lowered less. Without a network: Voice for speech and singing, Spectral neutral, Broadband for hiss (keeps every tone), Adaptive for changing noise." },
-    { Param::NoiseReduction, "Largest reduction. A network can go down to 40 dB; the signal processing works best at 20 to 30. A little noise left behind sounds more natural than none." },
+    { Param::NoiseReduction, "Largest reduction. With a network the end of the range means everything; turn it down to keep some of the place. The signal processing works best at 20 to 30." },
     { Param::NoiseThreshold, "Moves the decision between noise and signal, in dB." },
     { Param::NoiseSensitivity, "How firmly everything near the noise level is lowered." },
     { Param::NoiseProfile, "Automatic: the noise is estimated all the time. Learned: a stored profile. Learned + Automatic: its shape at the current level." },
@@ -232,12 +232,12 @@ const char* helpFor (ModuleId m) noexcept
 {
     switch (m)
     {
-        case ModuleId::DeClip: return "Rebuilds peaks that a converter or a gain stage cut off. Only clipped samples change.";
+        case ModuleId::DeClip: return "Rebuilds peaks that a converter or a gain stage cut off or bent. Where nothing was damaged the recording passes as it came.";
         case ModuleId::DeClick: return "Takes out clicks, digital glitches, vinyl ticks and thumps.";
         case ModuleId::DeCrackle: return "Takes out dense small impulses: vinyl surface, electrical crackle.";
         case ModuleId::DeHum: return "Models mains hum and its harmonics and subtracts them. No notches, no latency.";
         case ModuleId::DePlosive: return "Lowers the air blasts of P, B and T, and only while they last.";
-        case ModuleId::DeWind: return "Lowers the rumble of wind at the microphone; voices and bass notes keep their phase and stay.";
+        case ModuleId::DeWind: return "Takes the wind at the microphone out from under a voice; the network takes the noise around it as well.";
         case ModuleId::DeBleed: return "Lowers another source that leaks into this microphone, best with that source on the side-chain.";
         case ModuleId::DeNoise: return "Lowers noise around and under a voice; under music, steady noise.";
         case ModuleId::DeReverb: return "Lowers the room behind the recording.";

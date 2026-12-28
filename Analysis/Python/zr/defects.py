@@ -317,9 +317,10 @@ def recorded_rirs():
     return sorted(p for p in (M.DATA / "ace_single").rglob("*RIR*.wav"))
 
 
-def room(x, rng, t60=None, drr_db=None, early_ms=30.0):
+def room(x, rng, t60=None, drr_db=None, early_ms=30.0, dying=None):
     """Synthetic room: direct sound, sparse early reflections, diffuse tail with frequency-dependent decay.
-    Returns (reverberant, direct with early reflections, log)."""
+    Returns (reverberant, direct with early reflections, log). dying: instead of a cut after early_ms the room of the second falls by 60 dB within so many seconds,
+    which is what the networks of 0.3 learn to leave (ML/zygote_ml/mixer.py: raw_reverb)."""
     t60 = t60 or float(rng.uniform(0.25, 1.5))
     drr_db = float(rng.uniform(-3, 9)) if drr_db is None else drr_db
     n = int((t60 * 1.1 + 0.05) * FS)
@@ -339,8 +340,10 @@ def room(x, rng, t60=None, drr_db=None, early_ms=30.0):
     h = late.copy()
     h[0] += 1.0
     e = h.copy()
-    k = int(early_ms * 1e-3 * FS)
-    e[k:] = 0
+    if dying:
+        e *= 10 ** (-3 * t / dying)
+    else:
+        e[int(early_ms * 1e-3 * FS):] = 0
     y = fftconvolve(x, h)[: len(x)]
     d = fftconvolve(x, e)[: len(x)]
     return y.astype(np.float32), d.astype(np.float32), {"t60": t60, "drr_db": drr_db, "early_ms": early_ms}

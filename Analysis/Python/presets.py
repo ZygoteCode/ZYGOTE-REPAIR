@@ -12,12 +12,13 @@ work best come a gentle and a strong version. A preset that does not help on the
 Who decides: until 0.2 it was PESQ, which likes a rest of the noise under the voice, and half of the presets left one that people
 heard. Since 0.3 it is an estimate of the vote people would give (NISQA 2.0 and UTMOS, models that learned from listening tests) together with how much
 of the voice is lost. They only judge and are no part of this project: ZYREPAIR_EARS names the folder with ears.py; without it PESQ
-decides as before. They know spoken voices; for singing and whispering PESQ stays."""
+decides as before. They know spoken voices and do not mind a strong S; for singing, whispering and De-Ess alone PESQ stays."""
 import json
 import os
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
+import threading
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -220,14 +221,15 @@ def parse():
 
 
 def score(a):
-    """Error, PESQ and ESTOI against the recording as it came, and how much of the voice is lost (dB). Nothing is skipped: the first second is heard, too."""
-    m, t, y = (np.asarray(v, np.float64) for v in a)
+    """Error, PESQ and ESTOI against the recording as it came, and how much of the voice is lost (dB). Nothing is skipped: the first second is heard, too.
+    The last entry: whether PESQ is wanted, which takes most of the time."""
+    m, t, y = (np.asarray(v, np.float64) for v in a[:3])
     e = lambda v: 10 * np.log10(np.sum((v * np.dot(v, t) / (np.dot(v, v) + 1e-12) - t) ** 2) + 1e-12)
     try:
-        q = ME.pesq_wb(t, y, FS) - ME.pesq_wb(t, m, FS)
+        q = ME.pesq_wb(t, y, FS) - ME.pesq_wb(t, m, FS) if a[3] else float("nan")
     except Exception:
         q = float("nan")
-    return e(m) - e(y), q, ME.estoi(t, y, FS) - ME.estoi(t, m, FS), ears.measured(t, m, y)["lost"] if EARS else 0.0
+    return e(m) - e(y), q, ME.estoi(t, y, FS) - ME.estoi(t, m, FS), ears.lost(t, m, y) if EARS else 0.0
 
 
 def worth(r, spoken=True):
@@ -241,38 +243,48 @@ class Bench:
         self.pool, self.ranges, self.threads = pool, ranges, threads
         self.labels = {r["id"]: r["labels"] for r in ranges}
         self.limits = {r["id"]: (r["min"], r["max"], r["default"]) for r in ranges}
-        self.judges, self.came = ears.Judges() if EARS else None, {}
+        self.judges, self.turn = ears.Judges() if EARS else None, threading.Lock()
 
     def number(self, k, v):
         return self.labels[k].index(v) if isinstance(v, str) else v
 
     def vote(self, x):
-        v = self.judges(x)
+        with self.turn:
+            v = self.judges(x)
         return (v["quality"] + v["utmos"]) / 2
 
-    def run(self, settings, scenes):
-        """settings: list of dicts; returns [setting][scene](error, pesq, estoi, voice lost, vote; all but the fourth against the recording as it came), the votes of the recordings as they came, and the reports."""
+    def run(self, settings, scenes, came, pesq=True):
+        """settings: list of dicts; returns [setting][scene](error, pesq, estoi, voice lost, vote; all but the fourth against the recording as it came), the vote of the recordings as they came (came: kept from one call to the next), and the reports."""
         jobs = [Job(m, sets={k: self.number(k, v) for k, v in s.items()}, nets=NETS, side=side, report=True) for s in settings for m, _, side in scenes]
         out = render(jobs, self.threads)
-        r = np.array(list(self.pool.map(score, [(scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y) for i, (y, _) in enumerate(out)], chunksize=2)), float)
+        r = np.array(list(self.pool.map(score, [(scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y, pesq) for i, (y, _) in enumerate(out)], chunksize=2)), float)
         for m, _, _ in scenes if EARS else []:
-            if id(m) not in self.came:
-                self.came[id(m)] = self.vote(m)
-        before = [self.came.get(id(m), np.nan) for m, _, _ in scenes]
+            if id(m) not in came:
+                came[id(m)] = self.vote(m)
+        before = [came.get(id(m), np.nan) for m, _, _ in scenes]
         votes = [self.vote(y) - before[i % len(scenes)] if EARS else np.nan for i, (y, _) in enumerate(out)]
         return np.column_stack([r, votes]).reshape(len(settings), len(scenes), 5), float(np.mean(before)), [out[i * len(scenes)][1] for i in range(len(settings))]
 
 
-def build(p, bench, seed):
+# From careful to nearly everything: the gentle version is the first of these that is not worse than the best one by more than a fifth of a vote and loses less of the voice. A fixed share of
+# the best amount left a rest that people hear: 31 of 114 gentle presets were worse than those of 0.2.1.
+GENTLE = (0.35, 0.5, 0.65, 0.8)
+# Less than this repairs nothing. (dB; no more than the best amount, of course.)
+LEAST = {"noiseReduction": 12, "reverbTail": 12, "windReduction": 14, "bleedLeakage": 12, "breathReduction": 8, "mouthReduction": 14, "plosiveReduction": 16}
+
+
+def build(p, bench, seed, known=None):
+    """known: the best settings of an earlier search, to look for the other versions alone."""
     scenes = list(bench.pool.map(_scene, [(p["situation"], seed + 13 * i) for i in range(8)]))
     search, check = scenes[:4], scenes[4:]
-    bench.came.clear()
-    spoken = not {"sing", "whisper"} & set(p["situation"].split())
+    votes = {}
+    # An S that is too strong costs no votes (4.47 of 5, as much as the clean voice): De-Ess alone is judged as before.
+    spoken = not {"sing", "whisper"} & set(p["situation"].split()) and p["modules"] != ["ess"]
     base = {**{m + "On": 1 for m in p["modules"]}, **p["fixed"]}
     # The usual middle first, then one module after the other: its amounts, then its engine.
     for m in p["modules"]:
         base.update({k: v for k, v in GRID[m][len(GRID[m]) // 2 - (len(GRID[m]) > 3)].items() if k not in p["fixed"]})
-    for m in p["modules"]:
+    for m in p["modules"] if known is None else []:
         options = [dict(base, **{k: v for k, v in g.items() if k not in p["fixed"]}) for g in GRID[m]]
         if m in ENGINE and ENGINE[m][0] not in p["fixed"]:
             modes = ENGINE[m][1] if ENGINE[m][2] in NETS else ENGINE[m][1][:1]
@@ -280,20 +292,22 @@ def build(p, bench, seed):
             options = [dict(o, **{ENGINE[m][0]: mode}) for mode in modes for o in (options[:1] if len(modes) > 1 and m in ("noise", "reverb", "wind") and mode == modes[0] else options)]
         options = [o for i, o in enumerate(options) if o not in options[:i]]
         if len(options) > 1:
-            r, _, _ = bench.run(options, search)
+            r, _, _ = bench.run(options, search, votes, pesq=not (EARS and spoken))
             base = options[int(np.argmax([worth(q, spoken) for q in r]))]
         else:
             base = options[0]
+    base = dict(known) if known is not None else base
     if base.get("breathMode") == "Remove":
         base.pop("breathReduction", None)  # has no effect there
 
-    def version(scale, side):
+    def version(scale, side, share=None):
         s = dict(base)
+        scale = scale if share is None else {k: min(0.95, share + 0.25) if k in ("reverbAmount", "bleedStrength", "clipStrength") else share for k in scale}
         for k, v in base.items():
             if k in p["fixed"] or isinstance(v, str):
                 continue
             if k in scale:
-                v = v * scale[k]
+                v = max(v * scale[k], min(v, LEAST.get(k, 0.0)))
             elif k in SHIFT:
                 v = v + SHIFT[k][side]
             else:
@@ -308,6 +322,12 @@ def build(p, bench, seed):
         return s
 
     versions = [("", base), (" - Gentle", version(LESS, 0)), (" - Strong", version(MORE, 1))]
+    amounts = [k for k in base if k in LESS and k not in p["fixed"]] + [k for k in ("plosiveReduction", "mouthReduction") if k[:5] in "".join(p["modules"])]
+    if EARS and spoken and amounts:
+        tries = [version(LESS, 0, share) for share in GENTLE]
+        r, _, _ = bench.run([base, *tries], search, votes, pesq=False)
+        best = float(np.mean(r[0][:, 4]))
+        versions[1] = (" - Gentle", next((s for s, q in zip(tries, r[1:]) if np.mean(q[:, 4]) > best - 0.2), tries[-1]))
     if base.get("breathMode") == "Remove" and "breathMode" not in p["fixed"]:
         versions[1][1].update(breathMode="Natural", breathReduction=14)
     if p["modules"] == ["clip"] and base.get("clipShape") == "Rounded Peaks":
@@ -316,13 +336,19 @@ def build(p, bench, seed):
         versions[1:] = [(" - Low Latency", dict(base, clipMethod="Autoregressive", clipLookahead="Short")), (" - Best Quality", dict(base, clipMethod="Neural" if base.get("clipMethod") == "Neural" else "Hybrid", clipLookahead="Long"))]
     elif p["modules"] == ["hum"]:
         versions[1:] = [(" - Gentle", dict(base, humReduction=24)), (" - Strong", dict(base, humReduction=60, humHarmonics=48))]
-    r, came, reports = bench.run([v for _, v in versions], check)
+    # Where the best is everything already there is nothing stronger, but there is something that hears more: the networks of Studio.
+    deep = any(base.get(ENGINE[m][0]) in ("Neural", "Hybrid") for m in ("noise", "reverb", "wind") if m in p["modules"]) and "quality" not in base
+    if deep and versions[2][0] == " - Strong" and all(versions[2][1].get(k) == base.get(k) for k in set(versions[2][1]) | set(base)):
+        versions[2] = (" - Best Quality", dict(base, quality="Studio"))
+    r, came, reports = bench.run([v for _, v in versions], check, votes)
     best = worth(r[0], spoken)
     out = []
     for (suffix, s), q, rep in zip(versions, r, reports):
         e, pq, es, lost, vote = (float(np.nanmean(q[:, k])) if np.isfinite(q[:, k]).any() else float("nan") for k in range(5))
         judged = spoken and np.isfinite(vote)
         helps = (e > 0.2 or pq > 0.03 or (judged and vote > 0.05)) and es > -0.06 and not (judged and vote < -0.05) and (suffix in ("", " - Gentle", " - Low Latency") or worth(q, spoken) > best - 0.6)
+        if suffix == " - Best Quality" and p["modules"] != ["clip"]:
+            helps = helps and worth(q, spoken) > best
         same = suffix and (all(s.get(k) == base.get(k) for k in set(s) | set(base)) or np.allclose(q, r[0], atol=1e-3, equal_nan=True))  # other numbers, the same sound
         out.append(dict(name=p["name"] + suffix, category=p["category"], description=p["text"] + TEXT[suffix],
                         limitations=p["limits"], situation=p["situation"], modules=[MODULE[m] for m in p["modules"]], parameters=s, error=round(e, 2), pesq=round(pq, 3), estoi=round(es, 3), worst=round(float(np.nanmin(q[:, 0])), 2),
@@ -338,7 +364,7 @@ def _scene(a):
 def main():
     if sys.argv[1] == "join":
         return join()
-    part, parts, name, kind, ready = 0, 1, None, None, None
+    part, parts, name, kind, ready, again = 0, 1, None, None, None, None
     for a in sys.argv[2:]:
         if a.startswith("name="):
             name = a[5:].lower()
@@ -346,6 +372,8 @@ def main():
             kind = a
         elif a.startswith("nets="):  # only situations whose networks are among these: nets=noise,reverb
             ready = set(a[5:].split(","))
+        elif a.startswith("again="):  # numbers of situations whose best settings stay: their other versions are looked for again
+            again = {int(v) for v in a[6:].split(",")}
         elif "/" in a:
             part, parts = (int(v) for v in a.split("/"))
     (OUT / "parts").mkdir(parents=True, exist_ok=True)
@@ -354,14 +382,20 @@ def main():
             and (ready is None or set() < {m for m in p["modules"] if m in ENGINE} <= ready)]
     with ProcessPoolExecutor(int(os.environ.get("ZYREPAIR_WORKERS", "3"))) as pool:
         bench = Bench(pool, table(), int(os.environ.get("ZYREPAIR_THREADS", "3")))
-        for i, p in todo:
+
+        def one(a):
+            i, p = a
             file = OUT / "parts" / f"{i:03d}.json"
-            if file.exists() and name is None:
-                continue
+            if file.exists() and name is None and again is None or again is not None and i not in again:
+                return
             t0 = time.time()
-            r = build(p, bench, 5000 + 211 * i)
+            r = build(p, bench, 5000 + 211 * i, json.loads(file.read_text())[0]["parameters"] if again and file.exists() else None)
             file.write_text(json.dumps(r, indent=1))
             print(f"{i:3d} {p['name']:28s} " + " | ".join((f"{q['vote'][0]:.2f} -> {q['vote'][1]:.2f} " if q["vote"] else "") + f"{q['error']:+5.1f} dB {q['pesq']:+.2f}{'' if q['helps'] else ' NO HELP'}{' same' if q['same'] else ''}" for q in r) + f"  {time.time() - t0:.0f} s", flush=True)
+
+        # Two at a time: while the judges listen to one the engine works on the other.
+        with ThreadPoolExecutor(int(os.environ.get("ZYREPAIR_SITUATIONS", "2"))) as two:
+            list(two.map(one, todo))
 
 
 def join():

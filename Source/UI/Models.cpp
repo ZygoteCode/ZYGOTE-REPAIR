@@ -86,7 +86,7 @@ void ModelsView::describe (Row& r, const models::Entry& e) const
         c.details << e.error << "\n";
     if (e.task == "mouth")
         c.details << "Neural Repair asks it where clicks hang together or hide in the voice; one that stands alone is rebuilt from the samples around it. In sessions of version 0.2 it does all the work, and Live works without it.\n";
-    if (r.task.isEmpty())
+    if (r.task.isEmpty() && e.place == Place::Balanced)
         c.details << "The networks that version 0.2 had for wind. The present ones take steady noise out as well, and in the middle of a burst that would be a hole in the noise.\n";
     if (e.isReady())
         c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
@@ -127,11 +127,12 @@ void ModelsView::rebuild()
     for (auto& r : rows) // the engine takes the network of Balanced where Studio has none of its own
         if (auto& studio = r.cells[(std::size_t) Place::Studio]; ! studio.there && r.cells[(std::size_t) Place::Balanced].there)
             studio.text = "as Balanced";
-    const auto add = [this] (ModuleId m, const char* what, int inLive, int elsewhere, const char* text) {
+    const auto add = [this] (ModuleId m, const char* what, int inLive, int elsewhere, bool always, const char* text) {
         Row r;
         r.name = juce::String (repair::moduleName (m)) + ", " + what;
         r.colour = colourOf (m);
         r.compiled = true;
+        r.always = always;
         for (int p = 0; p < 3; ++p)
         {
             auto& c = r.cells[(std::size_t) p];
@@ -141,13 +142,13 @@ void ModelsView::rebuild()
         }
         rows.push_back (std::move (r));
     };
-    add (ModuleId::DeBreath, "detector", kBreathLive, kBreath,
+    add (ModuleId::DeBreath, "detector", kBreathLive, kBreath, false,
          "Z-BreathNet v3, part of the module; Live has one that knows nothing of what comes next, the others hear 21 ms of it. Tells breaths from S sounds, from the consonants a word begins with and from noise. It only decides where; the reduction is done by the "
          "module.\nTrained on voices of VCTK and TSP with breaths and other sounds of the Freesound part of DNS Challenge 5 (CC0), and on readers of LibriVox with the breaths of their own.");
-    add (ModuleId::MouthDeClick, "finder", kWhereLive, kWhere,
+    add (ModuleId::MouthDeClick, "finder", kWhereLive, kWhere, false,
          "Z-WhereNet v1, part of the module, used by Neural Repair; Live has one that looks 5 ms ahead instead of 9. Says every 0.67 ms where a click is. What the voice was like there is computed from the samples around it.\nTrained on the voices of the "
          "other networks with computed clicks and sharp pieces of recorded sounds; releases of consonants and creaking voices were its counter-examples.");
-    add (ModuleId::MouthDeClick, "detector", kMouth, kMouth,
+    add (ModuleId::MouthDeClick, "detector", kMouth, kMouth, true,
          "Z-MouthNet v1, part of the module, used by the engine Neural, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the module makes them quieter.\nTrained on voices of VCTK and TSP with synthetic mouth clicks and "
          "short pieces of Freesound recordings (CC0).");
     select (juce::jlimit (0, (int) rows.size() - 1, row), place);
@@ -206,7 +207,7 @@ void ModelsView::resized()
     details = r.removeFromRight (r.getWidth() * 42 / 100);
     r.removeFromRight (16);
     r.removeFromTop (22);
-    rowHeight = juce::jlimit (16, 28, r.getHeight() / juce::jmax (1, (int) rows.size()));
+    rowHeight = juce::jlimit (14, 28, r.getHeight() / juce::jmax (1, (int) rows.size()));
     table = r.removeFromTop (rowHeight * (int) rows.size());
     install.setBounds (keys.removeFromLeft (170));
     keys.removeFromLeft (6);
@@ -247,7 +248,7 @@ void ModelsView::paint (juce::Graphics& g)
         {
             const auto& c = r.cells[(std::size_t) p];
             const bool newer = shownVersion == models::ModelStore::kVersion02 && c.generation > 2; // a session of version 0.2 has the one it was made with
-            const bool used = r.compiled || ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
+            const bool used = r.compiled ? r.always || shownVersion == models::ModelStore::kCurrent : ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
             g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
         }

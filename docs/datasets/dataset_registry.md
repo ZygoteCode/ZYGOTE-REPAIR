@@ -69,6 +69,13 @@ contro la voce), 87 su 214 stanno sotto −28 dB: 3,1 ore che ora si usano, inve
 
 La licenza di `musdb18_7s` limita l'uso a scopi didattici: l'uso per valutare un prodotto va confermato.
 
+**Giudici (dalla 0.3).** Due modelli pubblicati che hanno imparato da prove d'ascolto stimano il voto di chi ascolta, da 1 a 5. Confrontano versioni e scelgono fra le impostazioni dei preset; non entrano in nessuna perdita, nulla di loro sta nel plug-in o nel repository, e non si ridistribuiscono.
+
+| Nome | Licenza dei pesi | Attribuzione |
+|---|---|---|
+| NISQA 2.0 | CC BY-NC-SA 4.0 | Mittag, Naderi, Chehadi, Möller 2021 |
+| UTMOS22 strong | MIT | Saeki et al. 2022, pesi da `tarepan/SpeechMOS` |
+
 ### Esclusi (registrati nel registro, non usati)
 
 | Nome | Licenza | Motivo |

@@ -65,6 +65,7 @@ private:
     std::int64_t decided = 0;            // next analysis frame to look at
     std::int64_t start = -1, last = -1;  // running candidate
     std::int64_t opening = -1;           // frame in which the sound after a breath began
+    int pitched = 0;                     // frames in a row with a pitch
     double levelSum = 0.0, noiseSum = 0.0, roomSum = 0.0, sureSum = 0.0;
     BreathNet net;
     std::array<float, 16> opinions {}; // of the network on the last frames, as they came

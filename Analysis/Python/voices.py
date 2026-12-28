@@ -21,7 +21,7 @@ KINDS = ["speech", "singing", "whisper", "two speakers at once", "robot, one pit
 ITALIAN = {"speech": "parlato", "singing": "canto", "whisper": "sussurro", "two speakers at once": "due persone insieme", "robot, one pitch": "robot, altezza fissa", "overdriven": "microfono sovraccarico",
            "telephone": "telefono", "church, 2.5 s": "chiesa, 2,5 s", "higher by a third": "più acuta di un terzo", "lower by a third": "più grave di un terzo"}
 NOISES = [("fan", 20), ("computer", 20), ("street", 14), ("hiss", 26)]
-MODES = [("DSP", 1, 24), ("Neural", 4, 40), ("Hybrid", 5, 40)]  # name, mode, reduction in dB: what works best for each
+MODES = [("DSP", 1, 24), ("Neural", 4, 48), ("Hybrid", 5, 48)]  # name, mode, reduction in dB: what works best for each
 
 
 def wanted(kind, seed):
@@ -112,7 +112,7 @@ def main():
     if own:
         return
     d = ["# De-Noise con voci insolite", "", "Una rete addestrata su frasi lette può scambiare un sussurro per rumore. Qui ogni tipo di voce è mescolato con quattro rumori (ventola e computer 20 dB sotto, strada 14, fruscio 26);",
-         "deve restare tutto tranne il rumore: entrambe le persone, la chiesa attorno alla voce, la distorsione del microfono. Riduzione 24 dB per il DSP, 40 dB (il valore predefinito) per la rete (`Analysis/Python/voices.py`).",
+         "deve restare tutto tranne il rumore: entrambe le persone, la chiesa attorno alla voce, la distorsione del microfono. Riduzione 24 dB per il DSP, 48 dB (il valore predefinito) per la rete (`Analysis/Python/voices.py`).",
          "In ogni casella: errore dB, fra parentesi il peggiore dei quattro, poi PESQ ed ESTOI.", "", "| Voce | DSP | Neural | Hybrid |", "|---|---|---|---|"]
     d += ["| %s | %s |" % (ITALIAN[k], " | ".join("%+.1f (%+.1f), %+.2f, %+.3f" % c for c in cells)) for k, cells in rows]
     d += ["", "## Respiri", "", "I respiri naturali appartengono a chi parla: abbassarli è compito di De-Breath, non di De-Noise. Quanto scendono (dB, mediana di otto voci, respiri 16-26 dB sotto la voce):", "",

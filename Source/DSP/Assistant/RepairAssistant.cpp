@@ -678,8 +678,16 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                     ParamSet p = probe (m, settings), q = p;
                     for (const auto& [param, value] : s.settings)
                         q.set (param, value);
+                    // The present network for wind takes steady noise out as well: after it nobody would find the noise, and De-Noise, which is better at it, would never be proposed.
+                    // So the rest is measured on what the network before it leaves, which keeps the noise (De-Plosive works with it).
+                    const auto& kept = networks[(std::size_t) ModuleId::DePlosive];
+                    const bool stays = m == ModuleId::DeWind && generation >= 3 && kept[1] != nullptr && kept[1]->generation < 3;
+                    if (stays)
+                        engine.setNetworks (m, kept);
                     if (q.values != p.values && ! render (engine, q, now, side, e.repaired, alive, [] (int) {}))
                         return report;
+                    if (stays)
+                        engine.setNetworks (m, networks[i]);
                     now.swap (e.repaired);
                 }
                 report.suggestions.push_back (std::move (s));
