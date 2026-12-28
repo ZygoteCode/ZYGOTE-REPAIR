@@ -31,11 +31,13 @@ private:
     };
     struct Row
     {
-        juce::String name, task; // no task: compiled into the module
+        juce::String name, task; // no task: nothing can be installed there
         juce::Colour colour;
+        bool compiled = false; // into the module: every version has it
         std::array<Cell, (std::size_t) kPlaces> cells;
     };
     void rebuild();
+    void describe (Row& row, const models::Entry& e) const;
     void select (int row, int place);
     [[nodiscard]] juce::Rectangle<int> rowArea (int i) const { return table.withHeight (rowHeight).translated (0, i * rowHeight); }
     [[nodiscard]] juce::Rectangle<int> cellArea (int i, int place) const;

@@ -436,6 +436,11 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
             CHECK (there);
         }
 
+        // De-Plosive keeps what 0.2 had for wind, De-Wind has its successors where there are some.
+        const auto today = store.networks (ModelStore::kCurrent);
+        CHECK (today[(std::size_t) ModuleId::DePlosive] == store.networks (ModelStore::kVersion02)[(std::size_t) ModuleId::DePlosive]);
+        CHECK (today[(std::size_t) ModuleId::DePlosive][1] != nullptr);
+
         // What version 0.2.1 had in Live, Balanced and Studio, and for music: neither more nor less.
         struct Had
         {

@@ -1164,6 +1164,42 @@ TEST_CASE ("De-Clip since 0.3: without flat tops the network may change every sa
     CHECK (before.first == 0); // the networks of 0.2 keep to the samples at the level, and nothing is at a level here
 }
 
+TEST_CASE ("De-Clip since 0.3: only what has a pitch may open it, and what hardly changes is no event", "[neural][engine][declip]")
+{
+    // A second of silence, a breath, and a voice. The network is sure from the first frame on that everything was bent, and doubles it.
+    const int n = 192000, breath = 48000, words = 96000;
+    const auto air = gaussian (words - breath, 5, 0.02f), speech = voice (n - words, 48000.0);
+    std::vector<float> x ((size_t) n, 0.0f);
+    std::copy (air.begin(), air.end(), x.begin() + breath);
+    std::copy (speech.begin(), speech.end(), x.begin() + words);
+    const auto run = [&] (bool voiced, float& reduction) {
+        auto in = x;
+        if (! voiced)
+            std::fill (in.begin() + words, in.end(), 0.0f);
+        RepairEngine e;
+        const auto p = with ({ { Param::ClipOn, 1 }, { Param::ClipMethod, 4 }, { Param::Quality, 1 } });
+        e.setParameters (p);
+        e.prepare (48000.0, 512);
+        e.setNetwork (ModuleId::DeClip, doublingNetwork (6.0f, 3));
+        const auto y = render (p, in, in, 48000.0, 512, &e).left;
+        reduction = e.telemetry().reductionDb[(size_t) ModuleId::DeClip];
+        int touched = 0, last = 0;
+        for (int i = 0; i < words; ++i)
+            if (y[(size_t) i] != in[(size_t) i])
+                ++touched, last = i;
+        INFO (touched << " samples before the first word changed, the last at " << last / 48.0 << " ms; " << e.events().total() << " events, reduction " << reduction << " dB");
+        CHECK (touched == 0);
+        CHECK (std::isfinite (reduction));
+        if (! voiced)
+            CHECK (e.events().total() == 0);
+        return rmsDb (y, words + 24000, n - 4096) - rmsDb (in, words + 24000, n - 4096);
+    };
+    float reduction = 0.0f;
+    run (false, reduction);
+    CHECK (reduction == 0.0f);
+    CHECK (run (true, reduction) > 5.0); // the voice opens it
+}
+
 TEST_CASE ("De-Clip: network and model answer together, and leave no step beside a gap", "[neural][engine][declip]")
 {
     // A network that is 8 % too loud everywhere. Whoever takes its answer as it is puts a step at both ends of every gap; the voice has nothing above 5 kHz, a step has.
@@ -1264,6 +1300,71 @@ TEST_CASE ("De-Clip: in a session of 0.2 a network may raise every sample that w
     CHECK (resting > off / 50);
     CHECK (higher > off * 97 / 100);
     CHECK (touched == 0);
+}
+
+TEST_CASE ("De-Plosive: noise that wavers is no burst, a burst in it leaves no hole, and the first sound may be one", "[neural][engine][deplosive]")
+{
+    // The network takes nine tenths of everything out, all the time.
+    const double fs = 48000.0;
+    const int quality = GENERATE (0, 1), n = 240000, at = 144000, length = 4800;
+    const bool today = GENERATE (true, false);
+    INFO ("quality " << quality << (today ? ", current" : ", version 0.2"));
+    auto hiss = gaussian (n, 3, 0.004f);
+    {
+        // A street: most of it lies at the bottom, and it comes and goes.
+        const auto w = gaussian (n, 4, 0.0035f);
+        float low = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            low = 0.985f * low + w[(size_t) i];
+            hiss[(size_t) i] += low * (float) (1.0 + 0.4 * std::sin (2.0 * 3.14159265358979 * 2.3 * i / fs));
+        }
+    }
+    const auto blast = [&] (std::vector<float>& x, int from) {
+        for (int i = 0; i < length; ++i)
+            x[(size_t) (from + i)] += (float) (0.5 * std::min (1.0, i / 200.0) * std::exp (-i / 1200.0) * std::sin (2.0 * 3.14159265358979 * 75.0 * i / fs));
+    };
+    const auto run = [&] (const std::vector<float>& x, std::vector<std::int64_t>& starts) {
+        const auto p = with ({ { Param::PlosiveOn, 1 }, { Param::PlosiveEngine, 2 }, { Param::PlosiveReduction, 40 }, { Param::Quality, quality }, { Param::Networks, today ? 0 : 2 } });
+        RepairEngine e;
+        e.setParameters (p);
+        e.prepare (fs, 512);
+        e.setNetwork (ModuleId::DePlosive, constantNetwork (0.1f, 0.5f));
+        const auto y = render (p, x, x, fs, 512, &e).left;
+        starts.clear();
+        for (std::uint64_t i = 0; i < e.events().total(); ++i)
+            starts.push_back (e.events().at (i).start);
+        return y;
+    };
+    // Above some kilohertz there is nothing but the noise.
+    const auto top = [] (const std::vector<float>& x, int from, int to) {
+        double e = 1.0e-30;
+        for (int i = from; i < to; ++i)
+            e += std::pow ((double) x[(size_t) i] - 2.0 * x[(size_t) i - 1] + x[(size_t) i - 2], 2.0);
+        return 10.0 * std::log10 (e / (to - from));
+    };
+    std::vector<std::int64_t> starts;
+    const auto quiet = run (hiss, starts);
+    const double kept = snrDb (hiss, quiet, 48000, n - 4096);
+    INFO ("noise alone: " << starts.size() << " events, the first at " << (starts.empty() ? -1.0 : (double) starts.front() / fs) << " s, " << kept << " dB");
+    if (! today)
+    {
+        CHECK (kept < 40.0); // what this test is for
+        return;
+    }
+    CHECK (kept > 80.0);
+    auto x = hiss;
+    blast (x, at);
+    const auto y = run (x, starts);
+    const double gone = rmsDb (x, at + 200, at + 2400) - rmsDb (y, at + 200, at + 2400), hole = top (y, at + 200, at + 2400) - top (hiss, at + 200, at + 2400);
+    INFO ("the burst goes down by " << gone << " dB, the noise over it by " << -hole);
+    CHECK (gone > 14.0);
+    CHECK (hole > -2.5);
+    // A word that begins with a P right at the start, in a quiet room.
+    std::vector<float> first ((size_t) n, 0.0f);
+    blast (first, 4000);
+    const auto z = run (first, starts);
+    CHECK (rmsDb (first, 4200, 6400) - rmsDb (z, 4200, 6400) > 14.0);
 }
 
 TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, and what it is sure of goes", "[neural][engine][mouth]")

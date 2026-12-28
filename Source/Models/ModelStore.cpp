@@ -98,8 +98,11 @@ Entry ModelStore::read (const void* data, std::size_t size)
     std::memcpy (&hash, static_cast<const char*> (data) + size - 8, 8);
     e.hash = juce::String::toHexString ((juce::int64) hash).paddedLeft ('0', 16);
     if (const auto* t = find (e.task))
+    {
         for (const auto m : t->modules)
-            e.modules << (e.modules.isEmpty() ? "" : ", ") << repair::moduleName (m);
+            if (m != ModuleId::DePlosive || e.generation <= 2) // networks()
+                e.modules << (e.modules.isEmpty() ? "" : ", ") << repair::moduleName (m);
+    }
     else
     {
         e.error = "for a task this version does not know (" + e.task + ")";
@@ -166,47 +169,46 @@ void ModelStore::refresh()
     changes.fetch_add (1, std::memory_order_relaxed);
 }
 
+repair::NetworkSet ModelStore::setOf (const juce::String& task, int version) const
+{
+    repair::NetworkSet set;
+    std::shared_ptr<const repair::NetworkModel> old;
+    for (const auto& e : list)
+        if (e.task == task)
+            (e.place == Place::Classic ? old : set[(std::size_t) e.place]) = e.weights;
+    // The network of version 0.1 served every quality from the place of Balanced.
+    if (version == kVersion01)
+        return { nullptr, old, nullptr, nullptr };
+    if (version == kVersion02)
+    {
+        // What came later has to go, also where that version had no network of its own.
+        for (auto& w : set)
+            if (w != nullptr && w->generation > 2)
+                w = nullptr;
+        for (const auto& e : before)
+            if (e.task == task && e.place != Place::Classic)
+                set[(std::size_t) e.place] = e.weights;
+    }
+    // A quality without a network of its own keeps the one of version 0.1.
+    for (const auto q : { Place::Live, Place::Balanced })
+        if (set[(std::size_t) q] == nullptr)
+            set[(std::size_t) q] = old;
+    return set;
+}
+
 std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (int version) const
 {
-    const bool classic = version == kVersion01;
     std::array<repair::NetworkSet, repair::kNumModules> n {};
     for (const auto& t : kTasks)
-    {
-        repair::NetworkSet set;
-        std::shared_ptr<const repair::NetworkModel> old;
-        for (const auto& e : list)
-            if (e.task == t.name)
-                (e.place == Place::Classic ? old : set[(std::size_t) e.place]) = e.weights;
-        if (version == kVersion02)
-        {
-            // What came later has to go, also where that version had no network of its own.
-            for (auto& w : set)
-                if (w != nullptr && w->generation > 2)
-                    w = nullptr;
-            for (const auto& e : before)
-                if (e.task == t.name && e.place != Place::Classic)
-                    set[(std::size_t) e.place] = e.weights;
-        }
-        if (juce::String (t.name) == "music")
-        {
-            if (! classic)
-                for (const auto m : t.modules)
-                    n[(std::size_t) m][repair::kForMusic] = set[1];
-            continue;
-        }
-        // The network of version 0.1 served every quality from the place of Balanced. A quality without a network of its own keeps it.
-        if (classic)
-            set = { nullptr, old, nullptr, nullptr };
-        else
-        {
-            if (set[0] == nullptr)
-                set[0] = old;
-            if (set[1] == nullptr)
-                set[1] = old;
-        }
-        for (const auto m : t.modules)
-            n[(std::size_t) m] = set;
-    }
+        if (juce::String (t.name) != "music")
+            for (const auto m : t.modules)
+                n[(std::size_t) m] = setOf (t.name, version);
+    // De-Plosive keeps the networks that version 0.2 had for wind. Those that came after them take steady noise out as well: right against wind, but during a burst it leaves a hole
+    // in the noise. (Voices with noise and plosives, De-Noise behind it: a model of listeners votes 4.10 with them, 4.06 with the new ones.)
+    if (version == kCurrent)
+        n[(std::size_t) ModuleId::DePlosive] = setOf ("wind", kVersion02);
+    if (version != kVersion01)
+        n[(std::size_t) ModuleId::DeReverb][repair::kForMusic] = setOf ("music", version)[(std::size_t) Place::Balanced];
     return n;
 }
 

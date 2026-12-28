@@ -46,6 +46,8 @@ public:
     ModelStore();
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return list; }
+    /** What version 0.2 had where there is something newer now. */
+    [[nodiscard]] const std::vector<Entry>& earlier() const noexcept { return before; }
     /** Weights for every module that has a network. version: a value of Param::Networks (0 those of today, 1 and 2 those of versions 0.1 and 0.2). */
     [[nodiscard]] std::array<repair::NetworkSet, repair::kNumModules> networks (int version) const;
     static constexpr int kCurrent = 0, kVersion01 = 1, kVersion02 = 2;
@@ -65,8 +67,9 @@ private:
     static Entry read (const void* data, std::size_t size);
     [[nodiscard]] static juce::File fileOf (const juce::String& task, Place place);
     void refresh();
+    [[nodiscard]] repair::NetworkSet setOf (const juce::String& task, int version) const;
 
-    std::vector<Entry> builtIn, list, before; // before: what version 0.2 had, where there is something newer now
+    std::vector<Entry> builtIn, list, before;
     std::atomic<int> changes { 0 };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModelStore)
 };

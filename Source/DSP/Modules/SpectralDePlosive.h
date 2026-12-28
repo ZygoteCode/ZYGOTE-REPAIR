@@ -14,7 +14,8 @@ namespace zygote::repair
     burst at every frequency, also under the voice. The gain takes it out and knows where a voice may be: on the harmonics.
 
     With the network the power is not modelled; the network answers instead, during bursts only. Outside a burst the frame
-    passes as it came. */
+    passes as it came. The network takes noise out as well as air, and only during a burst that would be a hole in the noise:
+    so nothing goes below what is there all the time (Always). */
 class SpectralDePlosive final : public NetworkModule
 {
 public:
@@ -27,12 +28,24 @@ public:
 
 private:
     static constexpr int kPast = 128; // frames
+    static constexpr int kTones = 20; // bands in which the background is followed
+
+    /** What a power never falls below for long: its lowest value of the last one and a half seconds, slightly smoothed. Digital silence says nothing. */
+    struct Always
+    {
+        std::array<float, 6> block {};
+        float smooth = 0.0f, current = 0.0f;
+        int count = 0, filled = 0, at = 0;
+        float push (float now, float quick, int length) noexcept;
+    };
 
     void processNetwork (SpectralFrame& frame) noexcept;
     /** Is there a burst in this frame? */
     void detect (const SpectralFrame& frame) noexcept;
     void estimate (const VoiceFrame& voice) noexcept;
     void close (const SpectralFrame& frame, bool burst) noexcept;
+    /** Where a background is heard the answer of the network goes down to it and no further. x: what would pass without a burst. */
+    void keepBackground (int channel, const VoiceFrame& voice, const float* xr, const float* xi, float* yr, float* yi) noexcept;
 
     SpectralLayout layout;
     int maxBins = 0, top = 0;
@@ -45,6 +58,13 @@ private:
     float strongest = -120.0f, share = 0.0f;
     bool burstSeen = false; // the event at hand is loud enough to be told
     std::int64_t since = 0;
+    // background
+    std::array<int, kTones + 1> toneEdge {};
+    std::array<std::array<Always, kTones>, kMaxChannels> tone {};
+    double usual = -120.0; // what the network takes out most of the time, dB
+    int heard = 0;         // frames since the first sound
+    float slow = 0.1f;
+    int perBlock = 47;
     // bank of shapes
     std::vector<float> shape; // [shape][bin]
     std::array<float, kShapes> level {}, score {};

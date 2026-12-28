@@ -66,43 +66,63 @@ ModelsView::ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeStat
     rebuild();
 }
 
+void ModelsView::describe (Row& r, const models::Entry& e) const
+{
+    auto& c = r.cells[(std::size_t) e.place];
+    c.there = true;
+    c.ready = e.isReady();
+    c.installed = e.installed && r.task.isNotEmpty();
+    c.generation = e.generation;
+    c.text = ! e.isReady() ? juce::String ("refused") : amount (e.parameters) + (e.installed ? " *" : "");
+    c.details << r.name << ", " << models::nameOf (e.place) << ": ";
+    if (e.isReady())
+    {
+        c.details << e.name << " v" << e.version << (e.installed ? ", installed from a file" : ", built in") << ", " << amount (e.parameters) << " weights, " << juce::String (e.bytes / 1048576.0, 1) << " MB";
+        if (e.minutes > 0.0)
+            c.details << ", trained for " << juce::roundToInt (e.minutes) << " min (" << e.steps << " steps)";
+        c.details << ".\n";
+    }
+    if (e.error.isNotEmpty())
+        c.details << e.error << "\n";
+    if (e.task == "mouth")
+        c.details << "Neural Repair asks it where clicks hang together or hide in the voice; one that stands alone is rebuilt from the samples around it. In sessions of version 0.2 it does all the work, and Live works without it.\n";
+    if (r.task.isEmpty())
+        c.details << "The networks that version 0.2 had for wind. The present ones take steady noise out as well, and in the middle of a burst that would be a hole in the noise.\n";
+    if (e.isReady())
+        c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
+                  << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
+}
+
 void ModelsView::rebuild()
 {
     seen = store.generation();
     rows.clear();
+    // De-Plosive has a row of its own below De-Wind: what version 0.2 had for wind.
+    const auto plosive = [this] {
+        Row r;
+        r.name = repair::moduleName (ModuleId::DePlosive);
+        r.colour = colourOf (ModuleId::DePlosive);
+        for (const auto* some : { &store.entries(), &store.earlier() })
+            for (const auto& e : *some)
+                if (e.task == "wind" && e.isReady() && e.generation <= 2 && ! r.cells[(std::size_t) e.place].there)
+                    describe (r, e);
+        rows.push_back (std::move (r));
+    };
     for (const auto& e : store.entries())
     {
         if (rows.empty() || rows.back().task != e.task)
         {
+            if (! rows.empty() && rows.back().task == "wind")
+                plosive();
             Row r;
             r.task = e.task;
-            r.name = e.modules.isNotEmpty() ? e.modules : juce::String (repair::moduleName (moduleOfTask (e.task)));
+            r.name = repair::moduleName (moduleOfTask (e.task));
             if (e.task == "music")
                 r.name << ", music";
             r.colour = colourOf (moduleOfTask (e.task));
             rows.push_back (std::move (r));
         }
-        auto& c = rows.back().cells[(std::size_t) e.place];
-        c.there = true;
-        c.ready = e.isReady();
-        c.installed = e.installed;
-        c.generation = e.generation;
-        c.text = ! e.isReady() ? juce::String ("refused") : amount (e.parameters) + (e.installed ? " *" : "");
-        c.details << rows.back().name << ", " << models::nameOf (e.place) << ": ";
-        if (e.isReady())
-        {
-            c.details << e.name << " v" << e.version << (e.installed ? ", installed from a file" : ", built in") << ", " << amount (e.parameters) << " weights, " << juce::String (e.bytes / 1048576.0, 1) << " MB";
-            if (e.minutes > 0.0)
-                c.details << ", trained for " << juce::roundToInt (e.minutes) << " min (" << e.steps << " steps)";
-            c.details << ".\n";
-        }
-        if (e.error.isNotEmpty())
-            c.details << e.error << "\n";
-        if (e.task == "mouth")
-            c.details << "Neural Repair asks it where clicks hang together or hide in the voice; one that stands alone is rebuilt from the samples around it. In sessions of version 0.2 it does all the work, and Live works without it.\n";
-        if (e.isReady())
-            c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
-                      << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
+        describe (rows.back(), e);
     }
     for (auto& r : rows) // the engine takes the network of Balanced where Studio has none of its own
         if (auto& studio = r.cells[(std::size_t) Place::Studio]; ! studio.there && r.cells[(std::size_t) Place::Balanced].there)
@@ -111,6 +131,7 @@ void ModelsView::rebuild()
         Row r;
         r.name = juce::String (repair::moduleName (m)) + ", " + what;
         r.colour = colourOf (m);
+        r.compiled = true;
         for (int p = 0; p < 3; ++p)
         {
             auto& c = r.cells[(std::size_t) p];
@@ -226,7 +247,7 @@ void ModelsView::paint (juce::Graphics& g)
         {
             const auto& c = r.cells[(std::size_t) p];
             const bool newer = shownVersion == models::ModelStore::kVersion02 && c.generation > 2; // a session of version 0.2 has the one it was made with
-            const bool used = r.task.isEmpty() || ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
+            const bool used = r.compiled || ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
             g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
         }

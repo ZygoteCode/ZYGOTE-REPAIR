@@ -13,6 +13,7 @@ namespace
 {
 constexpr double kCornerHz[SpectralDePlosive::kCorners] = { 30.0, 45.0, 65.0, 95.0, 140.0, 200.0 };
 constexpr double kPower[SpectralDePlosive::kSlopes] = { 4.0, 6.0 }; // 12 and 18 dB per octave
+constexpr double kToneHz[] = { 0, 60, 120, 200, 300, 420, 570, 760, 1000, 1300, 1700, 2200, 2900, 3800, 5000, 6500, 8500, 11000, 14500, 19000, 24000 };
 }
 
 void SpectralDePlosive::prepare (double, int maxBinsIn)
@@ -35,11 +36,43 @@ void SpectralDePlosive::configure (const ParamSet&, const SpectralLayout& l) noe
     for (int j = 0; j < kShapes; ++j)
         for (int k = 0; k < top; ++k)
             shape[(std::size_t) (j * maxBins + k)] = (float) (1.0 / (1.0 + std::pow (std::max (0.5, (double) k) * l.binHz() / kCornerHz[j % kCorners], kPower[j / kCorners])));
+    // Bands of the background; every one holds at least one bin, the last one everything above.
+    toneEdge[0] = 1;
+    for (int b = 1; b <= kTones; ++b)
+        toneEdge[(std::size_t) b] = b == kTones ? l.bins : std::min (l.bins - (kTones - b), std::max (toneEdge[(std::size_t) b - 1] + 1, l.bin (kToneHz[b])));
+    slow = (float) (1.0 - std::exp (-l.hopSeconds() / 0.05));
+    perBlock = std::max (1, (int) std::lround (0.25 / l.hopSeconds()));
     reset();
+}
+
+float SpectralDePlosive::Always::push (float now, float quick, int length) noexcept
+{
+    if (now < 1.0e-10f)
+        return 0.0f;
+    smooth = filled + count > 0 ? smooth + quick * (now - smooth) : now;
+    current = count > 0 ? std::min (current, smooth) : smooth;
+    const bool early = filled == 0 && count < length / 2;
+    if (++count >= length)
+    {
+        count = 0;
+        block[(std::size_t) at] = current;
+        at = (at + 1) % (int) block.size();
+        filled = std::min (filled + 1, (int) block.size());
+    }
+    if (early)
+        return 0.0f;
+    float lowest = count > 0 ? current : smooth;
+    for (int i = 0; i < filled; ++i)
+        lowest = std::min (lowest, block[(std::size_t) i]);
+    return 1.6f * lowest; // the lowest of many is below the mean
 }
 
 void SpectralDePlosive::reset() noexcept
 {
+    for (auto& c : tone)
+        c.fill ({});
+    usual = -120.0;
+    heard = 0;
     resetNetwork();
     past.fill (-90.0f);
     at = event = holdOff = quiet = 0;
@@ -304,6 +337,41 @@ static bool windHasTakenThem (const ParamSet& p) noexcept
            && get (wind, Common::Mix) > 99.0 && get (wind, Common::Lane) == get (plosive, Common::Lane) && get (wind, Common::Order) < get (plosive, Common::Order);
 }
 
+void SpectralDePlosive::keepBackground (int c, const VoiceFrame& voice, const float* xr, const float* xi, float* yr, float* yi) noexcept
+{
+    std::array<float, kTones> room {};
+    for (int b = 0; b < kTones; ++b)
+    {
+        float all = 0.0f;
+        for (int k = toneEdge[(std::size_t) b]; k < toneEdge[(std::size_t) b + 1]; ++k)
+            all += xr[k] * xr[k] + xi[k] * xi[k];
+        room[(std::size_t) b] = tone[(std::size_t) c][(std::size_t) b].push (all, slow, perBlock);
+    }
+    // In a quiet room nobody misses the background, and the rest of the burst that would stand for it is heard.
+    const float needed = (float) smoothstep (voice.noiseDb - voice.speechLevelDb, ZR_TUNED (psRoom0, -36.0), ZR_TUNED (psRoom1, -26.0));
+    if ((share <= 0.0f && event == 0) || needed <= 0.0f)
+        return;
+    for (int b = 0; b < kTones; ++b)
+    {
+        const int from = toneEdge[(std::size_t) b], to = toneEdge[(std::size_t) b + 1];
+        float left = 0.0f, gone = 0.0f;
+        for (int k = from; k < to; ++k)
+        {
+            const float dr = xr[k] - yr[k], di = xi[k] - yi[k];
+            left += yr[k] * yr[k] + yi[k] * yi[k];
+            gone += dr * dr + di * di;
+        }
+        if (left >= room[(std::size_t) b] || gone <= 0.0f)
+            continue;
+        const float back = needed * std::sqrt (std::min (1.0f, (room[(std::size_t) b] - left) / gone));
+        for (int k = from; k < to; ++k)
+        {
+            yr[k] += back * (xr[k] - yr[k]);
+            yi[k] += back * (xi[k] - yi[k]);
+        }
+    }
+}
+
 /** The same moments, but the network says what is a burst and what is a voice. */
 void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
 {
@@ -355,8 +423,29 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
             kept += (frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k]) * scale;
         }
     }
+    // Noise that it takes out all the time is no burst, however it wavers: in voices with noise and without a single plosive it used to act for 60 % of the time. (Sessions of
+    // earlier versions keep their sound.)
+    const bool careful = p.choice (Param::Networks) == 0;
     const float now = (float) powerToDb (gone);
     const double step = layout.hopSeconds();
+    if (careful && now > -110.0f)
+    {
+        ++heard;
+        usual += std::max (step / 1.0, 1.0 / heard) * (now - usual);
+    }
+    bool stands = ! careful || (now > usual + ZR_TUNED (psUsual, 10.0) && heard * step > 0.08);
+    if (! stands && heard * step < 0.5)
+    {
+        // Nothing is usual yet, and the first word may begin with a P. Air is all at the bottom, noise is not: of brown noise 12 dB less lie four octaves up, of a burst more than 36.
+        double above = 1.0e-12;
+        for (int c = 0; c < frame.channels; ++c)
+            for (int k = layout.bin (1500.0); k < std::min (layout.bins, layout.bin (4000.0)); ++k)
+            {
+                const float dr = stage.originalRe (c)[k] - frame.re[(std::size_t) c][k], di = stage.originalIm (c)[k] - frame.im[(std::size_t) c][k];
+                above += (dr * dr + di * di) * scale;
+            }
+        stands = now > powerToDb (above) + ZR_TUNED (psAir, 35.0);
+    }
     // Quietest value of the 25 to 70 ms before: a burst has risen since then.
     float quietest = 1.0e9f;
     for (int j = (int) (0.025 / step); j <= std::min (kPast - 1, (int) (0.070 / step)); ++j)
@@ -373,7 +462,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     const int longest = std::max (3, (int) std::lround (2.0 * p.get (Param::PlosiveDuration) * 0.001 / step));
     holdOff = std::max (0, holdOff - 1);
     // After something that went on and was no burst it takes a clearer one. (Nothing at all was heard then, and the first plosive after the rumble of a room stayed.)
-    if (event == 0 && (holdOff == 0 || p.choice (Param::Networks) == 0) && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f)
+    if (event == 0 && (holdOff == 0 || p.choice (Param::Networks) == 0) && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f && stands)
     {
         event = 1;
         strongest = now;
@@ -387,7 +476,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
         ++event;
         strongest = std::max (strongest, now);
         goal = 1.0f;
-        const bool over = now < std::max (strongest - 26.0f, (float) voice.speechLevelDb - 34.0f);
+        const bool over = now < std::max ({ strongest - 26.0f, (float) voice.speechLevelDb - 34.0f, careful ? (float) (usual + ZR_TUNED (psBack, 3.0)) : -200.0f });
         if (over || event > longest)
         {
             DefectEvent e;
@@ -419,6 +508,8 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
         const float* xi = joined ? earlierIm (c) : stage.originalIm (c);
         float* yr = frame.re[(std::size_t) c];
         float* yi = frame.im[(std::size_t) c];
+        if (careful)
+            keepBackground (c, voice, xr, xi, yr, yi);
         for (int k = 0; k < layout.bins; ++k)
         {
             const float w = trusted ? share : share * std::clamp ((float) (2 * edge - k) / (float) edge, 0.0f, 1.0f);

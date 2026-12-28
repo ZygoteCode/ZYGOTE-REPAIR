@@ -127,6 +127,8 @@ def networks(classic: bool = False) -> dict:
     folder, out = Path(os.environ.get("ZYREPAIR_MODELS", ROOT / "Models")), {}
     for module, task in (("De-Noise", "noise"), ("De-Reverb", "reverb"), ("De-Wind", "wind"), ("De-Plosive", "wind"), ("De-Bleed", "bleed"), ("De-Clip", "clip"), ("Mouth De-Click", "mouth")):
         own = {q: folder / f"{task}-{q}.zrn" for q in ("live", "balanced", "studio")}
+        if module == "De-Plosive":  # keeps the networks that version 0.2 had for wind (ModelStore::networks)
+            own = {q: g if (g := folder / f"{task}-{q}-0.2.zrn").exists() or q == "studio" else f for q, f in own.items()}
         own = {} if classic else {q: str(f) for q, f in own.items() if f.exists()}
         old, music = folder / f"{task}.zrn", folder / "music-balanced.zrn"
         files = list(own.values())
