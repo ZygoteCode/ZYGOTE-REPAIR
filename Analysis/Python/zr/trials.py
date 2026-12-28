@@ -68,8 +68,8 @@ def make(module, count, seed=404):
             side = others[i][1]
             a, _ = D.bleed(x, side, r, (-6, -15)[i % 2])
             y = x + a
-        if np.sum((y - x) ** 2) < 1e-9:
-            continue  # no room for the defect in this recording
+        if np.sum((y - x)[int(0.75 * FS):] ** 2) < 1e-9:
+            continue  # no room for the defect in this recording, or all of it in the part that score() leaves out
         out.append((np.asarray(y, np.float32), x.astype(np.float32), side, info))
     return out
 

@@ -78,7 +78,7 @@ def main():
     d = ["# Ogni modulo da solo: misure", "", "Otto registrazioni per modulo con il suo difetto, impostazioni di fabbrica (De-Noise con il solo DSP: riduzione 24 dB); voci PTDB-TUG, rumori e stanze mai usati né per la taratura né per",
          "l'addestramento (`Analysis/Python/modules.py`). *Errore*: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore delle otto. *Dentro* e *pause*: quanto resta del difetto dove c'è, e nelle",
          "pause. *Pulita*: quanto sta sotto la voce il cambiamento di una voce senza difetto (140 = intatta). *Voto*: stima di quello che darebbero degli ascoltatori, da 1 a 5, prima e dopo (media di NISQA 2.0 e UTMOS).",
-         "Sono misure automatiche: non sostituiscono l'ascolto. Per De-Reverb il riferimento è la voce in una stanza che muore di 60 dB in 50 ms. Il carico si legge nel plug-in: qui non è stato misurato.", "",
+         "Sono misure automatiche: non sostituiscono l'ascolto. Per De-Reverb il riferimento è la voce in una stanza che muore di 60 dB in 50 ms; per De-Breath la voce com'è registrata, con i respiri propri del lettore: toglierli conta come errore. Il carico si legge nel plug-in: qui non è stato misurato.", "",
          "| Modulo | Motore | Errore dB | PESQ | ESTOI | Dentro dB | Pause dB | Pulita dB | Latenza ms | Voto |", "|---|---|---|---|---|---|---|---|---|---|"]
     n = lambda v, f: "–" if not np.isfinite(v) else f % v
     d += ["| %s | %s | %+.1f (%+.1f) | %+.2f | %+.3f | %s | %s | %.0f | %.1f | %s |" % (q[0], q[1], q[2], q[3], q[4], q[5], n(q[6], "%.1f"), n(q[7], "%.1f"), q[8], q[9], "%.2f → %.2f" % q[10:] if EARS else "–") for q in rows]

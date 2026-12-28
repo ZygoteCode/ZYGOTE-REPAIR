@@ -416,7 +416,7 @@ $\eta$ va da 0 a 1 fra 36 e 26 dB di rumore sotto la voce: in una stanza silenzi
 | 0.3 senza queste regole, rete nuova del vento | 3,97 | 4,20 |
 | 0.3 | 4,16 | 4,20 |
 
-(La seconda riga su 12 voci.)
+(La seconda riga su 12 voci.) Nel rumore senza un solo colpo il modulo agisce ora per il 10 % del tempo invece del 61, e ciò che cambia sta 56 dB sotto la registrazione invece di 27 (16 voci).
 
 **Motore a filtri.** Quattro bande a fase lineare con lo stesso rilevatore, per la latenza più bassa (12 ms). Nelle due bande alte, dove
 sta la prima formante, il soffio si prevede dalle due basse.
@@ -589,9 +589,9 @@ niente. Succedeva dopo lo scoppio di una T: preso lo scoppio per voce, dove c'er
 | quanto resta (quanti calano di 10 dB) | nelle pause | da 10 a 20 dB sopra la voce | da 0 a 10 | altrove |
 |---|---|---|---|---|
 | 798 schiocchi di un altro generatore, 0.2.1 | −13,6 dB (77 %) | −8,9 dB (45 %) | −4,2 dB (8 %) | −46,4 dB |
-| **0.3** | **−16,2 dB (83 %)** | **−10,8 dB (53 %)** | **−4,6 dB (11 %)** | −45,5 dB |
+| **0.3** | **−16,0 dB (84 %)** | **−10,7 dB (54 %)** | **−4,5 dB (10 %)** | −45,0 dB |
 | 638 schiocchi delle scene fisse, 0.2.1 | −18,5 dB (96 %) | −12,9 dB (74 %) | −6,7 dB (10 %) | −41,3 dB |
-| **0.3** | **−21,5 dB (94 %)** | **−14,1 dB (79 %)** | **−7,1 dB (20 %)** | −39,6 dB |
+| **0.3** | **−21,5 dB** (94 %) | **−14,0 dB (77 %)** | **−7,1 dB (20 %)** | −40,6 dB |
 | le stesse in Live, 0.2.1 | −17,1 dB (83 %) | −12,2 dB (62 %) | −4,3 dB (13 %) | −39,3 dB |
 | **0.3** | **−20,7 dB (89 %)** | **−14,0 dB (74 %)** | −2,5 dB (18 %) | **−42,6 dB** |
 

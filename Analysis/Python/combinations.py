@@ -3,7 +3,8 @@
     python Analysis/Python/combinations.py [scenes] [settings for all, e.g. quality=2] [only=wind+plosive]
 
 Every scene carries all defects of its combination. Columns: error against the clean voice (dB, positive is better, best
-gain taken out), wide-band PESQ and ESTOI, all against the unprocessed input. Voices and noises are not those the
+gain taken out), wide-band PESQ and ESTOI, all against the unprocessed input, and the vote people would give, estimated (mean of NISQA 2.0 and UTMOS, 1 to 5;
+ZYREPAIR_EARS names the folder with ears.py, without it the column stays empty). Voices and noises are not those the
 constants were tuned on. All combinations at factory settings also go to docs/validation/combination_results.md."""
 import os
 import sys
@@ -17,6 +18,9 @@ from zr.render import ROOT, Job, networks, render
 
 FS = 48000
 NETS = networks()
+if EARS := os.environ.get("ZYREPAIR_EARS"):
+    sys.path.insert(0, EARS)
+    import ears
 SWITCH = {k: k + "On" for k in ("clip", "click", "crackle", "hum", "wind", "plosive", "mouth", "bleed", "noise", "reverb", "breath", "ess")}
 SETS = ["noise+reverb", "noise+ess", "noise+breath", "click+mouth", "clip+click", "wind+plosive", "wind+noise", "plosive+noise", "bleed+reverb", "bleed+noise", "hum+noise", "noise+breath+ess+plosive+mouth+click+hum"]
 
@@ -34,7 +38,7 @@ def scene(x, kinds, seed, other):
     if "plosive" in kinds:
         y = y + D.plosives(x, r, 3)[0]
     if "reverb" in kinds:
-        where = dict(t60=(0.4, 0.7, 1.0)[seed % 3], drr_db=(4.0, 0.0)[seed % 2], early_ms=40.0)
+        where = dict(t60=(0.4, 0.7, 1.0)[seed % 3], drr_db=(4.0, 0.0)[seed % 2], dying=0.05)
         t = D.room(x, np.random.default_rng(seed + 9), **where)[1]
         y = D.room(y, np.random.default_rng(seed + 9), **where)[0]
     if "bleed" in kinds:
@@ -87,23 +91,28 @@ def main():
             jobs += [(Job(y, nets=NETS, sets=dict({SWITCH[k]: 1 for k in v}, **more), side=side, repeat=2), y, t) for y, t, side in sc]
     out = render([j for j, _, _ in jobs], 6)
     done = [B.pool().submit(score, y, t, o) for (_, y, t), o in zip(jobs, out)]
+    judges = ears.Judges() if EARS else None
+    vote = lambda x: (lambda q: (q["quality"] + q["utmos"]) / 2)(judges(np.float64(x))) if EARS else float("nan")
+    given, came = [vote(y) for y in out], {}
     table = []
     for s, v, at in rows:
         a = np.array([f.result() for f in done[at : at + count]], float)
         m = np.nanmean(a, 0)
-        table.append((s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2]))
-        print("%-42s %-16s error %+6.2f (worst %+5.1f)  PESQ %+.3f  ESTOI %+.3f" % (s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2]), flush=True)
+        if s not in came:
+            came[s] = float(np.mean([vote(y) for _, y, _ in jobs[at : at + count]]))
+        table.append((s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2], came[s], float(np.mean(given[at : at + count]))))
+        print("%-42s %-16s error %+6.2f (worst %+5.1f)  PESQ %+.3f  ESTOI %+.3f  vote %.2f > %.2f" % (s, v, m[0], np.nanmin(a[:, 0]), m[1], m[2], *table[-1][6:]), flush=True)
     if sets is SETS and not more:
         names = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "mouth": "Mouth De-Click", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb", "breath": "De-Breath", "ess": "De-Ess"}
         words = {"clip": "taglio", "click": "click", "crackle": "crackle", "hum": "ronzio", "wind": "vento", "plosive": "esplosive", "mouth": "bocca", "bleed": "rientri", "noise": "rumore", "reverb": "stanza", "breath": "respiri", "ess": "S forti"}
         say = lambda v: "**tutti e sette**" if v == "all" else " + ".join(names[k] for k in v.split("+"))
         d = ["# Più difetti insieme: misure", "", f"Ogni scena porta tutti i difetti della sua combinazione, {count} voci mai usate per tarare o addestrare, moduli alle impostazioni di fabbrica (`Analysis/Python/combinations.py`).",
-             "Una catena deve fare almeno quanto il migliore dei suoi moduli da solo. Errore: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore.", "",
-             "| Difetti | Moduli accesi | Errore dB | PESQ | ESTOI |", "|---|---|---|---|---|"]
+             "Una catena deve fare almeno quanto il migliore dei suoi moduli da solo. Voto: stima di quello che darebbero degli ascoltatori, da 1 a 5, prima e dopo (media di NISQA 2.0 e UTMOS). Errore: di quanto ci si avvicina alla voce pulita, fra parentesi la peggiore.", "",
+             "| Difetti | Moduli accesi | Voto | Errore dB | PESQ | ESTOI |", "|---|---|---|---|---|---|"]
         last = None
-        for q, v, e, w, a, b in table:
+        for q, v, e, w, a, b, f, g in table:
             whole = v == "all" or v == q
-            d.append("| %s | %s | %s | %+.2f | %+.3f |" % ("" if q == last else ", ".join(words[k] for k in q.split("+")), f"**{say(v).strip('*')}**" if whole else say(v), "%+.1f (%+.1f)" % (e, w), a, b))
+            d.append("| %s | %s | %s | %s | %+.2f | %+.3f |" % ("" if q == last else ", ".join(words[k] for k in q.split("+")), f"**{say(v).strip('*')}**" if whole else say(v), "%.2f → %.2f" % (f, g) if EARS else "–", "%+.1f (%+.1f)" % (e, w), a, b))
             last = q
         (ROOT / "docs" / "validation" / "combination_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
 

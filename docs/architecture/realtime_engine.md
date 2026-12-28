@@ -27,8 +27,9 @@ latenza dal thread dei messaggi.
 | | Live | Balanced | Studio |
 |---|---|---|---|
 | stadio spettrale (uno o più moduli fusi) | 256 campioni, 5,3 ms | 1024, 21,3 ms | 2048, 42,7 ms |
-| lo stesso con una rete nel gruppo | 256, 5,3 ms | 1536, 32 ms | 1536, 32 ms; De-Noise o De-Reverb 4096, 85,3 ms |
-| De-Noise e De-Reverb insieme | 256, 5,3 ms | 2048, 42,7 ms | 7168, 149 ms |
+| lo stesso con una rete nel gruppo | 256, 5,3 ms | 1536, 32 ms | 1536, 32 ms; De-Noise, De-Reverb o (dalla 0.3) De-Wind 4096, 85,3 ms |
+| due di questi tre insieme | 256, 5,3 ms | 2048, 42,7 ms | 7168, 149 ms |
+| tutti e tre | 256, 5,3 ms | 2560, 53,3 ms | 10240, 213 ms |
 | De-Hum | 0 | 0 | 0 |
 | De-Clip, autoregressivo, Lookahead Short / Normal / Long | 192 / 384 / 640 | uguale | uguale |
 | De-Clip con la sua rete, Short / Normal / Long | 448 / 640 / 896, cioè 9 / 13 / 19 ms (dalla 0.3; prima lavorava l'autoregressivo) | 1856 / 2176 / 2688, cioè 39 / 45 / 56 ms | uguale |

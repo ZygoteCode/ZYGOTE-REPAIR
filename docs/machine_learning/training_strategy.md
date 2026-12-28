@@ -159,6 +159,42 @@ Pezzi mai provati prima, dai pesi della 0.2 (De-Reverb e De-Clip da una prova pr
 
 Più 11 minuti per Z-WhereNet e 5 di giudizio: 513 minuti di scheda. Ogni rete entra nel plug-in solo se batte quella che c'è, nel motore, su registrazioni mai viste.
 
+## Che cosa ne è uscito (28 dicembre 2026)
+
+Tredici reti in 513 minuti, senza interruzioni. Giudicate dentro il plug-in, con le impostazioni di fabbrica, su registrazioni che non hanno scelto nulla. *Voto*: media di NISQA 2.0 e UTMOS. *Meglio / peggio*: registrazioni in cui il voto cambia di più di un decimo. *Persa*: di quanto cala la voce dov'è forte, in dB.
+
+| Rete | Minuti | Registrazioni | Com'era | 0.2.1 | 0.3 | Meglio / peggio | Persa | Dentro |
+|---|---|---|---|---|---|---|---|---|
+| De-Noise, Live | 45 | 24 | 2,61 | 3,38 | **3,55** | 13 / 5 | 2,12 → 2,29 | sì |
+| De-Noise, Balanced | 60 | 24 | 2,61 | 3,59 | **3,78** | 14 / 1 | 1,61 → 1,53 | sì |
+| De-Noise, Studio | 40 | 24 | 2,61 | 3,64 | **3,86** | 17 / 1 | 1,50 → 1,39 | sì |
+| De-Reverb, Live | 25 | 72 | 2,25 | 2,45 | **2,49** | 22 / 14 | 1,34 → 2,85 | sì |
+| De-Reverb, Balanced | 60 | 72 | 2,25 | 2,67 | **2,99** | 58 / 7 | 1,05 → 2,53 | sì |
+| De-Reverb, Studio | 40 | 72 | 2,25 | 2,66 | **3,09** | 62 / 2 | 1,06 → 2,45 | sì |
+| De-Clip, Live | 30, prima non c'era | 24 | 2,53 | 3,77 | **3,88** | 9 / 0 | 0,37 → 0,35 | sì |
+| De-Clip, Balanced | 45 | 24 | 2,53 | 3,80 | **3,96** | 10 / 0 | 0,22 → 0,31 | sì |
+| De-Wind, Balanced | 30 | 48 | 2,64 | 3,56 | **3,62** | 14 / 13 | 1,86 → 1,89 | sì |
+| De-Wind, Studio | 60, prima non c'era | 48 | 2,64 | 3,56 | **3,72** | 24 / 8 | 1,86 → 2,07 | sì |
+| De-Wind, Live, raffiche | 30 | 24 | | 2,73 | 2,70 | 8 / 10 | 3,27 → 3,62 | no |
+| De-Wind, Live, vento calcolato | (la stessa) | 24 | | 3,68 | 3,74 | 9 / 4 | 1,06 → 1,31 | no |
+| De-Bleed, Balanced | 20 | 24 | | 3,47 | 3,43 | 1 / 4 | 1,03 → 0,91 | no |
+| De-Bleed, Live | 12 | 24 | | 3,02 | 2,91 | 2 / 10 | 1,21 → 1,08 | no |
+
+- **Dieci su tredici.** De-Bleed con la ricetta nuova perde contro la 0.2.1 in tutte e due le qualità: ha avuto 20 e 12 minuti, e non si sa ancora se manchi il tempo o l'idea. De-Wind in Live toglie più vento ma anche più voce, e nelle raffiche forti la spezzetta: resta la rete di prima.
+- **I due giudici non dicono la stessa cosa del rumore.** NISQA sale molto (Balanced da 3,75 a 4,19), UTMOS resta fermo (da 3,44 a 3,38). Ciò che è migliorato è il fondo: la voce non è più naturale di prima, solo non più sporca.
+- **La misura della voce persa ingannava su De-Reverb.** Contro il riferimento della 0.2 (i primi 50 ms di stanza restano) sembrava salire da 1,5 a 6,3 dB: contava come voce la stanza che la rete ha imparato a togliere. Contro il riferimento giusto la fedeltà passa da 0,7 a 6 dB. Nella tabella la voce resta comunque più bassa di prima (Balanced da 1,05 a 2,53 dB): regolato il volume, l'errore scende di 7,1 dB invece di 2,1, quindi è soprattutto volume, e per ora niente lo compensa.
+- **Di una stanza qualcosa deve restare.** Con *Tail* a 40 (tutto) i voti sono più bassi che a 30: nelle stanze pesanti 2,63 contro 2,70, in quelle leggere 3,36 contro 3,43, con meno voce persa. Per rumore e vento è il contrario: tutto è meglio di quasi tutto. Il valore di fabbrica è rimasto quello della 0.2.1.
+- **Risate e tosse.** Persone mai sentite, nel rumore: parti udibili perse da 5,3 a 3,0 % (Live da 7,6 a 3,2, Studio da 5,4 a 3,0); nel vento da 4,5 a 3,3 (Studio 4,1). Una seconda prova, 21 clip brevi di risate e tosse isolate, dice il contrario per il vento: da 4 a 11 %, in Studio 14. Alcune di quelle clip non sono voci, ma non tutte.
+- **Z-WhereNet** trova 74,5 schiocchi su 100 invece di 70 a pari errori; dentro il modulo la differenza quasi sparisce, perché i casi dubbi vanno comunque alla rete grande. In Live i pesi nuovi toccavano un po' più voce: sono rimasti i vecchi.
+
+**Ciò che le prove modulo per modulo non mostravano.** Tre difetti sono usciti solo provando le catene, le voci pulite e l'assistente con le reti nuove:
+
+1. De-Plosive prendeva per colpi le oscillazioni del rumore (60 % del tempo, già nella 0.2.1), e con la rete nuova del vento ogni falso colpo era un buco nel rumore ([capitolo 6](../mathematics/dsp_formulation.md)). Tiene le reti della 0.2.
+2. Un respiro prima della prima parola apriva De-Clip su 16 voci pulite su 24.
+3. La rete del vento toglie anche il rumore: dopo di lei l'assistente non lo trovava più, e non proponeva De-Noise.
+
+Prima di dire che una rete è migliore si provano quindi anche le catene (`Analysis/Python/combinations.py`), ogni modulo su voci che non hanno niente, e l'assistente (`Analysis/Python/assistant.py`).
+
 # Le reti della 0.2
 
 La 0.1 aveva una rete per compito, uguale per tutte le qualità. La 0.2 ne ha una per ogni qualità, con un'altra struttura.

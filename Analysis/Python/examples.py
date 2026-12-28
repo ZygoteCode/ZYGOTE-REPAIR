@@ -89,11 +89,11 @@ def main():
         return "home recording: room, computer, hum, plosives", y, {"humOn": 1, "plosiveOn": 1, "noiseOn": 1, "reverbOn": 1}, "De-Hum, De-Plosive, De-Noise, De-Reverb"
 
     items = [example(k) for k in range(11)]
-    deeper = [k for k, (_, _, s, _) in enumerate(items) if {"noiseOn", "reverbOn"} & set(s)]  # Studio has networks of its own for these two
+    deeper = [k for k, (_, _, s, _) in enumerate(items) if {"noiseOn", "reverbOn", "windOn"} & set(s)]  # Studio has networks of its own for these three
     job = lambda k, **more: Job(np.asarray(items[k][1] * min(1.0, 0.9 / np.abs(items[k][1]).max()), np.float32), sets={**items[k][2], **more}, nets=networks())
     done = render([job(k) for k in range(len(items))] + [job(k, quality=2) for k in deeper], 3)
     studio = dict(zip(deeper, done[len(items):]))
-    text = ["ZYGOTE REPAIR, audio examples", "", "Factory settings of the modules named, one instance, Balanced quality; De-Noise and De-Reverb also in Studio.", "The defects were added to clean recordings;", "speakers and defects are the first that came out of the generator, not the best.", ""]
+    text = ["ZYGOTE REPAIR, audio examples", "", "Factory settings of the modules named, one instance, Balanced quality; De-Noise, De-Reverb and De-Wind also in Studio.", "The defects were added to clean recordings;", "speakers and defects are the first that came out of the generator, not the best.", ""]
     for k, ((name, y, _, modules), z) in enumerate(zip(items, done)):
         y = y * min(1.0, 0.9 / np.abs(y).max())
         stem = f"{k + 1:02d} {name.split(':')[0]}"
