@@ -32,7 +32,7 @@ latenza dal thread dei messaggi.
 | De-Hum | 0 | 0 | 0 |
 | De-Clip, autoregressivo, Lookahead Short / Normal / Long | 192 / 384 / 640 | uguale | uguale |
 | De-Clip con la sua rete, Short / Normal / Long | 448 / 640 / 896, cioè 9 / 13 / 19 ms (dalla 0.3; prima lavorava l'autoregressivo) | 1856 / 2176 / 2688, cioè 39 / 45 / 56 ms | uguale |
-| Mouth De-Click, Neural Repair (dalla 0.3) | 13,7 ms | 23,7 ms | uguale |
+| Mouth De-Click, Neural Repair (dalla 0.3) | 13,7 ms | 1536, 32 ms, con la rete grande accanto (senza: 23,7 ms) | uguale |
 | Mouth De-Click con la rete della 0.2 | in Live lavora il rilevatore piccolo, 10,7 ms | 1536, 32 ms | uguale |
 
 *Live* usa una finestra asimmetrica: analisi lunga (risoluzione), sintesi corta (ritardo). I moduli nel tempo dichiarano la

@@ -1308,6 +1308,48 @@ TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, a
     CHECK (std::abs (xy / xx - (0.5 + 0.5 * 0.01)) < 0.01);
 }
 
+TEST_CASE ("Mouth De-Click: clicks that hang together go to the network, as far as Reduction lets them, and are seen", "[neural][engine][mouth]")
+{
+    const double fs = 48000.0;
+    const int n = 144000, from = (int) (fs * (0.32 * 5 + 0.22 + 0.03)), length = (int) (0.048 * fs); // in a pause of voice()
+    const auto hiss = gaussian (n, 9, 1.0e-4f);
+    auto x = voice (n, fs);
+    for (int i = 0; i < n; ++i)
+        x[(size_t) i] += hiss[(size_t) i];
+    for (const double at : { 0.0, 0.004, 0.009, 0.013, 0.019, 0.024, 0.028, 0.034, 0.039, 0.045 })
+        for (int i = 0; i < 144; ++i)
+            x[(size_t) (from + (int) (at * fs) + i)] += (float) (0.03 * std::exp (-i / (0.0007 * fs)) * std::sin (2.0 * 3.14159265358979 * 3100.0 * i / fs));
+    const auto level = [&] (const std::vector<float>& s) {
+        double e = 1.0e-20;
+        for (int i = from; i < from + length; ++i)
+            e += (double) s[(size_t) i] * s[(size_t) i];
+        return 10.0 * std::log10 (e / length);
+    };
+    const auto run = [&] (double reduction, int& seen) {
+        const auto p = with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, reduction } });
+        RepairEngine e;
+        e.setParameters (p);
+        e.prepare (fs, 512);
+        e.setNetwork (ModuleId::MouthDeClick, constantNetwork (0.5f, 0.95f)); // whoever asks it hears that half of everything is a click
+        const auto y = render (p, x, x, fs, 512, &e).left;
+        seen = 0;
+        for (std::uint64_t i = 0; i < e.events().total(); ++i)
+        {
+            const auto q = e.events().at (i);
+            seen += q.type == DefectType::Mouth && q.start < from + length && q.start + q.length > from ? 1 : 0;
+        }
+        return level (x) - level (y);
+    };
+    int all = 0, some = 0;
+    const double most = run (40.0, all), less = run (6.0, some);
+    INFO (most << " dB less, with 6 dB of Reduction " << less << "; " << all << " and " << some << " events");
+    CHECK (most > 4.5);
+    CHECK (less < 0.6 * most);
+    CHECK (less > 1.0);
+    CHECK (all > 0);
+    CHECK (some > 0);
+}
+
 TEST_CASE ("With music the networks stay out: the signal processing works, with its own latency", "[neural][engine][content]")
 {
     const double fs = 48000.0;

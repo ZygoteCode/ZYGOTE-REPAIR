@@ -7,7 +7,12 @@
 
 Every preset belongs to a situation: a kind of voice with a kind of damage (zr/situations.py). Its settings are searched on
 four recordings of that situation and measured on four others, with other voices, noises and rooms. From the settings that
-work best come a gentle and a strong version. A preset that does not help on the second set is not written."""
+work best come a gentle and a strong version. A preset that does not help on the second set is not written.
+
+Who decides: until 0.2 it was PESQ, which likes a rest of the noise under the voice, and half of the presets left one that people
+heard. Since 0.3 it is an estimate of the vote people would give (NISQA 2.0 and UTMOS, models that learned from listening tests) together with how much
+of the voice is lost. They only judge and are no part of this project: ZYREPAIR_EARS names the folder with ears.py; without it PESQ
+decides as before. They know spoken voices; for singing and whispering PESQ stays."""
 import json
 import os
 import sys
@@ -22,31 +27,34 @@ import numpy as np
 from zr import metrics as ME, situations as S
 from zr.render import ROOT, Job, networks, render, table
 
-FS, SECONDS = 48000, 6.0
+FS, SECONDS = 48000, 8.0
 OUT = Path(os.environ.get("ZYREPAIR_PRESETS", ROOT / "Presets"))
+if EARS := os.environ.get("ZYREPAIR_EARS"):
+    sys.path.insert(0, EARS)
+    import ears
 MODULE = {"clip": "De-Clip", "click": "De-Click", "crackle": "De-Crackle", "hum": "De-Hum", "wind": "De-Wind", "plosive": "De-Plosive", "bleed": "De-Bleed", "noise": "De-Noise", "reverb": "De-Reverb",
           "mouth": "Mouth De-Click", "breath": "De-Breath", "ess": "De-Ess"}
 NETS = networks()
 
 # What the search may try for a module when a preset says nothing else: (settings, settings, ...), from careful to deep.
 GRID = {
-    "noise": [dict(noiseReduction=r) for r in (8, 14, 20, 28, 40)],
-    "reverb": [dict(reverbAmount=a, reverbTail=t) for a, t in ((45, 12), (60, 18), (60, 30), (60, 40), (75, 24), (90, 30))],
+    "noise": [dict(noiseReduction=r) for r in (16, 28, 48)],
+    "reverb": [dict(reverbAmount=60, reverbTail=t) for t in (20, 30, 40)],
     "click": [dict(clickSensitivity=s) for s in (30, 40, 50, 60)],
     "crackle": [dict(crackleSensitivity=s, crackleDensity=d) for s, d in ((40, 40), (50, 50), (55, 65), (65, 80))],
-    "hum": [dict(humReduction=r, humHarmonics=h) for r, h in ((36, 16), (48, 16), (48, 32))],
-    "wind": [dict(windReduction=r) for r in (14, 20, 28, 40)],
+    "hum": [dict(humReduction=r, humHarmonics=h) for r, h in ((48, 20), (48, 48), (60, 48))],
+    "wind": [dict(windReduction=r) for r in (20, 30, 40)],
     "plosive": [dict(plosiveSensitivity=s) for s in (40, 50, 65)],
-    "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((50, 12), (60, 18), (75, 26), (60, 36))],
+    "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((60, 20), (60, 40), (75, 40))],
     "mouth": [dict(mouthSensitivity=s) for s in (40, 50, 65)],
-    "breath": [dict(breathReduction=r) for r in (8, 12, 18, 26)],
+    "breath": [dict(breathMode="Natural", breathReduction=r) for r in (10, 18, 26)] + [dict(breathMode="Remove", breathReduction=18)],
     "ess": [dict(essTarget=t) for t in (-6, -9, -12, -15)],
     "clip": [{}],
 }
 ENGINE = {"noise": ("noiseMode", ("Voice", "Neural", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Neural", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Neural", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive"),
           "bleed": ("bleedModel", ("Reference", "Reference + Neural"), "De-Bleed"), "clip": ("clipMethod", ("Autoregressive", "Hybrid", "Neural"), "De-Clip"), "mouth": ("mouthEngine", ("Neural", "Neural Repair"), "Mouth De-Click")}
 # How the gentle and the strong version follow from the best one.
-LESS = {"noiseReduction": 0.62, "reverbAmount": 0.7, "reverbTail": 0.65, "windReduction": 0.65, "breathReduction": 0.6, "bleedLeakage": 0.65, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.6}
+LESS = {"noiseReduction": 0.4, "reverbAmount": 0.7, "reverbTail": 0.45, "windReduction": 0.5, "breathReduction": 0.6, "bleedLeakage": 0.5, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.4}
 MORE = {"noiseReduction": 1.4, "reverbAmount": 1.3, "reverbTail": 1.4, "windReduction": 1.4, "breathReduction": 1.6, "bleedLeakage": 1.45, "bleedStrength": 1.25, "essRange": 1.4}
 SHIFT = {"clickSensitivity": (-10, 12), "crackleSensitivity": (-10, 12), "mouthSensitivity": (-12, 15), "plosiveSensitivity": (-12, 15), "essTarget": (2.5, -3), "breathSensitivity": (-10, 12)}
 
@@ -62,19 +70,19 @@ LIST = f"""
 {V} | Condenser Microphone | bright roomtone=28..36 mouth=3:-34..-20 ess=6 breath=3:-28..-20:8 | noise mouth breath ess | A detailed microphone shows everything: mouth, breath, S. | Not for noisy rooms.
 {V} | Broadcast Voice | close roomtone=34..42 breath=4:-26..-16:12 ess=7 plosive=2:-4..3 | plosive noise breath ess | Tight and even, ready for a compressor. | Meant for one speaker.
 {V} | Podcast Voice | any roomtone=26..34 room=.25..4:5..9 breath=3:-26..-18:10 plosive=2:-4..4 | plosive noise reverb breath | The usual small problems of a spoken recording. | For strong noise use the Noise presets.
-{V} | Audiobook Voice | any roomtone=32..40 mouth=4:-34..-20 breath=3:-28..-18:12 | noise mouth breath | Quiet pauses, no clicks, soft breaths over hours. | Keep the same preset for the whole book.
+{V} | Audiobook Voice | any roomtone=32..40 mouth=4:-34..-20 breath=3:-28..-18:12 | noise mouth breath[breathMode=Natural] | Quiet pauses, no clicks, soft breaths over hours. | Keep the same preset for the whole book.
 {V} | Streaming Voice | any fan=20..28 typing=26..32 | noise[quality=Live] | Low latency for live speech beside a computer. | Single key strokes stay audible.
 {V} | Interview Voice | any roomtone=22..30 room=.35..6:3..7 | noise reverb | Two people in an ordinary room. | Every voice gets the same treatment.
 {V} | Telephone Voice | any band=300..3400 hiss=18..26 | noise | Narrow telephone sound with line noise. | The missing highs and lows stay missing.
 {V} | Video Call Voice | any fan=18..26 room=.3..55:3..7 band=100..8000 | noise[quality=Live] reverb | Speech from a call, low latency. | Drop-outs of the connection are not filled.
 {V} | Outdoor Voice | any outdoor=16..24 | wind noise | Speech in the open with distant traffic and some wind. | A passing motorcycle stays.
 {V} | Whisper Recording | whisper roomtone=18..26 | noise | Whispering has no pitch: noise is lowered with care. | Strong reduction would eat the whisper itself.
-{V} | Spoken Word | any roomtone=28..36 room=.3..5:4..8 breath=3:-26..-18:8 | noise reverb breath | Stage and poetry: the room is lowered, not removed. | Breaths stay on purpose.
+{V} | Spoken Word | any roomtone=28..36 room=.3..5:4..8 breath=3:-26..-18:8 | noise reverb breath[breathMode=Natural] | Stage and poetry: the room is lowered, not removed. | Breaths stay on purpose.
 {V} | Male Voice | male roomtone=26..34 hum=50:32..40 plosive=2:-4..4 | hum plosive noise | Low voices hide hum and pops near their pitch. | A bass voice below 70 Hz: check the low end.
 {V} | Female Voice | female roomtone=26..34 ess=7 | noise ess | Higher voices show the S first. | Very dark voices do not need the De-Ess part.
 {V} | Bright Voice | bright hiss=28..36 ess=7 mouth=2:-34..-22 | noise mouth ess | Keeps the brightness, lowers what makes it sharp. | Does not darken the voice.
 {V} | Dark Voice | dark brown=24..32 room=.3..5:4..8 | noise reverb | Rumble and room under a dark voice. | Does not add brightness.
-{V} | Intimate Voice | close soft mouth=5:-32..-18 breath=4:-26..-16:8 roomtone=24..30 | noise mouth breath | Very close and quiet: mouth sounds and breath in front. | Breaths stay audible on purpose.
+{V} | Intimate Voice | close soft mouth=5:-32..-18 breath=4:-26..-16:8 roomtone=24..30 | noise mouth breath[breathMode=Natural] | Very close and quiet: mouth sounds and breath in front. | Breaths stay audible on purpose.
 {V} | Aggressive Voice | any clip=soft:7 plosive=3:0..7 ess=8 | clip[clipShape=Rounded Peaks,clipMethod=Autoregressive] plosive ess | Loud delivery that overloads the microphone a little. | Heavy clipping needs a De-Clip preset.
 {V} | Soft Voice | soft roomtone=16..24 hiss=26..32 | noise | A quiet voice close to the noise. | Raise the level after the repair, not before it.
 {V} | Compressed Voice | any aircon=30..36 comp=10 breath=3:-26..-18:10 | noise breath | Compression has pulled noise and breaths up. | The compression itself stays.
@@ -133,8 +141,8 @@ LIST = f"""
 {B} | Strong Breath | any breath=4:-20..-10:14 | breath[breathMode=Controlled] | Loud, close breaths. | Breaths inside words stay.
 {B} | Loud Inhalation | any breath=3:-18..-8:14 | breath[breathMode=Controlled] | Gasps before a phrase. | Snorts and sniffs are only lowered.
 {B} | Long Exhalation | any breath=3:-24..-14:14 | breath[breathMode=Controlled,breathMax=2500] | Long breaths out after a phrase. | A voice fading into breath is protected.
-{B} | Podcast Breath | any breath=4:-26..-14:12 roomtone=32..38 | breath noise | Even breaths for conversation. | One setting for all speakers.
-{B} | Audiobook Breath | any breath=4:-28..-16:16 roomtone=36..42 | breath noise | Breaths almost gone, pauses stay natural. | Check whispered passages.
+{B} | Podcast Breath | any breath=4:-26..-14:12 roomtone=32..38 | breath[breathMode=Natural] noise | Even breaths for conversation. | One setting for all speakers.
+{B} | Audiobook Breath | any breath=4:-28..-16:16 roomtone=36..42 | breath[breathMode=Natural] noise | Breaths almost gone, pauses stay natural. | Check whispered passages.
 {B} | Singing Breath | sing breath=3:-24..-12:9 | breath[breathMode=Natural] | Breaths of a singer, lowered with the phrase. | Breathy singing is protected.
 {B} | Breath Control | any breath=5:-30..-10:12 | breath[breathMode=Controlled] | Brings loud and quiet breaths to one level. | Does not remove them.
 {B} | Breath Removal | any breath=4:-28..-12 | breath[breathMode=Remove] | No breaths at all. | Sounds artificial in slow speech.
@@ -212,18 +220,20 @@ def parse():
 
 
 def score(a):
-    m, t, y = (np.asarray(v, np.float64) for v in a)  # the engine has heard the recording once before: nothing is skipped
+    """Error, PESQ and ESTOI against the recording as it came, and how much of the voice is lost (dB). Nothing is skipped: the first second is heard, too."""
+    m, t, y = (np.asarray(v, np.float64) for v in a)
     e = lambda v: 10 * np.log10(np.sum((v * np.dot(v, t) / (np.dot(v, v) + 1e-12) - t) ** 2) + 1e-12)
     try:
         q = ME.pesq_wb(t, y, FS) - ME.pesq_wb(t, m, FS)
     except Exception:
         q = float("nan")
-    return e(m) - e(y), q, ME.estoi(t, y, FS) - ME.estoi(t, m, FS)
+    return e(m) - e(y), q, ME.estoi(t, y, FS) - ME.estoi(t, m, FS), ears.measured(t, m, y)["lost"] if EARS else 0.0
 
 
-def worth(r):
-    """One number for a set of recordings: quality, intelligibility, error, and a penalty for the worst one."""
-    return float(np.nanmean(r[:, 1]) + 3 * np.nanmean(r[:, 2]) + 0.06 * np.nanmean(r[:, 0]) + 0.02 * min(0.0, float(np.nanmin(r[:, 0]))))
+def worth(r, spoken=True):
+    """One number for a set of recordings: the vote (or PESQ), intelligibility, error, what is lost of the voice, and a penalty for the worst one."""
+    quality = r[:, 4] if spoken and np.isfinite(r[:, 4]).all() else r[:, 1]
+    return float(np.nanmean(quality) + 3 * np.nanmean(r[:, 2]) + 0.06 * np.nanmean(r[:, 0]) - 0.1 * np.nanmean(r[:, 3]) + 0.02 * min(0.0, float(np.nanmin(r[:, 0]))))
 
 
 class Bench:
@@ -231,21 +241,33 @@ class Bench:
         self.pool, self.ranges, self.threads = pool, ranges, threads
         self.labels = {r["id"]: r["labels"] for r in ranges}
         self.limits = {r["id"]: (r["min"], r["max"], r["default"]) for r in ranges}
+        self.judges, self.came = ears.Judges() if EARS else None, {}
 
     def number(self, k, v):
         return self.labels[k].index(v) if isinstance(v, str) else v
 
+    def vote(self, x):
+        v = self.judges(x)
+        return (v["quality"] + v["utmos"]) / 2
+
     def run(self, settings, scenes):
-        """settings: list of dicts; returns [setting][scene](error, pesq, estoi) and the reports."""
-        jobs = [Job(m, sets={k: self.number(k, v) for k, v in s.items()}, nets=NETS, side=side, report=True, repeat=2) for s in settings for m, _, side in scenes]
+        """settings: list of dicts; returns [setting][scene](error, pesq, estoi, voice lost, vote; all but the fourth against the recording as it came), the votes of the recordings as they came, and the reports."""
+        jobs = [Job(m, sets={k: self.number(k, v) for k, v in s.items()}, nets=NETS, side=side, report=True) for s in settings for m, _, side in scenes]
         out = render(jobs, self.threads)
-        r = list(self.pool.map(score, [(scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y) for i, (y, _) in enumerate(out)], chunksize=2))
-        return np.array(r, float).reshape(len(settings), len(scenes), 3), [out[i * len(scenes)][1] for i in range(len(settings))]
+        r = np.array(list(self.pool.map(score, [(scenes[i % len(scenes)][0], scenes[i % len(scenes)][1], y) for i, (y, _) in enumerate(out)], chunksize=2)), float)
+        for m, _, _ in scenes if EARS else []:
+            if id(m) not in self.came:
+                self.came[id(m)] = self.vote(m)
+        before = [self.came.get(id(m), np.nan) for m, _, _ in scenes]
+        votes = [self.vote(y) - before[i % len(scenes)] if EARS else np.nan for i, (y, _) in enumerate(out)]
+        return np.column_stack([r, votes]).reshape(len(settings), len(scenes), 5), float(np.mean(before)), [out[i * len(scenes)][1] for i in range(len(settings))]
 
 
 def build(p, bench, seed):
     scenes = list(bench.pool.map(_scene, [(p["situation"], seed + 13 * i) for i in range(8)]))
     search, check = scenes[:4], scenes[4:]
+    bench.came.clear()
+    spoken = not {"sing", "whisper"} & set(p["situation"].split())
     base = {**{m + "On": 1 for m in p["modules"]}, **p["fixed"]}
     # The usual middle first, then one module after the other: its amounts, then its engine.
     for m in p["modules"]:
@@ -254,9 +276,16 @@ def build(p, bench, seed):
         options = [dict(base, **{k: v for k, v in g.items() if k not in p["fixed"]}) for g in GRID[m]]
         if m in ENGINE and ENGINE[m][0] not in p["fixed"]:
             modes = ENGINE[m][1] if ENGINE[m][2] in NETS else ENGINE[m][1][:1]
-            options = [dict(o, **{ENGINE[m][0]: mode}) for mode in modes for o in options]
-        r, _ = bench.run(options, search)
-        base = options[int(np.argmax([worth(q) for q in r]))]
+            # Without a network a deep reduction eats the voice: the signal processing is only asked for the least.
+            options = [dict(o, **{ENGINE[m][0]: mode}) for mode in modes for o in (options[:1] if len(modes) > 1 and m in ("noise", "reverb", "wind") and mode == modes[0] else options)]
+        options = [o for i, o in enumerate(options) if o not in options[:i]]
+        if len(options) > 1:
+            r, _, _ = bench.run(options, search)
+            base = options[int(np.argmax([worth(q, spoken) for q in r]))]
+        else:
+            base = options[0]
+    if base.get("breathMode") == "Remove":
+        base.pop("breathReduction", None)  # has no effect there
 
     def version(scale, side):
         s = dict(base)
@@ -279,21 +308,25 @@ def build(p, bench, seed):
         return s
 
     versions = [("", base), (" - Gentle", version(LESS, 0)), (" - Strong", version(MORE, 1))]
+    if base.get("breathMode") == "Remove" and "breathMode" not in p["fixed"]:
+        versions[1][1].update(breathMode="Natural", breathReduction=14)
     if p["modules"] == ["clip"] and base.get("clipShape") == "Rounded Peaks":
         versions[1:] = [(" - Gentle", dict(base, clipSeverity=25)), (" - Strong", dict(base, clipSeverity=75))]
     elif p["modules"] == ["clip"]:  # rebuilt or not rebuilt: what differs is how much of the surroundings is used
         versions[1:] = [(" - Low Latency", dict(base, clipMethod="Autoregressive", clipLookahead="Short")), (" - Best Quality", dict(base, clipMethod="Neural" if base.get("clipMethod") == "Neural" else "Hybrid", clipLookahead="Long"))]
     elif p["modules"] == ["hum"]:
-        versions[1:] = [(" - Gentle", dict(base, humReduction=24)), (" - Strong", dict(base, humReduction=60, humHarmonics=40))]
-    r, reports = bench.run([v for _, v in versions], check)
-    best = worth(r[0])
+        versions[1:] = [(" - Gentle", dict(base, humReduction=24)), (" - Strong", dict(base, humReduction=60, humHarmonics=48))]
+    r, came, reports = bench.run([v for _, v in versions], check)
+    best = worth(r[0], spoken)
     out = []
     for (suffix, s), q, rep in zip(versions, r, reports):
-        e, pq, es = float(np.nanmean(q[:, 0])), float(np.nanmean(q[:, 1])), float(np.nanmean(q[:, 2]))
-        helps = (e > 0.2 or pq > 0.03) and es > -0.06 and (suffix in ("", " - Gentle", " - Low Latency") or worth(q) > best - 0.6)
-        same = suffix and all(s.get(k) == base.get(k) for k in set(s) | set(base))
+        e, pq, es, lost, vote = (float(np.nanmean(q[:, k])) if np.isfinite(q[:, k]).any() else float("nan") for k in range(5))
+        judged = spoken and np.isfinite(vote)
+        helps = (e > 0.2 or pq > 0.03 or (judged and vote > 0.05)) and es > -0.06 and not (judged and vote < -0.05) and (suffix in ("", " - Gentle", " - Low Latency") or worth(q, spoken) > best - 0.6)
+        same = suffix and (all(s.get(k) == base.get(k) for k in set(s) | set(base)) or np.allclose(q, r[0], atol=1e-3, equal_nan=True))  # other numbers, the same sound
         out.append(dict(name=p["name"] + suffix, category=p["category"], description=p["text"] + TEXT[suffix],
                         limitations=p["limits"], situation=p["situation"], modules=[MODULE[m] for m in p["modules"]], parameters=s, error=round(e, 2), pesq=round(pq, 3), estoi=round(es, 3), worst=round(float(np.nanmin(q[:, 0])), 2),
+                        lost=round(lost, 2), vote=[round(came, 2), round(came + vote, 2)] if judged else None,
                         latencyMs=round(1000 * rep["latency"] / FS, 1), load=round(100 * rep["load"], 1), helps=bool(helps), same=bool(same)))
     return out
 
@@ -328,7 +361,7 @@ def main():
             t0 = time.time()
             r = build(p, bench, 5000 + 211 * i)
             file.write_text(json.dumps(r, indent=1))
-            print(f"{i:3d} {p['name']:28s} " + " | ".join(f"{q['error']:+5.1f} dB {q['pesq']:+.2f}{'' if q['helps'] else ' NO HELP'}{' same' if q['same'] else ''}" for q in r) + f"  {time.time() - t0:.0f} s", flush=True)
+            print(f"{i:3d} {p['name']:28s} " + " | ".join((f"{q['vote'][0]:.2f} -> {q['vote'][1]:.2f} " if q["vote"] else "") + f"{q['error']:+5.1f} dB {q['pesq']:+.2f}{'' if q['helps'] else ' NO HELP'}{' same' if q['same'] else ''}" for q in r) + f"  {time.time() - t0:.0f} s", flush=True)
 
 
 def join():
@@ -340,17 +373,19 @@ def join():
                 left.append(q["name"])
                 continue
             rows.append(q)
-            presets.append({"schema": "zygote-repair-preset", "schemaVersion": 1, "name": q["name"], "category": q["category"], "description": q["description"], "intendedSource": q["situation"],
-                            "expectedBehavior": f"On four recordings of this kind that were not used to find the settings: error {q['error']:+.1f} dB, quality (PESQ) {q['pesq']:+.2f}. Latency {q['latencyMs']:.0f} ms at 48 kHz.",
+            heard = f"estimated vote of listeners {q['vote'][0]:.1f} before, {q['vote'][1]:.1f} after (of 5), " if q.get("vote") else f"quality (PESQ) {q['pesq']:+.2f}, "
+            presets.append({"schema": "zygote-repair-preset", "schemaVersion": 2, "name": q["name"], "category": q["category"], "description": q["description"], "intendedSource": q["situation"],
+                            "expectedBehavior": f"On four recordings of this kind that were not used to find the settings: {heard}{abs(q['error']):.1f} dB {'closer to' if q['error'] >= 0 else 'further from'} the clean voice. Latency {q['latencyMs']:.0f} ms at 48 kHz.",
                             "limitations": q["limitations"], "author": "ZYGOTE REPAIR", "version": "1.0.0", "parameters": q["parameters"]})
     (OUT / "factory.json").write_text(json.dumps({"schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": presets}, indent=1), encoding="utf-8")
     d = ["# Preset di fabbrica: misure", "", f"{len(presets)} preset. Per ogni situazione le impostazioni sono cercate su quattro registrazioni e misurate su altre quattro, con voci, rumori e stanze diversi",
-         "(`Analysis/Python/presets.py`). Errore: quanto si riduce la distanza dalla voce pulita (dB, positivo è meglio); PESQ ed ESTOI: variazione rispetto all'ingresso.",
+         "(`Analysis/Python/presets.py`). Voto: stima di quello che darebbero degli ascoltatori, da 1 a 5, prima e dopo (media di NISQA 2.0 e UTMOS, modelli che hanno imparato da prove d'ascolto; conoscono solo il parlato). Errore: quanto si",
+         "riduce la distanza dalla voce pulita (dB, positivo è meglio); PESQ ed ESTOI: variazione rispetto all'ingresso; voce persa: attenuazione media dove la voce è forte. Fino alla 0.2 decideva PESQ, a cui piace un resto di rumore sotto la voce.",
          "Sono misure automatiche: dicono che un preset fa il suo lavoro, non che suoni bene a tutti. Un preset che non aiuta non viene scritto.",
          "Il carico di ogni modulo sta in [module_results](module_results.md): quello dei preset si misurava mentre il computer faceva altro.", ""]
     for c in dict.fromkeys(r["category"] for r in rows):
-        d += [f"## {c}", "", "| Preset | Moduli | Errore dB (peggiore) | PESQ | ESTOI | Latenza ms |", "|---|---|---|---|---|---|"]
-        d += [f"| {r['name']} | {', '.join(r['modules'])} | {r['error']:+.1f} ({r['worst']:+.1f}) | {r['pesq']:+.2f} | {r['estoi']:+.3f} | {r['latencyMs']:.0f} |" for r in rows if r["category"] == c] + [""]
+        d += [f"## {c}", "", "| Preset | Moduli | Voto | Errore dB (peggiore) | PESQ | ESTOI | Voce persa dB | Latenza ms |", "|---|---|---|---|---|---|---|---|"]
+        d += [f"| {r['name']} | {', '.join(r['modules'])} | {'%.2f → %.2f' % tuple(r['vote']) if r.get('vote') else '-'} | {r['error']:+.1f} ({r['worst']:+.1f}) | {r['pesq']:+.2f} | {r['estoi']:+.3f} | {r.get('lost', 0):.1f} | {r['latencyMs']:.0f} |" for r in rows if r["category"] == c] + [""]
     (ROOT / "docs" / "validation" / "preset_results.md").write_text("\n".join(d), encoding="utf-8")
     print(f"{len(presets)} presets written, {len(left)} left out: {', '.join(left)}")
 

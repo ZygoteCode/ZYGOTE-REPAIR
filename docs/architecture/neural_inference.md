@@ -12,7 +12,7 @@ finestra 1024, passo 256 -> [vento] -> [esplosive] -> [riverbero] -> [rumore] ->
 ```
 
 **In una corsia propria** (`NeuralLane`: De-Clip e Mouth De-Click). Questi moduli lavorano sul tempo, campione per campione. La corsia fa finestre, trasformata e ritorno solo per la rete, e il modulo prende dal risultato quello che gli
-serve: De-Clip soltanto i campioni tagliati, Mouth De-Click soltanto dove la rete è sicura che ci sia un rumore di bocca. Il resto esce bit per bit com'era.
+serve: De-Clip soltanto i campioni tagliati, Mouth De-Click soltanto dove il suo rilevatore ha un sospetto e i campioni non si possono ricostruire. Il resto esce bit per bit com'era.
 
 ## Una rete per qualità
 
@@ -69,7 +69,8 @@ Stessa struttura, altre regole attorno. Il motore le riconosce dalla versione de
 - **De-Clip** può cambiare ogni campione, ma solo dopo che la rete ha detto che qualcosa è stato piegato (sale in 30 ms, dura due secondi). Senza quel sì esce ciò che è entrato, bit per bit, con i soli campioni tagliati ricostruiti. Dove i piatti sono intatti valgono le regole di prima.
 - **De-Clip ha una rete anche in Live**, addestrata per le finestre di Live: 5,3 ms in più dell'autoregressivo, 13,3 in tutto.
 - **I bassi in Studio** ([dsp_formulation 12.4](../mathematics/dsp_formulation.md)): 64 righe distanti 11,7 Hz sotto 750 Hz, viste su sedici frame e tolte su diciassette. Circa 15 000 moltiplicazioni per frame e altrettante nella rete, nessuna latenza in più. Il file dice con un numero se la rete le usa.
-- **Mouth De-Click non usa più una rete grande.** Una da 17 441 pesi dice dove sta un click, il resto è calcolo ([capitolo 10](../mathematics/dsp_formulation.md)). Circa 26 milioni di moltiplicazioni al secondo per canale invece di 1,6 miliardi.
+- **Mouth De-Click ha due reti, ciascuna per il suo mestiere** ([capitolo 10](../mathematics/dsp_formulation.md)). Una da 22 593 pesi, 34 milioni di moltiplicazioni al secondo per canale, dice dove sta un click; quello che sta da solo si ricostruisce per calcolo. Quelli attaccati fra loro o
+  nascosti nella voce vanno alla rete grande della 0.2. Questa ascolta sempre, perché deve ricordare la voce, ma cambia qualcosa solo lì: il carico resta quello della 0.2. In Live non c'è.
 
 Provate e scartate: far scendere piano la chiusura (nessuna differenza nei voti) e tenere fermo dopo la rete il livello delle bande (peggio: 3,77-3,82 invece di 3,86, perché spiana anche la voce).
 

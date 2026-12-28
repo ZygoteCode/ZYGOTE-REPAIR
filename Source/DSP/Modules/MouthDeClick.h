@@ -67,8 +67,8 @@ private:
     };
     void rebuild (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
     void restore (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
-    /** The large network beside it: what the voice was like without a click, for the places where nothing can be rebuilt. */
-    void help (int channels, const ModuleContext& context, float strength) noexcept;
+    /** The large network beside it: what the voice was like without a click, for the places where nothing can be rebuilt. share: of the difference that may go. */
+    void help (int channels, const ModuleContext& context, float share) noexcept;
     void setThresholds (const ParamSet& p) noexcept;
     void score (int channels, std::int64_t judged, const VoiceFrame& v, bool adaptive) noexcept;
     /** The release of a T, a K or a P begins with the same spike as a click, but something as loud goes on behind it. How loud against the stretch, dB, 3 to 14 ms later. (A click right

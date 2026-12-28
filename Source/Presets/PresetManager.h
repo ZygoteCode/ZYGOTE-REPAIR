@@ -9,14 +9,15 @@ namespace zygote::presets
 /** Versioned, human-readable preset files (docs/ARCHITECTURE.md section 7).
 
     {
-      "schema": "zygote-repair-preset", "schemaVersion": 1,
+      "schema": "zygote-repair-preset", "schemaVersion": 2,
       "name": "...", "category": "...", "description": "...", "intendedSource": "...",
       "expectedBehavior": "...", "limitations": "...", "author": "...", "version": "1.0.0",
       "parameters": { "<parameter id>": <value in the parameter's natural unit>, "mode": "<Mode name>" }
     }
 
     Parameters missing from a file take their default value, so presets stay valid when new
-    parameters are added. Unknown keys are ignored. Values are clamped by the parameter range. */
+    parameters are added; in a file of schema version 1, written up to 0.2.1, the default of that time.
+    Unknown keys are ignored. Values are clamped by the parameter range. */
 struct PresetInfo
 {
     juce::String key;          // "factory:<name>" or "user:<file name>"
@@ -24,10 +25,11 @@ struct PresetInfo
     bool factory = false;
     juce::File file;           // user presets
     juce::String json;         // factory presets (embedded text)
+    int schema = 0;            // version of the rules it was written with
 };
 
 inline constexpr const char* kSchemaName = "zygote-repair-preset";
-inline constexpr int kSchemaVersion = 1;
+inline constexpr int kSchemaVersion = 2;
 /** Bundle: { "schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": [ <preset>, ... ] },
     file extension .zgbundle. */
 inline constexpr const char* kBundleSchemaName = "zygote-repair-bundle";

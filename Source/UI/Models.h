@@ -8,7 +8,7 @@
 
 namespace zygote::ui
 {
-/** The networks of the plug-in: one row per task, with a network for each quality and the one of version 0.1 (those of 0.2 look the same and are not listed); where each comes from
+/** The networks of the plug-in: one row per task, with a network for each quality and the one of version 0.1 (those of 0.2 that have a successor are not listed); where each comes from
     and how it was checked. A newer version can be installed from a file, and the built-in one restored. */
 class ModelsView final : public juce::Component
 {
@@ -27,6 +27,7 @@ private:
     {
         juce::String text, details;
         bool there = false, ready = true, installed = false;
+        int generation = 0;
     };
     struct Row
     {

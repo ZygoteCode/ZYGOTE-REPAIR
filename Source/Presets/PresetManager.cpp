@@ -21,6 +21,19 @@ namespace
     {
         return juce::File::createLegalFileName (name.trim()).replaceCharacter (' ', '_');
     }
+
+    /** What a preset means where it says nothing. Version 0.3 changed five defaults; a copy of a factory preset made before that has to sound the same. */
+    float unsaid (const juce::RangedAudioParameter& p, int schema)
+    {
+        using repair::Param;
+        static constexpr std::pair<Param, float> kUntil021[] { { Param::HumHarmonics, 16.0f }, { Param::WindReduction, 36.0f }, { Param::NoiseReduction, 40.0f },
+                                                               { Param::MouthReduction, 24.0f }, { Param::BreathMode, 0.0f } };
+        if (schema < 2)
+            for (const auto& [param, value] : kUntil021)
+                if (p.getParameterID() == params::idOf (param))
+                    return p.convertTo0to1 (value);
+        return p.getDefaultValue();
+    }
 } // namespace
 
 PresetManager::PresetManager (juce::AudioProcessorValueTreeState& s) : state (s)
@@ -80,6 +93,7 @@ juce::Result PresetManager::parse (const juce::String& text, PresetInfo& info, j
     info.intendedSource = root["intendedSource"].toString();
     info.expectedBehavior = root.hasProperty ("expectedBehavior") ? root["expectedBehavior"].toString() : root["intendedResult"].toString();
     info.limitations    = root["limitations"].toString();
+    info.schema         = (int) root["schemaVersion"];
     if (info.category.isEmpty())
         info.category = "User";
     parameters = root["parameters"];
@@ -165,7 +179,7 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
         if (ranged == nullptr || params::isExcludedFromPresets (ranged->getParameterID()))
             continue;
         const auto pid = ranged->getParameterID();
-        float normalised = ranged->getDefaultValue();
+        float normalised = unsaid (*ranged, info.schema);
         const auto value = params[juce::Identifier (pid)];
         if (! value.isVoid())
         {
@@ -173,7 +187,8 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
             {
                 // Choices (mode, detectors, characters...) are stored by name, robust to reordering.
                 const int index = params::valueOfChoice (*ranged, value.toString());
-                normalised = index >= 0 ? ranged->convertTo0to1 ((float) index) : ranged->getDefaultValue();
+                if (index >= 0)
+                    normalised = ranged->convertTo0to1 ((float) index);
             }
             else if (value.isBool())
             {

@@ -768,7 +768,11 @@ void DeClip::refine (int channels, std::int64_t end, const ModuleContext& contex
     const auto gate = [&] (SpectralFrame& f, const NeuralStage& stage) {
         if (stage.generation() < 3)
             return;
-        const float now = stage.presence();
+        // Only what has a pitch may raise the suspicion. Of clean voices the network calls less than 1 in 100 voiced steps bent, of clipped ones 3 in 4; in breaths, noise and the
+        // silence before the first word it guesses (5 to 11 in 100, clipped or not), and one breath was enough to open the first two seconds of a good recording.
+        const std::int64_t middle = end - stage.lag() * lane.hop() - lane.size() / 2 + toInput, near = (std::int64_t) (0.01 * fs);
+        const float voicing = std::max ({ context.voice->at (middle - near).voicing, context.voice->at (middle).voicing, context.voice->at (middle + near).voicing });
+        const float now = stage.presence() * (float) smoothstep (voicing, 0.3, 0.6);
         const double step = lane.hop() / fs;
         suspicion += (now - suspicion) * (float) (1.0 - std::exp (-step / (now > suspicion ? 0.03 : 2.0)));
         const float open = (float) smoothstep (suspicion, ZR_TUNED (clipOpen0, 0.4), ZR_TUNED (clipOpen1, 0.7));
@@ -916,13 +920,13 @@ void DeClip::straighten (float* const* x, int channels, int n, const ModuleConte
 // ---- processing -------------------------------------------------------------------------------------------
 
 /** Collects repaired samples into events of the defect graph: a gap of 20 ms or a length of 0.3 s closes one. */
-void DeClip::note (const ModuleContext& context, std::int64_t from, std::int64_t until, std::int64_t toInput) noexcept
+void DeClip::note (const ModuleContext& context, std::int64_t from, std::int64_t until, std::int64_t shift) noexcept
 {
     if (event.start < 0 || (until - event.end < (std::int64_t) (0.02 * fs) && from - event.start < (std::int64_t) (0.3 * fs)))
         return;
     DefectEvent e;
     e.type = DefectType::Clip;
-    e.start = event.start + toInput;
+    e.start = event.start + shift;
     e.length = (std::int32_t) (event.end - event.start);
     e.severity = (float) clamp01 (20.0 * std::log10 (std::max (1.0f, event.peak)) / 9.0);
     e.confidence = automatic ? 0.95f : 0.7f;
@@ -954,7 +958,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     iterations = method == 3 ? 20 : 40;
     repairedSamples = 0;
     double top = 0.0;
-    const std::int64_t toInput = context.inputTime - clock;
+    toInput = context.inputTime - clock;
 
     int done = 0;
     while (done < n)
@@ -1062,12 +1066,14 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
             for (int i = 0; i < m; ++i)
             {
                 float d = out[i] - in[i];
+                bool cut = d != 0.0f; // one of the samples that are known to be wrong
                 if (method >= 2)
                 {
                     const float s = ch.sparse[(std::size_t) ((first + i) % lineSize)];
+                    cut = cut || s != 0.0f;
                     if (method == 2)
                         d = s;
-                    else if (d != 0.0f || s != 0.0f)
+                    else if (cut)
                     {
                         // A clipped sample was at least as large as what is left of it.
                         const float v = settling ? common[i] : ch.fused[(std::size_t) ((first + i) % lineSize)];
@@ -1086,12 +1092,14 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
                 if (d != 0.0f)
                 {
                     y += strength * d;
-                    const float ratio = everywhere && ch.free > 0.5f ? 1.0f + std::max (0.0f, std::abs (in[i] + d) - std::abs (in[i])) / std::max (std::abs (in[i]), 0.25f * ch.recent)
-                                                                     : std::abs (in[i] + d) / std::max (1.0e-6f, std::abs (in[i]));
-                    if (everywhere && ch.free > 0.5f)
+                    const bool whole = everywhere && (ch.free > 0.5f || ! cut);
+                    if (whole)
+                        ch.recent = std::max (std::abs (in[i]), ch.recent * 0.99998f);
+                    const float ratio = whole ? 1.0f + std::max (0.0f, std::abs (in[i] + d) - std::abs (in[i])) / std::max ({ std::abs (in[i]), 0.25f * ch.recent, 1.0e-4f })
+                                              : std::abs (in[i] + d) / std::max (1.0e-6f, std::abs (in[i]));
+                    if (whole)
                     {
                         // Every sample changes a little. What is worth telling is a peak that came back by more than half a decibel.
-                        ch.recent = std::max (std::abs (in[i]), ch.recent * 0.99998f);
                         x[c][done + i] = gain == 1.0f ? y : y * gain;
                         if (context.detector[(std::size_t) c] != nullptr)
                             context.detector[(std::size_t) c][done + i] = d;

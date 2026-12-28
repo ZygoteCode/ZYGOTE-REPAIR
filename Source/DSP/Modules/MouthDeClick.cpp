@@ -489,8 +489,9 @@ void MouthDeClick::setThresholds (const ParamSet& p) noexcept
     network = p.choice (Param::MouthEngine) != 1; // where the large network cannot work the small one does
     if (restoring)
     {
-        thresholdClick = ZR_TUNED (mwBase1, 0.7) + 12.0 * (0.5 - p.unit (Param::MouthClicks));
-        thresholdMouth = ZR_TUNED (mwBase2, 0.7) + 12.0 * (0.5 - p.unit (Param::MouthSensitivity));
+        // 1418 inserted clicks: with the large network beside it 96 of 100 in pauses go at any threshold between 0.7 and 1.7; the higher one touches less of the voice.
+        thresholdClick = (helped ? ZR_TUNED (mwBase1, 1.3) : ZR_TUNED (mwBaseAlone1, 0.7)) + 12.0 * (0.5 - p.unit (Param::MouthClicks));
+        thresholdMouth = (helped ? ZR_TUNED (mwBase2, 1.3) : ZR_TUNED (mwBaseAlone2, 0.7)) + 12.0 * (0.5 - p.unit (Param::MouthSensitivity));
     }
     else if (network)
     {
@@ -597,7 +598,7 @@ bool MouthDeClick::isOver (const Channel& c, std::int64_t newest) const noexcept
     return c.best > consonant * asked;
 }
 
-void MouthDeClick::help (int channels, const ModuleContext& context, float strength) noexcept
+void MouthDeClick::help (int channels, const ModuleContext& context, float share) noexcept
 {
     const std::int64_t start = clock - lane.size();
     std::array<const float*, kMaxChannels> now {};
@@ -609,7 +610,7 @@ void MouthDeClick::help (int channels, const ModuleContext& context, float stren
         now, nullptr, channels, context.linked, context,
         [&] (SpectralFrame& f, const NeuralStage& stage) {
             const float chance = std::clamp (stage.presence(), 1.0e-6f, 1.0f - 1.0e-6f);
-            const float o = strength * (float) smoothstep (std::log (chance / (1.0f - chance)), odds - width, odds + width);
+            const float o = share * (float) smoothstep (std::log (chance / (1.0f - chance)), odds - width, odds + width);
             any = o > 0.0f;
             for (int c = 0; c < f.channels; ++c)
             {
@@ -636,10 +637,11 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
     setThresholds (p);
     const double range = p.get (Param::MouthReduction);
     const float deepest = (float) -range, strength = (float) p.unit (Param::MouthRepair), texture = (float) (4.0 * p.unit (Param::MouthTexture));
+    const float share = strength * (range > 39.95 ? 1.0f : (float) (1.0 - dbToGain (-range))); // of a click that may go, whoever takes it out
     const bool adaptive = p.on (Param::MouthAdaptive);
     {
         ImpulseSettings s = samples.engine.settings();
-        s.reduction = strength * (range > 39.95 ? 1.0f : (float) (1.0 - dbToGain (-range)));
+        s.reduction = share;
         s.texture = (float) (ZR_TUNED (mrTexture, 0.4) * p.unit (Param::MouthTexture));
         samples.engine.update (s);
     }
@@ -755,7 +757,7 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
             if ((laneFill += m) >= lane.hop())
             {
                 laneFill -= lane.hop();
-                help (channels, context, strength);
+                help (channels, context, share);
             }
             for (int c = 0; c < channels; ++c) // the repair works on the recording as it was when the network heard it
                 std::copy_n (channel[(std::size_t) c].input.last (wait + m), m, part[(std::size_t) c]);
@@ -785,6 +787,7 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
                 open = (float) smoothstep (o, -ZR_TUNED (mwSuspect, 3.0) - 1.0, -ZR_TUNED (mwSuspect, 3.0) + 1.0);
             }
             const float slope = (open - ch.gate) / (float) m;
+            float was = 1.0e-20f, is = 1.0e-20f; // what the network finds here, and what it leaves
             for (int i = 0; i < m; ++i)
             {
                 const auto slot = (std::size_t) ((clock - m + i - latency) & (ringSize - 1));
@@ -794,12 +797,35 @@ void MouthDeClick::restore (float* const* x, int channels, int n, const ModuleCo
                 if (helped)
                 {
                     ch.gate += slope;
+                    was += y[i] * y[i];
                     y[i] -= ch.gate * ch.left[slot] * ch.other[slot];
+                    is += y[i] * y[i];
                     ch.other[slot] = 0.0f;
                     ch.left[slot] = 1.0f;
                 }
                 if (context.detector[(std::size_t) c] != nullptr)
                     context.detector[(std::size_t) c][done + i] = delayed[i] - y[i];
+            }
+            if (helped)
+            {
+                // The meter and the defect graph show it like a click that was rebuilt.
+                const float depth = was > 1.12f * is ? std::min (fastPowerToDb (was) - fastPowerToDb (is), 40.0f) : 0.0f;
+                const std::int64_t from = context.inputTime + done - latency;
+                if (depth > 0.5f)
+                {
+                    if (ch.eventStart < 0)
+                        ch.eventStart = from;
+                    ch.eventEnd = from + m;
+                    ch.eventPeak = std::max (ch.eventPeak, depth);
+                    most = std::max (most, depth);
+                    busy += fill == 0 ? 1 : 0;
+                }
+                else if (ch.eventStart >= 0 && from > ch.eventEnd + 8 * hop)
+                {
+                    event (ch.eventStart, (int) (ch.eventEnd - ch.eventStart), ch.eventPeak, c);
+                    ch.eventStart = -1;
+                    ch.eventPeak = 0.0f;
+                }
             }
         }
         done += m;

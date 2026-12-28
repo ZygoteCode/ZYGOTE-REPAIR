@@ -400,10 +400,11 @@ bool listenForDamage (RepairEngine& engine, const Audio& in, double fs, const Pa
 }
 
 /** Settings and words for one reading. network: the module has one, so network and signal processing can work together. generation: of that network (NetworkModel::generation);
-    since the second one they let a good recording pass as it is, so they may be asked earlier and for more. */
+    since the second one they let a good recording pass as it is, so they may be asked earlier and for more. What those of the third take is gone: asked for less than everything they
+    would leave the defect as a veil under the voice. */
 Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generation, bool music)
 {
-    const bool today = network && generation >= 2;
+    const bool today = network && generation >= 2, all = network && generation >= 3;
     const char* const whom = music ? "music" : "voice";
     Suggestion s;
     s.module = m;
@@ -467,9 +468,9 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generat
         case ModuleId::DeWind:
             s.found = text ("%s %.0f dB below the voice", r.strength > 0.45f ? "Wind" : "Low rumble", -r.removedDb);
             // The signal processing takes a part of the voice with the wind; the network can go down further.
-            set (Param::WindReduction, today ? (strong ? 40 : (clear ? 36 : 30)) : (network ? (strong ? 34 : (clear ? 30 : 24)) : (strong ? 28 : (clear ? 20 : 14))));
+            set (Param::WindReduction, all ? 40 : (today ? (strong ? 40 : (clear ? 36 : 30)) : (network ? (strong ? 34 : (clear ? 30 : 24)) : (strong ? 28 : (clear ? 20 : 14)))));
             set (Param::WindEngine, network ? 1 : 0);
-            s.reason = network ? "A network that knows voices keeps them and lowers the moving air." : "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.";
+            s.reason = all ? "A network that knows voices keeps them and takes the moving air away." : (network ? "A network that knows voices keeps them and lowers the moving air." : "Lowers moving air by the shape of its spectrum; the harmonics of the voice stay.");
             break;
         case ModuleId::DePlosive:
             s.found = text ("%d air blasts per minute", count);
@@ -488,6 +489,13 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generat
             // Down to where nobody hears it. Noise 45 dB below the voice: the networks of today gain a decibel and 0.3 PESQ, that of 0.1 lost five.
             const float reduction = today ? std::clamp (66.0f - r.value, 12.0f, 40.0f) : std::clamp (52.0f - r.value, 6.0f, music ? 14.0f : (strong ? 24.0f : 18.0f));
             s.found = text ("Noise %.0f dB below the %s", r.value, whom);
+            if (all)
+            {
+                set (Param::NoiseReduction, 48);
+                set (Param::NoiseMode, 4);
+                s.reason = "A network that knows voices takes it away, under the voice and in the pauses. Turn Reduction down to keep some of the place.";
+                break;
+            }
             set (Param::NoiseReduction, std::round (reduction));
             set (Param::NoiseMode, network ? 4 : 1);
             s.reason = text ("%.0f dB of reduction bring it to %.0f dB below the %s.", std::round (reduction), r.value + std::round (reduction), whom);
@@ -497,7 +505,8 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generat
         case ModuleId::DeReverb:
             s.found = text ("The room rings for %.2f s", r.value);
             set (Param::ReverbAmount, strong ? 75 : (clear ? 62 : 48));
-            set (Param::ReverbTail, today ? (strong ? 36 : (clear ? 30 : 24)) : (strong ? 24 : (clear ? 18 : 12)));
+            // Of a room something has to stay: with 30 dB listeners' votes were higher than with everything (48 recordings, all qualities), and less of the voice went with it.
+            set (Param::ReverbTail, all ? 30 : (today ? (strong ? 36 : (clear ? 30 : 24)) : (strong ? 24 : (clear ? 18 : 12))));
             set (Param::ReverbEngine, network ? 2 : 0);
             s.reason = "Predicts the tail from the past of the voice and lowers it.";
             break;
@@ -511,6 +520,12 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generat
         {
             const int reduction = (int) std::lround (std::clamp (r.eventDb + 40.0f, 6.0f, 18.0f));
             s.found = text ("%d breaths per minute, %.0f dB below the voice", count, -r.eventDb);
+            if (all)
+            {
+                set (Param::BreathMode, 2);
+                s.reason = "Taken out down to the tone of the room, which stays in their place; the first consonant of a word is left alone. Natural only lowers them.";
+                break;
+            }
             set (Param::BreathMode, 0);
             set (Param::BreathReduction, reduction);
             s.reason = text ("%d dB lower: still there, no longer in front.", reduction);
@@ -632,7 +647,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (! examine (engine, m, now, side, fs, settings, music, e, alive))
                     return report;
                 const auto* const net = networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic].get();
-                const bool within = m == ModuleId::MouthDeClick && settings.choice (Param::Networks) == 0; // its network is a part of the module
+                const bool within = (m == ModuleId::MouthDeClick || m == ModuleId::DeBreath) && settings.choice (Param::Networks) == 0; // their networks are a part of the module
                 const int generation = within ? 3 : (net == nullptr ? 0 : net->generation);
                 if (m == ModuleId::DeClip && generation >= 3 && ! listenForDamage (engine, now, fs, settings, music, e, alive))
                     return report;

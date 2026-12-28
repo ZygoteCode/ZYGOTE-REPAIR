@@ -140,7 +140,7 @@ private:
     void fuse (Channel& c, std::int64_t end) noexcept;
     void analyse (Channel& c) noexcept;
     void refine (int channels, std::int64_t end, const ModuleContext& context) noexcept;
-    void note (const ModuleContext& context, std::int64_t from, std::int64_t until, std::int64_t toInput) noexcept;
+    void note (const ModuleContext& context, std::int64_t from, std::int64_t until, std::int64_t shift) noexcept;
 
     double fs = 48000.0;
     int lineSize = 0, reach = 256, hop = 128, latency = 0, solved = 0, method = 1, fill = 0, longestRun = 240;
@@ -170,6 +170,7 @@ private:
     int laneFill = 0;
     float suspicion = 0.0f;     // how sure the network was in the last seconds that something had been cut or bent
     std::int64_t openUntil = 0; // from this time on the answers of the network say nothing new
+    std::int64_t toInput = 0;   // from the clock of this module to the clock of the shared analysis
     std::array<Channel, kMaxChannels> channel;
     bool rounded = false;
     std::array<Curve, kMaxChannels> curve;

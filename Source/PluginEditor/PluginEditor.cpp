@@ -8,6 +8,8 @@ using repair::ModuleId;
 using repair::Param;
 namespace c = ui::colours;
 
+static constexpr const char* kModelsTip = "The networks: what they are for, where they come from, how they are checked.";
+
 ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
     : AudioProcessorEditor (p),
       processor (p),
@@ -55,7 +57,7 @@ ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
     const char* tips[] = { "Waveform, defects and spectrum.", "What arrives, what leaves and what is taken out, over time and frequency.",
                            "Order and lanes of the modules. Drag them to where you want them.", "Latency and processor load of every module.",
                            "Measures what is wrong with the recording and proposes a chain, with its reasons.",
-                           "The networks: what they are for, where they come from, how they are checked." };
+                           kModelsTip };
     for (int i = 0; i < (int) View::Count; ++i)
     {
         auto& t = tabs[(std::size_t) i];
@@ -96,6 +98,7 @@ ZygoteRepairEditor::ZygoteRepairEditor (ZygoteRepairProcessor& p)
     showView (View::Overview);
     selectModule (ModuleId::DeNoise);
     refreshHistoryButtons();
+    showVersion();
     processor.setDisplayWanted (true);
     startTimerHz (30);
 }
@@ -201,6 +204,7 @@ void ZygoteRepairEditor::refreshFromProcessor()
         presetBar.update();
         if (processor.getEditHistory().getChangeCount() != historyCount)
             refreshHistoryButtons();
+        showVersion();
 
         const double rate = feed.sampleRate();
         const auto db = [] (float v) { return v > -100.0f ? juce::String (v, 1) + " dB" : juce::String ("-"); };
@@ -218,6 +222,27 @@ void ZygoteRepairEditor::refreshFromProcessor()
             repaint (stripArea);
         }
     }
+}
+
+/** A session of an earlier version keeps its sound: whoever opens one after an update has to see why nothing has changed, and where to change it. */
+void ZygoteRepairEditor::showVersion()
+{
+    const int version = processor.wantedVersion();
+    if (version == shownVersion)
+        return;
+    shownVersion = version;
+    auto& tab = tabs[(std::size_t) View::Models];
+    if (version == zygote::models::ModelStore::kCurrent)
+    {
+        tab.setButtonText ("MODELS");
+        tab.setTooltip (kModelsTip);
+        tab.removeColour (juce::TextButton::textColourOffId);
+        return;
+    }
+    const juce::String name = version == zygote::models::ModelStore::kVersion01 ? "0.1" : "0.2";
+    tab.setButtonText ("SOUND OF " + name);
+    tab.setTooltip ("The networks and rules of version " + name + " are at work: this session was saved with that version and sounds as it did. Open this page and set SOUND OF to Current for the present ones.");
+    tab.setColour (juce::TextButton::textColourOffId, c::warning);
 }
 
 void ZygoteRepairEditor::paint (juce::Graphics& g)

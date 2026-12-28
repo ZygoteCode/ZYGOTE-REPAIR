@@ -27,10 +27,14 @@ What a listener heard in the published examples and the tables had not shown: a 
 
 - Hears overdriven recordings in which no flat top is left: a high-pass, another rate or an encoder after the damage. It asks the network of De-Clip how much it would change.
 - The first second no longer counts in the measurement after the repair.
+- Asks the networks of today for everything instead of a part, and proposes to take breaths out down to the tone of the room: what was only lowered stayed as a veil under the voice.
 
 ### Sessions
 
 - *Networks* has a third choice, *Version 0.2*. Sessions saved with 0.2.0 and 0.2.1 open with it and give the same samples, bit for bit (270 sessions checked in all qualities at 44.1, 48 and 96 kHz).
+- While an earlier version is at work the MODELS tab reads *SOUND OF 0.2* (or 0.1) in a warning colour. Open it and set SOUND OF to *Current* to hear the present networks.
+- Seven defaults changed: *Reduction* of De-Noise, De-Wind, De-Reverb, De-Bleed and Mouth De-Click is at its end, which now means everything; De-Hum follows 48 harmonics; De-Breath removes. Presets written before keep the defaults of their time, also where they say nothing (copies of factory
+  presets and exported bundles hold only what differs).
 
 ## [0.2.1] - 2026-12-24
 

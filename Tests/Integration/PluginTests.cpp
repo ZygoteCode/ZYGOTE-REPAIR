@@ -10,6 +10,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
+#include <cstring>
+
 using zygote::ZygoteRepairProcessor;
 using zygote::repair::Param;
 namespace params = zygote::params;
@@ -196,6 +199,28 @@ TEST_CASE ("Parameters: unique identifiers, text round trip, every factory prese
             CHECK (pm.load (i));
 }
 
+TEST_CASE ("A preset written before version 0.3 means what it meant then, also where it says nothing", "[plugin][presets]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteRepairProcessor p;
+    auto& pm = p.getPresetManager();
+    // A copy of a factory preset holds only what differs from the defaults.
+    const auto text = [] (int schema) { return R"({"schema":"zygote-repair-preset","schemaVersion":)" + juce::String (schema) + R"(,"name":"Copy","parameters":{"noiseOn":1,"breathOn":1,"humOn":1,"humHarmonics":20}})"; };
+    const std::pair<Param, std::array<float, 2>> changed[] { { Param::WindReduction, { 36, 40 } }, { Param::NoiseReduction, { 40, 48 } }, { Param::MouthReduction, { 24, 40 } }, { Param::BreathMode, { 0, 2 } } };
+    for (const int schema : { 1, 2 })
+    {
+        REQUIRE (pm.applyJson (text (schema), {}).wasOk());
+        for (const auto& [param, values] : changed)
+        {
+            INFO (zygote::params::idOf (param) << ", schema " << schema);
+            CHECK_THAT (getParam (p, param), Catch::Matchers::WithinAbs (values[(size_t) schema - 1], 1e-3));
+        }
+        CHECK_THAT (getParam (p, Param::HumHarmonics), Catch::Matchers::WithinAbs (20.0, 1e-3)); // what it says counts
+        CHECK (getParam (p, Param::NoiseOn) > 0.5f);
+    }
+    CHECK (pm.applyJson (text (3), {}).failed()); // from a later version
+}
+
 TEST_CASE ("Random settings, block sizes, sample rates and resets stay finite", "[plugin][stability]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
@@ -322,6 +347,14 @@ TEST_CASE ("Sessions of versions 0.1 and 0.2 keep their networks and rules, new 
     juce::MemoryBlock now;
     p.getStateInformation (now);
     const auto id = params::idOf (Param::Networks);
+    const auto windowSays = [&p] (const juce::String& text) {
+        const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        for (auto* c : editor->getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == text)
+                return true;
+        return false;
+    };
+    CHECK (windowSays ("MODELS"));
 
     for (const int saved : { 1, 2 })
     {
@@ -335,6 +368,7 @@ TEST_CASE ("Sessions of versions 0.1 and 0.2 keep their networks and rules, new 
         juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
         p.setStateInformation (old.getData(), (int) old.getSize());
         CHECK (p.wantedVersion() == saved);
+        CHECK (windowSays ("SOUND OF 0." + juce::String (saved))); // or nobody would know why an update changes nothing
         // Saved again it stays as it is, until somebody switches.
         juce::MemoryBlock again;
         p.getStateInformation (again);
@@ -384,6 +418,69 @@ TEST_CASE ("A choice that has grown keeps the positions hosts have written into 
 }
 
 #ifdef ZYGOTE_TEST_MODELS
+TEST_CASE ("Every network inside the plug-in reaches its module, and the versions do not mix", "[plugin][models]")
+{
+    using zygote::models::ModelStore;
+    using zygote::models::Place;
+    using zygote::repair::ModuleId;
+    juce::ScopedJuceInitialiser_GUI juce;
+    ModelStore::setFolderOverride (juce::File::createTempFile ("zyrepair-models")); // nothing is installed there
+    {
+        const ModelStore store;
+        for (const auto& e : store.entries())
+        {
+            bool there = false;
+            for (const auto& set : store.networks (e.place == Place::Classic ? ModelStore::kVersion01 : ModelStore::kCurrent))
+                there = there || std::find (set.begin(), set.end(), e.weights) != set.end();
+            INFO (e.task << ", " << zygote::models::nameOf (e.place));
+            CHECK (there);
+        }
+
+        // What version 0.2.1 had in Live, Balanced and Studio, and for music: neither more nor less.
+        struct Had
+        {
+            ModuleId module;
+            std::array<bool, 4> places;
+        };
+        const auto old = store.networks (ModelStore::kVersion02);
+        for (const auto& h : { Had { ModuleId::DeNoise, { true, true, true, false } }, Had { ModuleId::DeReverb, { true, true, true, true } }, Had { ModuleId::DeWind, { true, true, false, false } },
+                               Had { ModuleId::DePlosive, { true, true, false, false } }, Had { ModuleId::DeBleed, { true, true, false, false } }, Had { ModuleId::DeClip, { false, true, false, false } },
+                               Had { ModuleId::MouthDeClick, { false, true, false, false } } })
+            for (std::size_t k = 0; k < h.places.size(); ++k)
+            {
+                const auto& n = old[(std::size_t) h.module][k];
+                INFO (zygote::repair::moduleName (h.module) << ", place " << k);
+                CHECK ((n != nullptr) == h.places[k]);
+                CHECK ((n == nullptr || n->generation <= 2));
+            }
+
+        // And they are the same files, known by the checksum at their end: sessions of that version have to sound as they did.
+        std::vector<std::uint64_t> inside;
+        for (int i = 0; i < ZygoteRepairModels::namedResourceListSize; ++i)
+        {
+            int size = 0;
+            const char* data = ZygoteRepairModels::getNamedResource (ZygoteRepairModels::namedResourceList[i], size);
+            REQUIRE (size > 8);
+            std::memcpy (&inside.emplace_back(), data + size - 8, 8);
+        }
+        for (const std::uint64_t sum : { 0xb2ee8e5c2095ca4dull, 0x0f9eca078f84cfdaull, 0x1b4202df713af8e3ull, 0x79cd2a4dbc4a1cc5ull, 0xc5e4db389b11dc16ull, 0x9e2fbbf9dae9d7bcull, 0x6a971bbc1d99db00ull, 0xe2d32c8f8fa6c3b6ull,
+                                         0x3d2d43972d1231d6ull, 0x29e73f971027ccc7ull, 0x6f14fe53dbc6425full, 0x528ebe7cc629ec47ull, 0x315e7eb689dd8e7cull, 0xc8da533e97ee5151ull, 0x416a88ef2404ee29ull, 0x78a51adf15c333b1ull,
+                                         0x3801b324642afbd8ull })
+        {
+            INFO (juce::String::toHexString ((juce::int64) sum));
+            CHECK (std::find (inside.begin(), inside.end(), sum) != inside.end());
+        }
+
+        // The large network of Mouth De-Click works beside the small one, and its latency says so.
+        ZygoteRepairProcessor p;
+        p.setPlayConfigDetails (2, 2, 48000.0, 512);
+        setParam (p, Param::MouthOn, 1);
+        p.prepareToPlay (48000.0, 512);
+        CHECK (p.getLatencySamples() == 1536);
+    }
+    ModelStore::setFolderOverride ({});
+}
+
 TEST_CASE ("Models: built in, installed from a file, refused when damaged, restored", "[plugin][models]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
@@ -391,7 +488,10 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
     zygote::models::ModelStore::setFolderOverride (folder);
     {
         zygote::models::ModelStore store;
-        REQUIRE (store.entries().size() == (size_t) ZygoteRepairModels::namedResourceListSize);
+        const auto files = std::count_if (ZygoteRepairModels::originalFilenames, ZygoteRepairModels::originalFilenames + ZygoteRepairModels::namedResourceListSize, [] (const char* f) {
+            return ! juce::String (f).endsWith ("-0.2.zrn"); // a network of version 0.2 with a successor is there for old sessions and not listed
+        });
+        REQUIRE (store.entries().size() == (size_t) files);
         for (const auto& e : store.entries())
         {
             INFO (e.task << " " << e.error);

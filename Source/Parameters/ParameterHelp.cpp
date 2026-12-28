@@ -151,7 +151,7 @@ constexpr Entry kHelp[] = {
     { Param::ReverbArtifact, "Smoother gains: less watery, slightly more room." },
 
     // ---- Mouth De-Click
-    { Param::MouthEngine, "Neural Repair: a small network finds the clicks, and the samples there are rebuilt from the voice around them; 24 ms, in Live 14. Neural: the clicks are only made quieter, some ms of latency. DSP: rules on level and duration, no network." },
+    { Param::MouthEngine, "Neural Repair: a small network finds the clicks. One that stands alone is rebuilt from the voice around it; those that hang together or hide in the voice go to a large network. 32 ms; in Live 14 ms, without the large one. Neural: the clicks are only made quieter, some ms of latency. DSP: rules on level and duration, no network." },
     { Param::MouthSensitivity, "How weak a smack of the lips or the tongue may be to be found." },
     { Param::MouthClicks, "How weak the shortest clicks may be to be found." },
     { Param::MouthSize, "Longest event that is treated." },

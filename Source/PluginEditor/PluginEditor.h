@@ -44,6 +44,7 @@ public:
 private:
     void timerCallback() override { refreshFromProcessor(); }
     void refreshHistoryButtons();
+    void showVersion();
 
     ZygoteRepairProcessor& processor;
     ui::ZygoteLookAndFeel lookAndFeel;
@@ -71,7 +72,7 @@ private:
     repair::ModuleId selected = repair::ModuleId::DeNoise;
     juce::Rectangle<int> displayArea, stripArea;
     juce::String stripLeft, stripRight;
-    int historyCount = -1, slowTick = 0;
+    int historyCount = -1, slowTick = 0, shownVersion = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteRepairEditor)
 };

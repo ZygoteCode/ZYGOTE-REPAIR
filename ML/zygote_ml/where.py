@@ -196,7 +196,7 @@ def figures(net, late, held, skip):
 
 
 def header():
-    out = ["#pragma once\n", "// Written by ML/zygote_ml/where.py. Weights of Z-WhereNet, trained by this project; voices and sounds: docs/research/dataset_registry.md.",
+    out = ["#pragma once\n", "// Written by ML/zygote_ml/where.py. Weights of Z-WhereNet, trained by this project; voices and sounds: docs/datasets/dataset_registry.md.",
            f"// {BANDS} levels in, {len(DILATIONS)} layers of {UNITS} units over {KERNEL} frames, one output (log-odds).\n", "namespace zygote::repair::mouthwhere", "{",
            f"inline constexpr int kUnits = {UNITS}, kKernel = {KERNEL}, kLayers = {len(DILATIONS)};", f"inline constexpr int kDilation[{len(DILATIONS)}] {{ {', '.join(map(str, DILATIONS))} }};"]
     for name in AHEAD:

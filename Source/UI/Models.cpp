@@ -1,5 +1,8 @@
 #include "UI/Models.h"
 
+#include "DSP/Modules/BreathModel.h"
+#include "DSP/Modules/MouthModel.h"
+#include "DSP/Modules/MouthWhere.h"
 #include "Parameters/ParameterHelp.h"
 #include "Parameters/ParameterLayout.h"
 
@@ -18,6 +21,20 @@ ModuleId moduleOfTask (const juce::String& task)
 {
     return task == "noise" ? ModuleId::DeNoise : (task == "reverb" || task == "music" ? ModuleId::DeReverb : (task == "wind" ? ModuleId::DeWind : (task == "clip" ? ModuleId::DeClip : (task == "mouth" ? ModuleId::MouthDeClick : ModuleId::DeBleed))));
 }
+/** Weights of the networks that are compiled into a module, counted here so that the page cannot fall behind them. */
+template <typename... Arrays>
+constexpr int weightsIn (const Arrays&... a)
+{
+    return (int) (std::size (a) + ...);
+}
+namespace breath = repair::breathmodel;
+namespace mouth = repair::mouthmodel;
+namespace where = repair::mouthwhere;
+constexpr int kBreathLive = weightsIn (breath::kNowFrame, breath::kNowFrameBias, breath::kNowJoin, breath::kNowJoinBias, breath::kNowLast, breath::kNowLastBias),
+              kBreath = weightsIn (breath::kAheadFrame, breath::kAheadFrameBias, breath::kAheadJoin, breath::kAheadJoinBias, breath::kAheadLast, breath::kAheadLastBias),
+              kMouth = weightsIn (mouth::kFirst, mouth::kFirstBias, mouth::kSecond, mouth::kSecondBias, mouth::kLast, mouth::kLastBias),
+              kWhereLive = weightsIn (where::kLive0, where::kLive0Bias, where::kLive1, where::kLive1Bias, where::kLive2, where::kLive2Bias, where::kLive3, where::kLive3Bias, where::kLive4, where::kLive4Bias, where::kLiveLast, where::kLiveLastBias),
+              kWhere = weightsIn (where::kWhere0, where::kWhere0Bias, where::kWhere1, where::kWhere1Bias, where::kWhere2, where::kWhere2Bias, where::kWhere3, where::kWhere3Bias, where::kWhere4, where::kWhere4Bias, where::kWhereLast, where::kWhereLastBias);
 } // namespace
 
 ModelsView::ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeState& state)
@@ -62,8 +79,6 @@ void ModelsView::rebuild()
             r.name = e.modules.isNotEmpty() ? e.modules : juce::String (repair::moduleName (moduleOfTask (e.task)));
             if (e.task == "music")
                 r.name << ", music";
-            if (e.task == "mouth")
-                r.name << ", 0.2"; // today the small ones below do its work
             r.colour = colourOf (moduleOfTask (e.task));
             rows.push_back (std::move (r));
         }
@@ -71,6 +86,7 @@ void ModelsView::rebuild()
         c.there = true;
         c.ready = e.isReady();
         c.installed = e.installed;
+        c.generation = e.generation;
         c.text = ! e.isReady() ? juce::String ("refused") : amount (e.parameters) + (e.installed ? " *" : "");
         c.details << rows.back().name << ", " << models::nameOf (e.place) << ": ";
         if (e.isReady())
@@ -83,7 +99,7 @@ void ModelsView::rebuild()
         if (e.error.isNotEmpty())
             c.details << e.error << "\n";
         if (e.task == "mouth")
-            c.details << "For sessions of version 0.2 only.\n";
+            c.details << "Neural Repair asks it where clicks hang together or hide in the voice; one that stands alone is rebuilt from the samples around it. In sessions of version 0.2 it does all the work, and Live works without it.\n";
         if (e.isReady())
             c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
                       << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
@@ -91,7 +107,7 @@ void ModelsView::rebuild()
     for (auto& r : rows) // the engine takes the network of Balanced where Studio has none of its own
         if (auto& studio = r.cells[(std::size_t) Place::Studio]; ! studio.there && r.cells[(std::size_t) Place::Balanced].there)
             studio.text = "as Balanced";
-    const auto add = [this] (ModuleId m, int weights, const char* text, const char* what = "detector") {
+    const auto add = [this] (ModuleId m, const char* what, int inLive, int elsewhere, const char* text) {
         Row r;
         r.name = juce::String (repair::moduleName (m)) + ", " + what;
         r.colour = colourOf (m);
@@ -99,21 +115,20 @@ void ModelsView::rebuild()
         {
             auto& c = r.cells[(std::size_t) p];
             c.there = true;
-            c.text = juce::String (weights);
+            c.text = juce::String (p == (int) Place::Live ? inLive : elsewhere);
             c.details = text;
         }
         rows.push_back (std::move (r));
     };
-    add (ModuleId::DeBreath, 6305,
-         "Z-BreathNet v1, part of the module, the same for every quality. Tells breaths from S sounds, aspiration and noise. It only decides where; the reduction is done by the module.\nTrained on recordings of VCTK, TSP and VocalSet with breaths "
-         "of the Freesound part of DNS Challenge 5 (CC0).");
-    add (ModuleId::MouthDeClick, 17441,
+    add (ModuleId::DeBreath, "detector", kBreathLive, kBreath,
+         "Z-BreathNet v3, part of the module; Live has one that knows nothing of what comes next, the others hear 21 ms of it. Tells breaths from S sounds, from the consonants a word begins with and from noise. It only decides where; the reduction is done by the "
+         "module.\nTrained on voices of VCTK and TSP with breaths and other sounds of the Freesound part of DNS Challenge 5 (CC0), and on readers of LibriVox with the breaths of their own.");
+    add (ModuleId::MouthDeClick, "finder", kWhereLive, kWhere,
          "Z-WhereNet v1, part of the module, used by Neural Repair; Live has one that looks 5 ms ahead instead of 9. Says every 0.67 ms where a click is. What the voice was like there is computed from the samples around it.\nTrained on the voices of the "
-         "other networks with computed clicks and sharp pieces of recorded sounds; releases of consonants and creaking voices were its counter-examples.",
-         "repair");
-    add (ModuleId::MouthDeClick, 3145,
-         "Z-MouthNet v1, part of the module, used by the engine Neural, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the module makes them quieter.\nTrained on recordings of VCTK, TSP and VocalSet with synthetic mouth "
-         "clicks.");
+         "other networks with computed clicks and sharp pieces of recorded sounds; releases of consonants and creaking voices were its counter-examples.");
+    add (ModuleId::MouthDeClick, "detector", kMouth, kMouth,
+         "Z-MouthNet v1, part of the module, used by the engine Neural, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the module makes them quieter.\nTrained on voices of VCTK and TSP with synthetic mouth clicks and "
+         "short pieces of Freesound recordings (CC0).");
     select (juce::jlimit (0, (int) rows.size() - 1, row), place);
     resized();
 }
@@ -210,7 +225,8 @@ void ModelsView::paint (juce::Graphics& g)
         for (int p = 0; p < kPlaces; ++p)
         {
             const auto& c = r.cells[(std::size_t) p];
-            const bool used = r.task.isEmpty() || (p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01);
+            const bool newer = shownVersion == models::ModelStore::kVersion02 && c.generation > 2; // a session of version 0.2 has the one it was made with
+            const bool used = r.task.isEmpty() || ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
             g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
         }
