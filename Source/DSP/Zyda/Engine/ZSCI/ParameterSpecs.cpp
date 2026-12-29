@@ -23,6 +23,7 @@ constexpr std::array<const char*, 6> kStereo { "Linked", "Independent", "Adaptiv
 constexpr std::array<const char*, 3> kSidechain { "Internal", "External", "Blend" };
 constexpr std::array<const char*, 7> kListen { "Output", "Input", "Removed (Delta)", "Preserved", "Sibilance Only", "Residual", "Detection" };
 constexpr std::array<const char*, 2> kLevelerLookahead { "Off", "300 ms" };
+constexpr std::array<const char*, 3> kEngines { "Classic", "Neural", "Studio" };
 constexpr std::array<const char*, 0> kNone {};
 
 template <typename E>
@@ -114,6 +115,9 @@ const std::array kSpecs {
 
     // Added in 0.5.0, after everything that existed before.
     ZD_CHOICE ("levelerLookahead", "Listen Ahead", "Leveler", kLevelerLookahead, 0.0, LevelerLookahead, levelerLookahead),
+
+    // Added in 0.6.0, after everything that existed before.
+    ZD_CHOICE ("engine", "Engine", "Global", kEngines, 0.0, DetectorEngine, engine),
 };
 
 #undef ZD_FLOAT

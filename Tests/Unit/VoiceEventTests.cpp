@@ -1,8 +1,11 @@
 #include "Support/AllocationCounter.h"
 #include "DSP/Impulse/ImpulseRepair.h"
 #include "DSP/Modules/SmackFinder.h"
+#include "DSP/Zyda/Engine/ZNSE/Models/NeuralModels.h"
+#include "DSP/Zyda/Engine/ZNSE/NeuralFrontEnd.h"
 #include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
+#include "Support/ZnseGolden.h"
 #include "Support/ZydaGolden.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -74,7 +77,8 @@ TEST_CASE ("De-Ess lowers strong sibilants in every mode and spares normal ones"
     }
     for (int mode = 0; mode < 6; ++mode)
     {
-        const auto p = with ({ { Param::EssOn, 1 }, { Param::EssMode, mode } });
+        // Noise from a formula is no S to a network that has only heard people: the detector of rules and descriptors is asked here.
+        const auto p = with ({ { Param::EssOn, 1 }, { Param::EssMode, mode }, { Param::EssEngine, 2 } });
         const auto x = plus (clean, strong), y = plus (clean, soft);
         const auto a = render (p, x, x, fs), b = render (p, y, y, fs);
         const int from = samples (pause (5) + 0.02, fs), to = samples (pause (5) + 0.08, fs);
@@ -113,7 +117,7 @@ TEST_CASE ("The sibilance engine gives the output of ZYGOTE DEESS", "[deess]")
         before = noise;
     }
     const auto check = [&] (int mode, const float* golden, int count) {
-        const auto p = with ({ { Param::EssOn, 1 }, { Param::EssMode, mode } });
+        const auto p = with ({ { Param::EssOn, 1 }, { Param::EssMode, mode }, { Param::EssEngine, 2 } }); // Classic
         const auto out = render (p, x, x, 48000.0);
         double worst = 0.0, loudest = 0.0;
         for (int k = 0; k < count && k * step < n; ++k)
@@ -128,6 +132,75 @@ TEST_CASE ("The sibilance engine gives the output of ZYGOTE DEESS", "[deess]")
     };
     check (0, kZydaLeveler, (int) std::size (kZydaLeveler));
     check (1, kZydaAdaptive, (int) std::size (kZydaAdaptive));
+}
+
+TEST_CASE ("De-Ess: three detectors, and sessions of version 0.3 keep theirs", "[deess]")
+{
+    const double fs = 48000.0;
+    const int n = samples (5.0, fs);
+    const auto clean = voice (n, fs);
+    std::vector<float> strong ((size_t) n, 0.0f);
+    for (int k = 3; k < 14; k += 2)
+        burst (strong, samples (pause (k) + 0.002, fs), samples (0.095, fs), 6500.0, 2500.0, fs, 0.32f, (std::uint32_t) k);
+    const auto x = plus (clean, strong);
+    std::array<Rendered, 3> out;
+    for (int engine = 0; engine < 3; ++engine) // Neural, Studio, Classic
+    {
+        out[(size_t) engine] = render (with ({ { Param::EssOn, 1 }, { Param::EssEngine, engine } }), x, x, fs);
+        const auto& y = out[(size_t) engine];
+        const int from = samples (pause (7) + 0.02, fs), to = samples (pause (7) + 0.08, fs), va = samples (0.32 * 8 + 0.08, fs), vb = samples (0.32 * 8 + 0.2, fs);
+        INFO ("detector " << engine << ": " << rmsDb (x, from, to) << " -> " << rmsDb (y.left, from, to) << " dB, " << y.latency << " samples of latency");
+        if (engine == 2) // the networks have only heard people, and leave noise from a formula alone; on people they are measured by examsibilants (docs/validation/module_results.md)
+            CHECK (rmsDb (y.left, from, to) < rmsDb (x, from, to) - 3.0);
+        CHECK (snrDb (x, y.left, va, vb) > 35.0);
+    }
+    CHECK (out[0].latency == out[2].latency);         // Neural costs no time
+    CHECK (out[1].latency > samples (0.12, fs));      // Studio hears every sibilant to its end
+    CHECK (out[1].latency < samples (0.20, fs));
+    for (const int engine : { 0, 1 })
+    {
+        const auto then = render (with ({ { Param::EssOn, 1 }, { Param::EssEngine, engine }, { Param::Networks, 3 } }), x, x, fs);
+        CHECK (then.left == out[2].left);
+        CHECK (then.latency == out[2].latency);
+    }
+}
+
+TEST_CASE ("De-Ess: the networks give the numbers they gave where they were trained", "[deess][neural]")
+{
+    // The input of ZYGOTE DEESS, Research/Python/zn/export.py: a generator behind slow averages. The answers are those of PyTorch.
+    namespace dsp = zygote::dsp;
+    const auto worst = [] (const dsp::TemporalWeights& w, int lag, const double (&expected)[3][28]) {
+        dsp::TemporalNet net;
+        net.prepare (w);
+        std::uint32_t v = 1;
+        std::array<double, dsp::NeuralFrontEnd::kInputs> state {};
+        std::array<float, dsp::NeuralFrontEnd::kInputs> x {};
+        double error = 0.0;
+        size_t row = 0;
+        for (int t = 0; t < ::golden::kFrames; ++t)
+        {
+            for (size_t i = 0; i < state.size(); ++i)
+            {
+                v = 1664525u * v + 1013904223u;
+                state[i] += 0.2 * ((double) (v >> 8) / 8388608.0 - 1.0 - state[i]);
+                x[i] = (float) (2.0 * state[i]);
+            }
+            net.advance (x.data());
+            if (t == 300 || t == 511 || t == 639)
+            {
+                std::array<float, 32> o {};
+                net.read (lag, o.data());
+                for (size_t i = 0; i < 28; ++i)
+                    error = std::max (error, std::abs (o[i] - expected[row][i]));
+                ++row;
+            }
+        }
+        return error;
+    };
+    REQUIRE (dsp::models::liveWeights().valid);
+    REQUIRE (dsp::models::studioWeights().valid);
+    CHECK (worst (dsp::models::liveWeights(), ::golden::kLiveLag, ::golden::kLive) < 2.0e-3);
+    CHECK (worst (dsp::models::studioWeights(), ::golden::kStudioLag, ::golden::kStudio) < 2.0e-3);
 }
 
 TEST_CASE ("De-Breath: natural, controlled and removed breaths", "[debreath]")
@@ -215,7 +288,7 @@ TEST_CASE ("De-Breath: the tail of a word in a room is not the tone of the room"
     const double fs = 48000.0;
     const int n = samples (8.0, fs), quiet = samples (1.5, fs);
     auto x = voice (n, fs);
-    const auto room = gaussian (n, 5, 3.0e-5f), ringing = gaussian (n, 6, 0.012f);
+    const auto room = gaussian (n, 5, 1.0e-4f), ringing = gaussian (n, 6, 0.012f);
     std::vector<float> breath ((size_t) n, 0.0f);
     for (int i = 0; i < n; ++i)
     {
@@ -402,6 +475,35 @@ TEST_CASE ("Mouth De-Click removes clicks in the pauses and keeps the voice", "[
             }
         }
     }
+}
+
+TEST_CASE ("De-Click and Mouth De-Click share the work: together they do no less than the better one", "[mouth][declick][chain]")
+{
+    const double fs = 48000.0;
+    const int n = samples (6.0, fs), length = samples (0.004, fs);
+    const auto clean = plus (voice (n, fs), gaussian (n, 9, 1.0e-4f));
+    auto x = clean;
+    const std::vector<int> mouth { 5, 8, 11, 14 }, ticks { 6, 9, 12, 15 };
+    for (const int k : mouth) // rings for some milliseconds
+        for (int i = 0; i < length; ++i)
+            x[(size_t) (samples (pause (k) + 0.045, fs) + i)] += (float) (0.05 * std::exp (-i / fs / 0.0012) * std::sin (2.0 * kPi * 2600.0 * i / fs));
+    for (const int k : ticks) // three samples: no mouth does that
+        for (int i = 0; i < 3; ++i)
+            x[(size_t) (samples (pause (k) + 0.045, fs) + i)] += i == 1 ? 0.25f : -0.12f;
+    const auto left = [&] (const std::vector<float>& y, const std::vector<int>& places) {
+        double e = 1.0e-20;
+        for (const int k : places)
+            for (int i = samples (pause (k) + 0.044, fs); i < samples (pause (k) + 0.051, fs); ++i)
+                e += std::pow ((double) y[(size_t) i] - clean[(size_t) i], 2.0);
+        return 10.0 * std::log10 (e);
+    };
+    const auto both = render (with ({ { Param::ClickOn, 1 }, { Param::MouthOn, 1 } }), x, x, fs), alone = render (with ({ { Param::MouthOn, 1 } }), x, x, fs), click = render (with ({ { Param::ClickOn, 1 } }), x, x, fs);
+    INFO ("clicks of the mouth: " << left (x, mouth) << " dB came, Mouth De-Click leaves " << left (alone.left, mouth) << ", both " << left (both.left, mouth) << "; ticks: " << left (x, ticks) << " came, De-Click leaves " << left (click.left, ticks) << ", both "
+                                  << left (both.left, ticks));
+    CHECK (left (both.left, mouth) < left (alone.left, mouth) + 1.0);
+    CHECK (left (both.left, ticks) < left (click.left, ticks) + 1.0);
+    CHECK (left (both.left, mouth) < left (x, mouth) - 12.0);
+    CHECK (left (both.left, ticks) < left (x, ticks) - 12.0);
 }
 
 TEST_CASE ("Mouth De-Click tells the release of a consonant from a click", "[mouth]")

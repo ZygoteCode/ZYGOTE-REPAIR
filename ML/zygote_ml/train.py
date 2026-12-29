@@ -73,9 +73,9 @@ def ideal(S, M, front):
     return torch.sqrt(s / (s + v + 1e-13)), s, m
 
 
-def hear(front, *signals, heights=0, phases=0, pitch=0, fine=None):
+def hear(front, *signals, heights=0, phases=0, pitch=0, fine=None, guide=0, beside=()):
     """What a network hears of some recordings: 120 measures per frame and the lowest bins (real, imaginary, level, with heights also how far
-    above their floor); of every further signal of the same recordings the lowest bins, against the levels of the first."""
+    above their floor); of every further signal of the same recordings the lowest bins, against the levels of the first. guide: also how loud two others are, beside: the side-chain, and what a filter took out."""
     X = front.stft(signals[0])
     f, _, level = front.features(X, LOW)
     if pitch:
@@ -96,12 +96,14 @@ def hear(front, *signals, heights=0, phases=0, pitch=0, fine=None):
             if phases:  # its phase, too, only means something against that of the recording
                 E = E * L.conj() / L.abs().clamp(min=1e-9)
             low.append(torch.stack([E.real / p, E.imag / p], 1).clamp(-8, 8))
+    if guide:
+        low += [front.guide(front.stft(beside[0]), LOW)[:, None], front.taken(front.stft(beside[1]), LOW)[:, None]]
     return f, torch.cat(low, 1)
 
 
 def wants(net):
     """What a network wants to hear beside the usual (hear)."""
-    return dict(heights=net.heights, phases=net.phases, pitch=net.pitch, fine=net.delay - Lines.SIDE if net.fine else None)
+    return dict(heights=net.heights, phases=net.phases, pitch=net.pitch, fine=net.delay - Lines.SIDE if net.fine else None, guide=net.guide)
 
 
 def clock(name, seconds):
@@ -135,10 +137,12 @@ class Scene:
             if all(bool(torch.isfinite(v).all()) for v in signals):
                 break
             print("a scene that is not a number was thrown away", flush=True)
-        mix, target, more = signals[0], signals[1], signals[2:]
+        mix, target, more, beside = signals[0], signals[1], signals[2:], ()
+        if mixer.task in mixer.GUIDED:
+            more, beside = (), more
         front, f, low, top = chain.front, [], [], []
         for k in range(0, batch, 6):
-            a, b = hear(front, mix[k: k + 6], *(m[k: k + 6] for m in more), **inputs)
+            a, b = hear(front, mix[k: k + 6], *(m[k: k + 6] for m in more), beside=[m[k: k + 6] for m in beside], **inputs)
             f.append(a)
             low.append(b.half())
             S = front.stft(target[k: k + 6])
@@ -208,6 +212,8 @@ def optimisers(net, a, device):
 
 
 class Trainer:
+    ENOUGH = 4000.0  # places heard (losses.Kept) that make a share worth believing: bargain()
+
     def __init__(self, a):
         self.a = a
         self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -227,7 +233,7 @@ class Trainer:
         torch.manual_seed(a.seed)
         self.chain = Chain(self.dev, a.live)
         extra = 2 * Mixer.MORE.get(a.task, 0)
-        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain, heights=a.heights, tops=a.tops, phases=a.phases, rotor=a.rotor, pitch=a.pitch, add=a.add, untouched=a.untouched, law=a.law, fine=a.fine).to(self.dev)
+        self.net = nets.Grid(a.width, a.blocks, a.across, a.look, extra=extra, still=0 if a.live else nets.AHEAD, pace=a.pace, plain=a.plain, heights=a.heights, tops=a.tops, phases=a.phases, rotor=a.rotor, pitch=a.pitch, add=a.add, untouched=a.untouched, law=a.law, fine=a.fine, guide=int(a.task in Mixer.GUIDED)).to(self.dev)
         self.inputs = wants(self.net)
         self.delay = self.net.delay
         self.before = reach(self.net)
@@ -318,11 +324,15 @@ class Trainer:
         long as more of it is lost than the network of the release before loses, and falls when there is room (a dual ascent; Platt & Barr 1988). Scenes differ: over fifty pieces what
         is lost wavers by a third, and the price ran after that; over two hundred it follows the network. But a price alone comes too late: when the critic came in half way, more was
         lost than allowed until the end (27 December 2026: in wind 14 % instead of 10). So what the last forty pieces lose too much pushes at once, and the price remembers (a
-        proportional part beside the integral one; Stooke, Achiam, Abbeel 2020). It rises faster than it falls: the condition is a limit, not a goal."""
+        proportional part beside the integral one; Stooke, Achiam, Abbeel 2020). It rises faster than it falls: the condition is a limit, not a goal.
+        What counts is in how many places something was heard. Laughs and coughs are one place in fifty: a single long one that was lost sent their price to its end, 20, and there it
+        stayed for the rest of the night (De-Noise of 0.3 stopped getting better at minute 40 of 60). So every class begins with ENOUGH places in which exactly as much was lost as is allowed: a few
+        places say little against them. And no price goes beyond 8."""
         if self.allowed is None:
             return
-        slow, quick = (t[2] / t[1].clamp(min=1e-3) / self.allowed.clamp(min=0.002) - 1 for t in (self.running, self.quick))
-        self.price = (self.price * torch.exp(0.15 * slow.clamp(-0.5, 1))).clamp(0.2, 20.0)
+        limit = self.allowed.clamp(min=0.002)
+        slow, quick = ((t[2] + n * limit) / (t[1] + n) / limit - 1 for t, n in ((self.running, self.ENOUGH), (self.quick, self.ENOUGH / 2)))
+        self.price = (self.price * torch.exp(0.15 * slow.clamp(-0.5, 1))).clamp(0.2, 8.0)
         self.push = self.price * (1 + 2 * quick.clamp(0, 1))
 
     def weights(self):
@@ -462,7 +472,7 @@ class Trainer:
 
     def save(self, name="last.pt"):
         t = self.dir / (name + ".tmp")
-        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "settled": self.settled, "weights": self.weights(), "config": self.net.config, "live": self.a.live, "generation": 3,
+        torch.save({"net": self.net.state_dict(), "mean": self.mean.state_dict(), "opt": [o.state_dict() for o in self.opts], "steps": self.steps.state(), "step": self.step, "spent": self.spent, "best": self.best, "settled": self.settled, "weights": self.weights(), "config": self.net.config, "live": self.a.live, "generation": 4,
                     **({"hold": [self.allowed, self.limit, self.price, self.running]} if self.allowed is not None else {}), **({"critic": [self.critic.state_dict(), self.critic.step.state_dict(), self.heard]} if self.critic is not None and name == "last.pt" else {})}, t)
         for wait in (0.2, 1, 5, 20, 60, 0):  # somebody may be reading the old one: a virus scanner, a program that judges it
             try:

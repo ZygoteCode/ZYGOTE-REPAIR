@@ -5,6 +5,8 @@
 #include "DSP/Spectral/Harmonics.h"
 #include "DSP/Spectral/LsaGain.h"
 
+#include <utility>
+
 namespace zygote::repair
 {
 namespace
@@ -22,6 +24,9 @@ void DeBleed::prepare (double, int maxBinsIn)
     prepareNetwork (maxBinsIn);
     maxBins = maxBinsIn;
     const auto n = (std::size_t) maxBins;
+    for (auto* set : { &cameRe, &cameIm })
+        for (auto& v : *set)
+            v.assign (n * (std::size_t) (NetworkModel::kMaxDelay + 1), 0.0f);
     for (auto& c : state)
     {
         for (auto* v : { &c.bleedPower, &c.restPower, &c.tail, &c.ratioDb, &c.gain, &c.clean, &c.bleed })
@@ -40,7 +45,7 @@ void DeBleed::prepare (double, int maxBinsIn)
     members = {};
 }
 
-void DeBleed::configure (const ParamSet&, const SpectralLayout& l) noexcept
+void DeBleed::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 {
     stage.configure (l);
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
@@ -50,6 +55,8 @@ void DeBleed::configure (const ParamSet&, const SpectralLayout& l) noexcept
     map.configure (l.binHz(), bins);
     FramePredictor::Settings path_;
     path_.spacing = (int) std::lround (0.0053333 / l.hopSeconds()); // taps 5.3 ms apart in every layout: 128 ms of path
+    // With as many frames as unknowns a path explains everything, the voice as well. 24 scenes: error -15.4 dB instead of -13.7, and where nothing leaks -53 instead of -34.
+    path_.patience = p.version() >= 4 ? ZR_TUNED (bleedPatience, 0.5) : 0.0;
     path.configure (l, path_);
     if (changed)
         reset();
@@ -78,6 +85,13 @@ void DeBleed::reset() noexcept
     leak.fill (0.0f);
     std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
     refDifference = refSum = 0.0f;
+    cut = mute = closed = still = 0;
+    loudest = loudestHere = 0.0f;
+    beginning.reset();
+    for (auto* set : { &cameRe, &cameIm })
+        for (auto& v : *set)
+            std::fill (v.begin(), v.end(), 0.0f);
+    cameAt = 0;
 }
 
 /** Identifies the path, subtracts the estimated bleed, and leaves the power of the remaining bleed in c.bleed. */
@@ -111,6 +125,7 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
     const float smooth = layout.coefficient (ZR_TUNED (bleedSmooth, 0.020)), decay = layout.coefficient (0.35 / 6.9), rise = (float) (layout.hopSeconds() * 24.0);
     const float quantile = (float) ZR_TUNED (bleedRestQuantile, 0.3);
     const float n2 = (float) norm, settle = layout.coefficient (0.030);
+    float heard = 0.0f, expected = 0.0f;
     for (int c = 0; c < channels; ++c)
     {
         auto& er = estimateRe[(std::size_t) c];
@@ -118,6 +133,7 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
         path.predict (c, er.data(), ei.data());
         // What the microphone does not contain cannot be taken out of it: behind a gate or a cut the path still predicts the
         // bleed. Around every bin the prediction may hold at most twice the power that is there.
+        float sound = 0.0f;
         float* here = work.data();
         float* there = weight.data(); // filled again below before it is used
         for (int k = 0; k < bins; ++k)
@@ -125,6 +141,15 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
             const auto i = (std::size_t) k;
             here[k] = frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k];
             there[k] = er[i] * er[i] + ei[i] * ei[i];
+            sound += here[k];
+            expected += there[k];
+        }
+        heard += sound;
+        if (p.version() >= 4 && sound * n2 < 1.0e-13f) // in digital silence nothing is taken out, not even what a sum in single precision leaves of nothing
+        {
+            std::fill (er.begin(), er.end(), 0.0f);
+            std::fill (ei.begin(), ei.end(), 0.0f);
+            continue;
         }
         constexpr int kSide = 5;
         float a = 0.0f, b = 0.0f;
@@ -147,7 +172,31 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
             ei[(std::size_t) k] *= limit;
         }
     }
-    if (path.updates())
+    // An edit says nothing about the path. Where the recording was cut to silence, or a gate has closed before it came here, the other source goes on in the side-chain, and `nothing arrives` would be
+    // learned: with the weight of a silent frame, which is that of all others together, for minutes. That is what happened until version 0.3. The faint noise of a silent track in front says the same.
+    const float level = 4.0f * heard * n2 / (float) channels, slowly = layout.coefficient (26.0); // 10 dB in a minute
+    const int fade = (int) std::ceil (0.1 / layout.hopSeconds());
+    if (beginning.push (level) && p.version() >= 4)
+    {
+        path.forget();
+        std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
+        cut = fade;
+    }
+    loudestHere = std::max (level, loudestHere * slowly);
+    if (level < std::max (1.0e-12f, 1.0e-6f * loudestHere))
+        cut = ++mute * layout.hopSeconds() > 0.3 ? fade : (layout.size + layout.hop - 1) / layout.hop; // the frames that still hold a part of it, and the fade behind an edit
+    else
+    {
+        mute = 0;
+        cut = std::max (0, cut - 1);
+    }
+    closed = heard < 0.01f * expected ? closed + 1 : 0;
+    // A pause of the side-chain says nothing either: while its line only hisses, the path would be forgotten.
+    const float given = mid + side;
+    loudest = std::max (given, loudest * slowly);
+    still = given <= 1.0e-5f * loudest ? still + 1 : 0;
+    const bool silent = p.version() >= 4 && (cut > 0 || (closed > 0 && closed * layout.hopSeconds() < 20.0) || still * layout.hopSeconds() > 0.13);
+    if (path.updates() && ! silent)
     {
         // Every frame counts with the inverse power of what the path does not explain: silence of the wanted source decides.
         for (int k = 0; k < bins; ++k)
@@ -440,7 +489,7 @@ void DeBleed::weigh (const SpectralFrame& frame, std::array<float, (std::size_t)
 
 /** The network was trained to keep the close, clear source. A voice in a room, or on a telephone, is neither, and would be taken
     for the other one. But here the filter knows whether anything leaks at all, and where: only there the network has a say. */
-void DeBleed::answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noexcept
+void DeBleed::trustWhereItLeaks (const SpectralFrame& frame) noexcept
 {
     weigh (frame, asLeft);
     const float fade = layout.coefficient (ZR_TUNED (leakHold, 0.2));
@@ -453,6 +502,72 @@ void DeBleed::answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noex
         trust[i] = (float) smoothstep (leak[i], ZR_TUNED (leakLow, 0.02), ZR_TUNED (leakHigh, 0.2));
     }
     map.spread (trust.data(), weight.data());
+}
+
+void DeBleed::together (SpectralFrame& frame, double reductionDb, bool filter) noexcept
+{
+    constexpr int kFrames = NetworkModel::kMaxDelay + 1;
+    const bool detector = std::exchange (frame.wantDetector, false);
+    cameAt = (cameAt + 1) % kFrames;
+    const int lag = stage.lag();
+    NeuralStage::Second came;
+    std::array<const float*, kMaxChannels> re {}, im {}; // the microphone at the time of the frame that comes out now
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        const auto place = [this] (std::vector<float>& v, int at) { return v.data() + (std::ptrdiff_t) at * maxBins; };
+        std::copy (frame.re[i], frame.re[i] + bins, place (cameRe[i], cameAt));
+        std::copy (frame.im[i], frame.im[i] + bins, place (cameIm[i], cameAt));
+        came.re[i] = place (cameRe[i], cameAt);
+        came.im[i] = place (cameIm[i], cameAt);
+        re[i] = place (cameRe[i], (cameAt + kFrames - lag) % kFrames);
+        im[i] = place (cameIm[i], (cameAt + kFrames - lag) % kFrames);
+    }
+    if (filter && frame.hasReference)
+    {
+        for (int k = 0; k < NetworkModel::kLow; ++k)
+        {
+            float p = 0.0f;
+            for (std::size_t c = 0; c < kMaxChannels; ++c)
+                p += 0.5f * (frame.refRe[c][k] * frame.refRe[c][k] + frame.refIm[c][k] * frame.refIm[c][k]);
+            sidePower[(std::size_t) k] = p;
+        }
+        came.side = sidePower.data();
+    }
+    // A network that hears the side-chain and what was taken out knows by itself whether anything leaks. The others have to be told; and without a side-chain nothing is known to leak:
+    // then all of it passes, as late as the plan says.
+    const bool doubted = filter && (! stage.hasGuide() || ! frame.hasReference);
+    if (doubted)
+        weigh (frame, asCame);
+    if (filter && frame.hasReference)
+        reference (frame);
+    if (doubted)
+    {
+        if (! frame.hasReference)
+            leak.fill (0.0f);
+        trustWhereItLeaks (frame);
+    }
+    stage.process (frame, 0.0f, &came);
+    frame.wantDetector = detector;
+    const float limit = remains (reductionDb, 40.0), wet = 1.0f - limit;
+    for (int c = 0; c < frame.channels; ++c)
+    {
+        const auto i = (std::size_t) c;
+        const float* xr = stage.originalRe (c);
+        const float* xi = stage.originalIm (c);
+        for (int k = 0; k < bins; ++k)
+        {
+            const float t = doubted ? std::clamp (weight[(std::size_t) k], 0.0f, 1.0f) : 1.0f;
+            frame.re[i][k] = limit * re[i][k] + wet * (xr[k] + t * (frame.re[i][k] - xr[k]));
+            frame.im[i][k] = limit * im[i][k] + wet * (xi[k] + t * (frame.im[i][k] - xi[k]));
+        }
+    }
+    finish (frame, bins, re, im);
+}
+
+void DeBleed::answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noexcept
+{
+    trustWhereItLeaks (frame);
     stage.process (frame, stage.generation() >= 3 ? remains (reductionDb, 40.0) : fastDbToGain ((float) -reductionDb));
     for (int c = 0; c < frame.channels; ++c)
     {
@@ -475,6 +590,8 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     const auto& p = *frame.context->params;
     const int choice = p.choice (Param::BleedModel), channels = frame.channels;
     const bool network = choice >= 3 && stage.ready();
+    if (network && p.version() >= 4)
+        return together (frame, p.get (Param::BleedLeakage), choice == 4);
     if (network && choice == 3)
         return answer (frame, bins, remains (p.get (Param::BleedLeakage), 40.0));
     // With both, the reference comes first and the network cleans what its filter left.
@@ -508,7 +625,7 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     if (model == 0)
     {
         reference (frame);
-        if (frame.wantDetector)
+        if (frame.wantDetector || ZR_TUNED (bleedLinearOnly, 0) > 0.5) // for ML/zygote_ml/pairs.py
             return;
     }
 

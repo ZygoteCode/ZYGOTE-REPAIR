@@ -118,7 +118,7 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
         return;
     const std::array<Pair*, kWays> pairs { used, again };
     const std::size_t ways = again != nullptr ? kWays : 1;
-    const bool two = hasAid() && second != nullptr && ! secondRe[0].empty();
+    const bool two = hasAid() && second != nullptr && ! secondRe[0].empty(), told = second != nullptr && (*used)[0].get()->hasGuide();
     const int bins = layout.bins;
     at = (at + 1) % kHistory;
     for (int c = 0; c < frame.channels; ++c)
@@ -140,10 +140,12 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
     else if (twins && hearRe[0] != nullptr)
     {
         const auto same = [bins] (const std::array<const float*, kMaxChannels>& v) { return std::equal (v[0], v[0] + bins, v[1]); };
-        if (! same (hearRe) || ! same (hearIm) || (two && (! same (second->re) || ! same (second->im))))
+        if (! same (hearRe) || ! same (hearIm) || ((two || told) && (! same (second->re) || ! same (second->im))))
             part();
     }
-    const bool both = apart && ! twins;
+    const bool both = apart && ! twins, careful = frame.context != nullptr && frame.context->params != nullptr && frame.context->params->version() >= 4;
+    for (auto& f : features)
+        f.setCareful (careful);
     if (hearRe[0] != nullptr)
         for (std::size_t d = 0; d < (both ? 2u : 1u); ++d)
         {
@@ -159,7 +161,11 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                 re = midRe.data();
                 im = midIm.data();
             }
-            if (features[d].push (re, im))
+            const bool step = features[d].push (re, im);
+            if (features[d].begins()) // the faint noise of a silent track was no recording
+                for (std::size_t w = 0; w < ways; ++w)
+                    (*pairs[w])[d].forget();
+            if (step)
             {
                 if (two)
                 {
@@ -176,6 +182,18 @@ void NeuralStage::process (SpectralFrame& frame, float limit, const Second* seco
                         b = midIm.data();
                     }
                     features[d].addFurther (0, a, b);
+                }
+                if (told)
+                {
+                    static constexpr std::array<float, (std::size_t) NetworkModel::kLow> kSilence {};
+                    std::array<float, (std::size_t) NetworkModel::kLow> gone;
+                    const bool middle = frame.channels == 2 && ! apart;
+                    for (int k = 0; k < NetworkModel::kLow; ++k)
+                    {
+                        const float x = (middle ? 0.5f * (second->re[0][k] + second->re[1][k]) : second->re[d][k]) - re[k], y = (middle ? 0.5f * (second->im[0][k] + second->im[1][k]) : second->im[d][k]) - im[k];
+                        gone[(std::size_t) k] = x * x + y * y;
+                    }
+                    features[d].addGuides (second->side != nullptr ? second->side : kSilence.data(), gone.data());
                 }
                 for (std::size_t w = 0; w < ways; ++w)
                 {

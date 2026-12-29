@@ -62,3 +62,44 @@ ventole, tastiere, porte, sedie, fotocopiatrici e rumori sintetici stazionari. I
 | vento | 4–12 | +0.4, +0.02, +0.003 | +14.4, +1.03, +0.022 | +12.7, +0.87, +0.025 |
 | rosa, molto forte | 6–12 | +6.2, +0.66, +0.022 | +8.4, +0.84, +0.121 | +8.5, +0.96, +0.120 |
 | **media** | | +6.1, +0.61, +0.006 | +10.3, +0.96, +0.038 | +10.2, +1.07, +0.039 |
+
+## Schiocchi e respiri di persone vere (dalla 0.4)
+
+Dialoghi dell'HCRC Map Task Corpus: due persone che parlano fra loro, schiocchi e respiri segnati a mano da altri. Otto parlanti non sono serviti ad addestrare niente. *Dal 6 dB*, *dal 10 dB*: quanti sono scesi di almeno tanto.
+
+| 183 schiocchi delle labbra | 0.3 *Balanced* | 0.3 *Live* | 0.4 *Balanced* | 0.4 *Live* |
+|---|---|---|---|---|
+| dal 6 dB | 34 % | – | **79 %** | 72 % |
+| dal 10 dB | 21 % | 2 % | **74 %** | 66 % |
+| parole toccate al minuto | 107 | – | **19** | 21 |
+| schiocco sopra il tono della stanza, prima 34 dB | – | – | 11 dB | – |
+
+| 109 respiri, riduzione fino a 40 dB | 0.3 *Balanced* | 0.4 *Balanced* | 0.4 *Studio* | 0.3 *Live* | 0.4 *Live* |
+|---|---|---|---|---|---|
+| dal 6 dB | 51 % | **75 %** | 80 % | 29 % | 50 % |
+| ne resta sopra la stanza, prima 23 dB | 15 dB | **8 dB** | 4 dB | 19 dB | 15 dB |
+| inizi di parola scesi di 6 dB | 8,6 % | **5,1 %** | – | 7,5 % | 3,9 % |
+
+I click calcolati, su cui era tarata la 0.3, vanno come prima: nelle pause 93 % (94), 10–20 dB sotto la voce 84 % (77). Sotto una parola non si toglie niente, in nessuna versione.
+
+## Riprese tagliate (dalla 0.4)
+
+Le registrazioni di prova cominciano con la voce e non si fermano mai. Le tracce no: c'è silenzio davanti, pezzi tolti, un gate. Quanto resta del rientro dietro il filtro di De-Bleed (sei canzoni attraverso una stanza calcolata, 12 dB sotto la voce; mediana, dB; 0 = non ha tolto niente):
+
+| La stessa ripresa | 0.3 | 0.4 |
+|---|---|---|
+| com'è, dopo 5 s | −20,4 | **−26,9** |
+| dieci secondi di silenzio davanti, dopo 1 s | 0,0 | **−26,8** |
+| lo stesso con dissolvenza di 80 ms, o con dither a −96 dBFS | 0,0 | **−26,8** |
+| dieci secondi tagliati a metà, dopo 1 s | 0,0 | **−25,4** |
+| gate davanti al plug-in, dopo 15 s | 0,0 | **−8,9** |
+| la side-chain entra al decimo secondo, dopo 1 s | −20,2 | **−25,8** |
+
+Otto secondi di fruscio davanti alla ripresa; errore contro la voce pulita nel sesto secondo (dB, più basso è meglio; otto registrazioni):
+
+| Rete, *Balanced* | niente davanti | −96 dBFS: 0.3 | −96 dBFS: 0.4 |
+|---|---|---|---|
+| De-Wind, raffiche vere | −22,3 | −12,5 | **−22,3** |
+| De-Noise | −32,3 | −30,1 | **−32,3** |
+
+De-Reverb, De-Clip e De-Plosive dietro un silenzio, un taglio o un gate fanno quello che fanno senza, entro 1 dB nella media (dove il taglio cade dentro una parola il bordo passa per una P); Mouth De-Click entro 3 dB, su errori che stanno 40 dB sotto la voce. De-Breath in una traccia con le pause a silenzio abbassa di 10 dB il 60 % dei respiri veri (51 % prima della regola, 48 % sulla ripresa intera).

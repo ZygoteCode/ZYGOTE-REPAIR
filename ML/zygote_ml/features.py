@@ -102,6 +102,20 @@ class Front:
         m = self.loudness = torch.cummax(loud + fall, 1).values - fall
         return (L - m) / 1.5, torch.clamp((L - self.under(L)) / 1.5, 0, 4)
 
+    def guide(self, X, low):
+        """The lowest bins of another signal, which tells where the unwanted source sounds: level against its own running loudness, since nobody knows how loud a side-chain comes in. That
+        loudness is never taken for less than 1e-8: of a side-chain that is silent nothing stands out."""
+        P = (X.real ** 2 + X.imag ** 2)[:, :, :low] / (SIZE * SIZE)
+        fall = (0.25 * STEP * torch.arange(P.shape[1], device=P.device))[None, :, None]
+        loud = torch.log10(exponential(P.mean(2, keepdim=True), self.short) + 1e-12)
+        m = (torch.cummax(loud + fall, 1).values - fall).clamp(min=-8.0)
+        return ((torch.log10(P + 1e-12) - m) / 1.5).clamp(-4, 2)
+
+    def taken(self, X, low):
+        """The lowest bins of what a filter has taken out of the recording before the network heard it: level on the scale of the recording's own (features() has to have heard it). What is
+        left of an echo goes with what was taken."""
+        return ((torch.log10((X.real ** 2 + X.imag ** 2)[:, :, :low] / (SIZE * SIZE) + 1e-12) - self.loudness) / 1.5).clamp(min=-6)
+
     @staticmethod
     def under(L):
         """The running floor of levels, batch x frames x any."""

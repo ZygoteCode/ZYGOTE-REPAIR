@@ -4,6 +4,7 @@
 #include "DSP/Modules/MouthModel.h"
 #include "DSP/Modules/MouthSmack.h"
 #include "DSP/Modules/MouthWhere.h"
+#include "DSP/Zyda/Engine/ZNSE/Models/NeuralModels.h"
 #include "Parameters/ParameterHelp.h"
 #include "Parameters/ParameterLayout.h"
 
@@ -133,7 +134,7 @@ void ModelsView::rebuild()
     for (auto& r : rows) // the engine takes the network of Balanced where Studio has none of its own
         if (auto& studio = r.cells[(std::size_t) Place::Studio]; ! studio.there && r.cells[(std::size_t) Place::Balanced].there)
             studio.text = "as Balanced";
-    const auto add = [this] (ModuleId m, const char* what, int inLive, int elsewhere, bool always, const char* text) {
+    const auto add = [this] (ModuleId m, const char* what, int inLive, int elsewhere, bool always, const juce::String& text) {
         Row r;
         r.name = juce::String (repair::moduleName (m)) + ", " + what;
         r.colour = colourOf (m);
@@ -161,6 +162,10 @@ void ModelsView::rebuild()
     add (ModuleId::MouthDeClick, "detector", kMouth, kMouth, true,
          "Z-MouthNet v1, part of the module, used by the engine Neural, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the module makes them quieter.\nTrained on voices of VCTK and TSP with synthetic mouth clicks and "
          "short pieces of Freesound recordings (CC0).");
+    add (ModuleId::DeEss, "sibilants", (int) (2 * dsp::models::kLiveNetWords), (int) (2 * dsp::models::kLiveNetWords), false, // two weights in a word
+         "The live network of ZYGOTE DEESS 0.6.0, part of the module, for Detector: Neural, the same for every quality. Says within milliseconds that an S has begun and how loud all of it will be, so that its beginning is treated like the rest. Detector: Studio asks a second one with "
+             + amount ((int) (2 * dsp::models::kStudioNetWords))
+             + " weights, which hears every S to its end; Classic is the small classifier of versions 0.1 to 0.3.\nTrained by that project on the band levels, not the sound, of PTDB-TUG (ODbL 1.0), VocalSet, VCTK (CC BY 4.0), TSP, LibriVox and CC0 noises.");
     select (juce::jlimit (0, (int) rows.size() - 1, row), place);
     resized();
 }

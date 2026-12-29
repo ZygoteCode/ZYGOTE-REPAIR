@@ -34,9 +34,9 @@ struct EssCurve
     [[nodiscard]] bool sibilant (double highDb, double bodyDb) const noexcept { return highDb - bodyDb > gate - 3.0; }
 };
 
-/** Z-DEESS on the time signal. Leveler and Adaptive run the sibilance engine of ZYGOTE DEESS (Zyda/): a small network
-    trained on real speech tells sibilants from f, t, breaths and vowels; the leveler then gives every sibilant one
-    gain. Wide and Split: look-ahead gain or dynamic shelf / bell. Between two sibilants the output is the delayed
+/** Z-DEESS on the time signal. Leveler and Adaptive run the sibilance engine of ZYGOTE DEESS (Zyda/): a network
+    trained on real speech tells sibilants from f, t, breaths and vowels and, since version 0.4, says within milliseconds how loud the whole
+    sibilant will be; the leveler then gives every sibilant one gain. Wide and Split: look-ahead gain or dynamic shelf / bell. Between two sibilants the output is the delayed
     input, bit for bit. */
 class DeEss final : public TimeModule
 {

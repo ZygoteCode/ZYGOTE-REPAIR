@@ -479,6 +479,28 @@ Con side-chain attiva ma nessuna rientranza il segnale cambia di meno di −38 d
 **Residuo.** Rapporto fra resto e stima come *quantile basso nel tempo* (la sorgente voluta può solo aumentarlo), più una coda
 che decade; guadagno log-spettrale.
 
+**La rete ha due guide (dalla 0.4) [originale nella forma].** Un filtro toglie ciò che *segue linearmente* dalla side-chain. Quanto è? In 18 riprese vere di chi canta accanto alla propria chitarra, il filtro migliore possibile (24 frame per bin, minimi quadrati a posteriori sulle sole pause del canto) lascia −5 dB nella mediana, fra −2 e −12: il pick-up sente le corde, il
+microfono ciò che ne fa la cassa, e ogni corda in modo diverso. Il resto tocca alla rete, che fino alla 0.3 riceveva il residuo del filtro senza averne mai visto uno in addestramento, e senza sapere nulla della side-chain. Ora, con $E=Y-\hat h^HR$ il residuo, sente per ogni bin $k<128$ anche
+
+$$ a_k=\tfrac1{1{,}5}\bigl(\log_{10}|R_k|^2-\ell_R\bigr),\qquad b_k=\tfrac1{1{,}5}\bigl(\log_{10}|Y_k-E_k|^2-\ell_E\bigr), $$
+
+con $\ell_R$ e $\ell_E$ il volume corrente della side-chain e della registrazione (media di 150 ms, in calo di 2,5 dB al secondo al più; $\ell_R\ge-8$, così da una side-chain muta non spicca nulla). $a$ dice dove suona l'altro, $b$ quanto ne è già uscito: ciò che ne resta va di pari passo.
+
+**Che cosa non dice niente del percorso (dalla 0.4).** Ogni frame pesa $1/P$, con $P$ la potenza di ciò che il filtro non spiega: decidono le pause della voce, ed è ciò che si vuole. Ma se la traccia è stata *tagliata a silenzio* mentre la side-chain suona, $Y=0$ con $R\ne0$ vuol dire "non arriva niente" con peso $10^{15}$: contro i $10^{10}$ di una pausa
+vera e una memoria di 10 s servono due minuti per dimenticarlo. Fino alla 0.3 il filtro dopo un taglio, un attacco in ritardo o un gate non toglieva più nulla (0,0 dB in sei scene su sei). Ora non si impara:
+
+- dove il microfono tace (60 dB sotto il suo massimo recente), né finché la finestra ne contiene ancora una parte, e per 100 ms dopo un silenzio più lungo di 0,3 s: la dissolvenza di un taglio;
+- dove il microfono ha 20 dB meno di quanto il percorso predice, per 20 s al più: è un gate, non un'altra strada;
+- dove la side-chain tace da più di 130 ms (50 dB sotto il suo massimo recente): altrimenti il percorso si dimentica, e quando torna si ricomincia da capo.
+
+E ciò che si è imparato dal fruscio di una traccia muta davanti alla ripresa si dimentica quando la ripresa comincia (fino a un attimo prima tutto sotto −60 dBFS, e ora 20 dB di più). Dopo dieci secondi di silenzio restano −26,7 dB del rientro (0,0 nella 0.3), dopo un taglio a metà −25,4, dietro un gate −8,9; senza tagli −26,9.
+
+**Nessuno si fida di un filtro prima del tempo (dalla 0.4).** Con tanti frame quante incognite un filtro spiega qualunque cosa, anche la voce; il test F, che divide per i gradi di libertà rimasti, lì non ne ha. La fiducia ora cresce da 0 a 1 fra $n$ e $1{,}5\,n$ frame indipendenti (24 incognite sotto i 3 kHz: fra 0,3 e 0,46 s dall'inizio). Su 24 registrazioni l'errore dell'intera
+ripresa scende da −13,7 a −15,4 dB; su voci accanto a cui non rientra niente da −34 a −53 dB.
+
+L'addestramento passa dal motore vero, side-chain compresa. Le scene imitano il pick-up con un guadagno e un angolo casuali ogni 100 Hz e ogni pochi decimi di secondo; più sorgenti insieme, di cui la side-chain ne sente solo alcune; un percorso che cambia (chi canta muove la testa) e un altoparlante che distorce. Tre scene su dieci sono senza side-chain: allora la rete
+distingue da sola vicino e lontano. Un quarto non contiene alcun rientro.
+
 **Profilo appreso.** Fino a 12 spettri raccolti mentre si sente solo il rientro (somiglianza di Bhattacharyya). In uso, il
 livello è un quantile del rapporto fra bande e spettro: alto se il frame *somiglia* a uno spettro appreso, basso se sopra
 c'è altro.
@@ -552,6 +574,13 @@ Quote $m$ fra 0,5 e 1 cambiano l'errore di 0,1 dB. Su 14 voci in sette stanze mi
 conviene lasciarla scendere (18 dB: PESQ +0,89; 30 dB: +1,04; 40 dB: +1,06), il DSP non arriva comunque a 18.
 
 
+**Il volume resta quello (dalla 0.4).** Tolta la stanza, una voce a due metri dal microfono esce circa 5 dB più piano: la stanza era parte del suo volume. *Keep Level* misura fra 200 Hz e 8 kHz la potenza che entra, $E$, e quella che esce, $U$, solo nei frame in cui l'uscita sta entro 20 dB dal suo momento più forte (qualcuno parla),
+con una media di tre secondi, e restituisce
+
+$$ g=\operatorname{clip}\bigl(\sqrt{E/U},\;1,\;2{,}82\bigr), $$
+
+cioè da 0 a 9 dB, uguali su tutta la banda e su tutti i canali. Non abbassa mai. $g$ si muove in 0,4 s e segue medie lente: è un volume, non un compressore. Il prezzo è onesto e va detto: anche il fondo che resta sale di altrettanto.
+
 ## 10. Mouth De-Click
 
 Un click di bocca è un'esplosione di pochi millisecondi sopra 1 kHz che **si riprende tutta la sua salita [originale]**: dopo,
@@ -596,6 +625,29 @@ niente. Succedeva dopo lo scoppio di una T: preso lo scoppio per voce, dove c'er
 | **0.3** | **−20,7 dB (89 %)** | **−14,0 dB (74 %)** | −2,5 dB (18 %) | **−42,6 dB** |
 
 *Un errore da ricordare*: lo strumento di taratura guardava solo sopra 1 kHz, dove gli schiocchi stanno. Il tonfo di cui sopra stava sotto, e la tabella non lo vedeva. Il danno alla voce si misura su tutta la banda.
+
+**Schiocchi interi (dalla 0.4, predefinito) [originale nella forma].** Fino alla 0.3 il modulo era misurato su schiocchi calcolati. Su 229 schiocchi di labbra segnati a mano da altri, di persone che dialogano (HCRC Map Task Corpus), ne abbassava di 10 dB 26 su 100, e toccava le parole cento volte al minuto.
+Uno schiocco vero non è un click: dura 74 ms nella mediana, ha due o più scoppi, e quasi sempre finisce dentro il respiro che segue. Non c'è niente da ricostruire campione per campione: finché dura, ogni banda scende al livello che ha la stanza quando nessuno fa rumore.
+
+*Quando*: Z-SmackNet (37 489 pesi, `ML/zygote_ml/smack.py`). Ogni 2,7 ms riceve, di nove bande fino a 9 kHz, il livello più alto e quello medio di quattro frame; sei strati da 48 unità ricordano 340 ms e guardano avanti 16 ms (5 in Live). Ha imparato da 48 persone: gli schiocchi segnati a mano, più quelli che una prima rete
+ha trovato accanto e che a guardarli erano veri (chi segnava ne ha saltati molti). Metà della perdita chiedeva di riconoscere *l'evento*, e la rete si accontentava dello scoppio più forte: ora otto decimi chiedono *tutti* i suoi frame. Su persone mai sentite trova l'82 % degli schiocchi con un falso al minuto, il 90 % con due.
+
+*Quanto*: sia $o$ la sicurezza (logaritmo del rapporto di probabilità) e $\theta$ la soglia. Uno schiocco comincia quando $o>\theta$ e finisce quando $o<\theta-4$: fra due scoppi la rete esita. Finché dura, la banda $b$ scende al livello
+
+$$ L_b^\ast=\max\bigl(N_b+2{,}5\;\text{dB},\;\;P_b-200\,\tfrac{\text{dB}}{\text{s}}\,(t-t_0)\bigr), $$
+
+con $N_b$ il più quieto fra i tratti di 21 ms degli ultimi quattro secondi e $P_b$ il livello subito prima dell'inizio $t_0$: dopo una parola lo schiocco sta sulla sua coda, e la coda deve finire da sola. Sotto una voce che continua $P_b$ resta fermo. $N_b$ vuole medie a finestra netta: con una media esponenziale il livello non
+scendeva mai alla stanza nella pausa fra due parole, e in Live restava un residuo 24 dB sopra.
+
+*Il click breve* (fino a 10 ms) si ricostruisce come prima. Quello che è più lungo, ma che la prima rete riconosce e la seconda no, segue la via degli schiocchi. La rete grande della 0.2 esce dal modulo, e con lei 8 ms: 24 ms, in Live 14.
+
+| 183 schiocchi di 16 persone mai sentite, 11 minuti | calano di 6 dB | di 10 dB | cambiamento mediano | parole toccate al minuto |
+|---|---|---|---|---|
+| 0.3 | 34 % | 21 % | 2,3 dB | 107 |
+| **0.4** | **79 %** | **74 %** | **23,3 dB** | **19** |
+| **0.4, Live** (0.3: 2 % di 10 dB) | **72 %** | **66 %** | 20,0 dB | 21 |
+
+Sui 638 schiocchi calcolati delle scene fisse nelle pause va come prima (93 % contro 94 %), da 10 a 20 dB sopra la voce meglio (84 % contro 77), in Live molto meglio (nelle pause 94 % contro 66).
 
 **Neural Repair nella 0.2.** Una rete grande dice com'era la voce senza il click, e con quale probabilità $p$ in quel frame ce n'è uno. Si toglie la differenza fra registrazione e risposta, per una quota che dipende da $p$. In una stanza un click
 arriva spalmato e la rete non è mai sicura: una soglia a metà ($p=0{,}5$) la fermava quasi sempre. Ma *quanto* togliere lo dice già la risposta; $p$ serve solo a sapere dove non deve cambiare nulla. La soglia sta quindi sulla scala delle probabilità relative,
@@ -684,6 +736,22 @@ di 8 dB è cominciato un altro suono. E l'analisi riconosce una voce 30-60 ms do
 **Una nota tenuta non è un respiro (dalla 0.3).** La rete ha imparato da chi parla, e prendeva per respiri note piane e soffiate di chi canta: fra le voci cantate senza alcun respiro aggiunto, tratti con un'altezza stabile per 200 ms e più. Nei respiri veri l'altezza, se l'analisi ne vede una, dura 20 ms. Dove la periodicità sta
 sopra 0,6 per più di 50 ms c'è una voce, dal primo di quei frame in poi, qualunque cosa dica la rete. Pezzi di canto abbassati di più di 2 dB: 0,62 % nella 0.2.1, 0,93 senza la regola, **0,25** con. (24 voci; i respiri veri scendono quanto prima. Un caso costruito a mano non inganna la rete, quindi la regola non ha un
 test automatico: la misura si rifà con le voci.)
+
+**Persone vere (dalla 0.4).** Fin qui i respiri dell'addestramento erano aggiunti alle voci, o trovati da una rete precedente. Su 150 respiri segnati a mano da altri ne scendeva di 6 dB uno su tre. Ora un terzo di ciò che la rete sente sono 48 persone che dialogano e 10 che cantano, con 12 280 respiri segnati a mano; le unità
+raddoppiano (48 e 96). Trovati con l'1 % di falsi: 65 % invece di 11 % su persone mai sentite, 72 % invece di 64 % nel primo secondo, 80 % come prima nel vecchio esame.
+
+*Fuori si soffia più forte di quanto si credesse*: un'espirazione vera sta 11 dB sotto la voce nella mediana, proprio dove la regola "forte come la voce non è un respiro" cominciava a dubitare. Le sue quattro soglie salgono di 6 dB.
+
+*Un respiro si misura dove si sente* **[originale]**. Il livello del respiro e quello della stanza erano misurati su tutto lo spettro. Ma il rombo di una stanza può essere forte quanto un respiro che, sopra 300 Hz, spicca di 20 dB: allora non c'era quasi nulla da togliere. Ora tutti e due si misurano da 300 Hz in su.
+
+| 109 respiri veri, 12 dB o più sopra la stanza | calano di 6 dB | di 10 dB | quanto resta sopra la stanza (prima: 23 dB) | inizi di parola abbassati di 6 dB |
+|---|---|---|---|---|
+| 0.3 | 51 % | 30 % | 15 dB | 8,6 % |
+| **0.4** | **75 %** | **61 %** | **8 dB** | **5,1 %** |
+| 0.3, Studio | 53 % | 41 % | 13 dB | |
+| **0.4, Studio** | **80 %** | **72 %** | **4 dB** | 3,6 % |
+| 0.3, Live | 29 % | 12 % | 19 dB | 7,5 % |
+| **0.4, Live** | **50 %** | **33 %** | 15 dB | **3,9 %** |
 
 **Trattarlo.** Un respiro è un evento, non un frame: più lungo di una consonante e più corto di un passaggio di rumore. La durata
 richiesta si accorcia quanto più la rete è sicura. Prima della conferma la riduzione cresce con il quadrato del tempo

@@ -408,7 +408,7 @@ def join():
                 continue
             rows.append(q)
             heard = f"estimated vote of listeners {q['vote'][0]:.1f} before, {q['vote'][1]:.1f} after (of 5), " if q.get("vote") else f"quality (PESQ) {q['pesq']:+.2f}, "
-            presets.append({"schema": "zygote-repair-preset", "schemaVersion": 2, "name": q["name"], "category": q["category"], "description": q["description"], "intendedSource": q["situation"],
+            presets.append({"schema": "zygote-repair-preset", "schemaVersion": 3, "name": q["name"], "category": q["category"], "description": q["description"], "intendedSource": q["situation"],
                             "expectedBehavior": f"On four recordings of this kind that were not used to find the settings: {heard}{abs(q['error']):.1f} dB {'closer to' if q['error'] >= 0 else 'further from'} the clean voice. Latency {q['latencyMs']:.0f} ms at 48 kHz.",
                             "limitations": q["limitations"], "author": "ZYGOTE REPAIR", "version": "1.0.0", "parameters": q["parameters"]})
     (OUT / "factory.json").write_text(json.dumps({"schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": presets}, indent=1), encoding="utf-8")

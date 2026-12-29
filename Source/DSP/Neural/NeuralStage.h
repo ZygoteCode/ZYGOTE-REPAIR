@@ -54,10 +54,13 @@ public:
     struct Second
     {
         std::array<const float*, kMaxChannels> re { nullptr, nullptr }, im { nullptr, nullptr };
+        const float* side = nullptr; // power of the lowest 128 bins of the side-chain, for a network that hears it (NetworkModel::hasGuide); to that one re and im are the recording before the filter
     };
     void process (SpectralFrame& frame, float limit, const Second* second = nullptr) noexcept;
     /** The delay of process() alone: gives back the frame it would have answered, as it came. The network hears nothing meanwhile. */
     void pass (SpectralFrame& frame) noexcept;
+    /** The network that works now hears the side-chain, and what was taken out before it. */
+    [[nodiscard]] bool hasGuide() const noexcept { return used != nullptr && (*used)[0].get()->hasGuide(); }
     /** The network that works now hears two versions. */
     [[nodiscard]] bool hasAid() const noexcept { return used != nullptr && (*used)[0].get()->hasAid(); }
 

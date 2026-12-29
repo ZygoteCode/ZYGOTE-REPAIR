@@ -171,7 +171,8 @@ void DeBreath::reset() noexcept
     confirmed = rejected = false;
     wantedDb = 0.0f;
     quietest.fill (kUnknown);
-    second = inSecond = whole = 0;
+    second = inSecond = whole = silent = 0;
+    sinceCut = sinceEarlier = 1 << 20;
     levels.fill (0.0);
     past.fill (-120.0f);
     for (auto& l : line)
@@ -195,7 +196,7 @@ int DeBreath::configure (const ParamSet& p, Quality q, int freeLookahead) noexce
 /** The shared analysis takes the quietest moment of the last 1.6 seconds for the noise. Where somebody goes on talking in a room, that is
     the tail of the last word, as loud as a breath, and nothing of the breath would be lowered. The lowest of these values over eight
     seconds has seen a pause. */
-double DeBreath::roomLevel (const VoiceFrame& v, double level, bool today) noexcept
+double DeBreath::roomLevel (const VoiceFrame& v, double level, int version) noexcept
 {
     if (++inSecond >= (int) (fs / hop))
     {
@@ -203,11 +204,11 @@ double DeBreath::roomLevel (const VoiceFrame& v, double level, bool today) noexc
         second = (second + 1) % (int) quietest.size();
         quietest[(std::size_t) second] = kUnknown;
     }
-    if (today)
+    if (version >= 3)
     {
         // The frames at the beginning of a recording hold what was before it, nothing: the noise of the shared analysis was 12 dB too low for the first eight seconds, and a breath
         // that goes down to such a level leaves a hole. The quietest 43 ms, of whole frames only.
-        const bool sounds = v.levelDb > -110.0f;
+        const bool sounds = v.levelDb > (version >= 4 ? v.silenceDb() : -110.0f);
         whole = sounds ? whole + 1 : 0;
         levels[(std::size_t) (whole & 7)] = dbToPower (level);
         if (whole >= 14)
@@ -218,6 +219,18 @@ double DeBreath::roomLevel (const VoiceFrame& v, double level, bool today) noexc
             quietest[(std::size_t) second] = std::min (quietest[(std::size_t) second], (float) (powerToDb (sum / 8.0) + ZR_TUNED (brBias, 1.0)));
         }
         const float lowest = *std::min_element (quietest.begin(), quietest.end());
+        if (version >= 4)
+        {
+            // Where pauses were cut to silence, silence is the room: more than one of them within eight seconds, or nothing else yet.
+            const int memory = (int) (8.0 * fs / hop);
+            silent = sounds ? 0 : silent + 1;
+            if (silent == 8) // 43 ms
+                sinceEarlier = sinceCut;
+            sinceCut = silent >= 8 ? 0 : std::min (sinceCut + 1, memory);
+            sinceEarlier = std::min (sinceEarlier + 1, memory);
+            if (sinceCut < memory && (lowest >= kUnknown || (sinceEarlier < memory && ZR_TUNED (brCut, 1.0) > 0.5)))
+                return (double) v.silenceDb();
+        }
         return lowest < kUnknown ? (double) lowest : std::min (v.noiseDb, (float) level);
     }
     if (v.noiseDb > -110.0f && decided > 40) // no digital silence, and not before the analysis has settled
@@ -297,7 +310,7 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
     plan[(std::size_t) (frame & (kFrames - 1))] = 0.0f;
     const bool heard = p.version() >= 4;
     const double height = heard ? audible (v.bandDb) : (double) v.levelDb, floor = heard ? audible (v.bandFloorDb) : (double) v.noiseDb; // of this frame, and of the noise in it
-    const double room = p.version() == 1 ? (double) v.noiseDb : roomLevel (v, height, p.version() >= 3);
+    const double room = p.version() == 1 ? (double) v.noiseDb : roomLevel (v, height, p.version());
     above[(std::size_t) (frame & (kFrames - 1))] = (float) std::clamp (height - room, 0.0, 60.0);
 
     // Nearly as loud as the voice is an S; for a breath it is taken only when the network has no doubt. As loud as the voice it is never one.
@@ -435,9 +448,9 @@ void DeBreath::decide (const VoiceFrame& v, double probability, std::int64_t fra
 }
 
 /** Keeps the last third of a second of undisturbed room tone. */
-void DeBreath::captureRoomTone (const float* const* x, int channels, const VoiceFrame& v) noexcept
+void DeBreath::captureRoomTone (const float* const* x, int channels, const VoiceFrame& v, float leastDb) noexcept
 {
-    const bool room = v.snrDb < 5.0f && v.voicing < 0.3f && v.breath < 0.1f && v.levelDb > -110.0f;
+    const bool room = v.snrDb < 5.0f && v.voicing < 0.3f && v.breath < 0.1f && v.levelDb > leastDb;
     quiet = room ? quiet + 1 : 0;
     // The current frame reaches 1.5 hops back; only the inside of a longer quiet stretch is used.
     if (quiet < 6)
@@ -502,7 +515,7 @@ void DeBreath::process (float* const* x, int channels, int n, const ModuleContex
             {
                 for (int c = 0; c < channels; ++c)
                     source[(std::size_t) c] = line[(std::size_t) c].data() + from;
-                captureRoomTone (source.data(), channels, v);
+                captureRoomTone (source.data(), channels, v, p.version() >= 4 ? v.silenceDb() : -110.0f);
             }
         }
     }

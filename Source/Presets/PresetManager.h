@@ -9,7 +9,7 @@ namespace zygote::presets
 /** Versioned, human-readable preset files (docs/ARCHITECTURE.md section 7).
 
     {
-      "schema": "zygote-repair-preset", "schemaVersion": 2,
+      "schema": "zygote-repair-preset", "schemaVersion": 3,
       "name": "...", "category": "...", "description": "...", "intendedSource": "...",
       "expectedBehavior": "...", "limitations": "...", "author": "...", "version": "1.0.0",
       "parameters": { "<parameter id>": <value in the parameter's natural unit>, "mode": "<Mode name>" }
@@ -29,7 +29,7 @@ struct PresetInfo
 };
 
 inline constexpr const char* kSchemaName = "zygote-repair-preset";
-inline constexpr int kSchemaVersion = 2;
+inline constexpr int kSchemaVersion = 3;
 /** Bundle: { "schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": [ <preset>, ... ] },
     file extension .zgbundle. */
 inline constexpr const char* kBundleSchemaName = "zygote-repair-bundle";

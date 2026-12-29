@@ -1,6 +1,7 @@
 """Impulse responses for training: measured rooms from the collections in ML/data/rooms and ML/data/motus, and rooms computed here.
 
-    python -m zygote_ml.rooms [count]        writes ML/cache/rooms.<split>.npy (half precision, 1.4 s, direct sound at sample 48) and .json
+    python -m zygote_ml.rooms [count]        writes ML/cache/spaces.<split>.npy (half precision, 1.4 s, direct sound at sample 48) and .json
+    python -m zygote_ml.rooms add            adds the 43 rooms measured for release 0.4 to those files (OK5, TU Ilmenau, K-West) and leaves the others as they are
 
 Computed rooms: image sources of a rectangular room (Allen & Berkley 1979) in seven frequency bands for the first part, then noise
 with the decay of every band, then the lows of a measured room (grounded). The ACE rooms are used for the final figures only and never read here."""
@@ -119,6 +120,52 @@ def measured():
         yield "motus", "motus", x[:, share(p.name, x.shape[1])], fs
 
 
+# Whole rooms that no network ever learns from: the figures of 0.4 are measured in them. And those that decide when a training is good.
+FINAL = {"kitchen_akulab", "toilet_second_floor", "stairway_aku_third_floor", "lounge_second_floor", "office_third_floor", "cyclops_meeting_room", "H1520a", "H3523", "K-HS2"}
+VALID = {"corridor_second_floor_2", "mermaid_meeting_room", "H2509"}
+
+
+def newly():
+    """(collection, room, response), of release 0.4: 25 rooms of Aalto University (OK5), 17 of TU Ilmenau, and a place between a hall and the open air. Of the arrays two capsules: they are
+    a few centimetres apart."""
+    import h5py
+    from scipy.io import loadmat
+    for p in sorted((DATA / "ok5").rglob("*.sofa")):
+        with h5py.File(p, "r") as f:
+            for m in range(f["Data.IR"].shape[0]):
+                for c in (0, 3):
+                    yield "ok5", p.stem, f["Data.IR"][m, c], 48000
+    for p in sorted((DATA / "ilmenau").rglob("*.mat")):
+        r = loadmat(p)["recordings"][0, 0]
+        for c in (0, 3):
+            yield "ilmenau", p.stem.split("_")[0], r["ir"][:, c], int(np.ravel(r["fs"])[0])
+    for p in sorted((DATA / "iot").rglob("*.sofa")):
+        with h5py.File(p, "r") as f:
+            for m in range(f["Data.IR"].shape[0]):
+                for c in (0, 3):
+                    yield "kwest", "hall" if int(p.stem[:2]) < 20 else "outside", f["Data.IR"][m, c], int(f["Data.SamplingRate"][0])
+
+
+def add():
+    out = {"train": [], "valid": [], "final": []}
+    for collection, room, h, fs in newly():
+        h = trimmed(h, fs)
+        if h is None or (h[:LEAD + 120].astype(float) ** 2).sum() < 0.1 * (h[LEAD + 120:].astype(float) ** 2).sum():
+            continue  # ten decibels more room than voice: nobody records like that
+        out["final" if room in FINAL else "valid" if room in VALID else "train"].append((h.astype(np.float16), f"{collection}:{room}"))
+    for split, new in out.items():
+        path, note = CACHE / f"spaces.{split}.npy", CACHE / f"spaces.{split}.json"
+        old = np.load(path) if path.exists() else np.zeros((0, LENGTH), np.float16)
+        names = json.loads(note.read_text())["names"] if note.exists() else []
+        keep = [i for i, n in enumerate(names) if n.split(":")[0] not in ("ok5", "ilmenau", "kwest")]  # called twice it adds them once
+        whole = np.concatenate([old[keep], np.stack([h for h, _ in new])])
+        names = [names[i] for i in keep] + [n for _, n in new]
+        order = np.random.default_rng(2).permutation(len(whole))
+        np.save(path, whole[order])
+        note.write_text(json.dumps({"source": "TH Koeln, HOMULA-RIR, MRTD, conference room, Arni, MOTUS, OK5, TU Ilmenau, K-West (CC BY 4.0), AIR (MIT), computed rooms" if split != "final" else "OK5, TU Ilmenau (CC BY 4.0)", "names": [names[i] for i in order]}))
+        print(f"spaces.{split}: {len(whole)} responses, {len(new)} new; measured rooms: {len({n for n in names if not n.startswith('computed')})}", flush=True)
+
+
 def computed(job):
     """One rectangular room: size, walls, places of voice and microphone drawn at random. job: a number, and the lows it is to have."""
     seed, wanted = job
@@ -224,4 +271,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    add() if sys.argv[1:] == ["add"] else main()

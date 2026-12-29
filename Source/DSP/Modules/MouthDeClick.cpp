@@ -86,6 +86,7 @@ void MouthDeClick::reset() noexcept
         for (auto& s : c.block)
             s.fill (0.0f);
         c.blocks = -1;
+        c.beginning.reset();
         for (auto& s : c.still)
             s.fill (200.0f);
         c.came.fill (-120.0f);
@@ -218,10 +219,15 @@ void MouthDeClick::listen (Channel& c) noexcept
     float whole = 0.0f;
     for (const float v : c.block[1])
         whole += v;
-    if (c.blocks > 0 && whole > 1.0e-10f) // digital silence is no room
+    // Digital silence is no room, nor is the faint noise of a silent track in front of the recording.
+    if (c.beginning.push (whole / 16.0f))
+        for (auto& s : c.still)
+            s.fill (200.0f);
+    const bool sounds = whole > 1.0e-10f;
+    if (c.blocks > 0 && sounds)
         for (std::size_t b = 0; b <= kBands; ++b)
             c.still[(std::size_t) half][b] = std::min (c.still[(std::size_t) half][b], fastPowerToDb ((c.block[0][b] + c.block[1][b]) / 32.0f));
-    c.blocks = whole > 1.0e-10f ? c.blocks + 1 : -1;
+    c.blocks = sounds ? c.blocks + 1 : -1;
     c.block[0] = c.block[1];
     c.block[1].fill (0.0f);
 }

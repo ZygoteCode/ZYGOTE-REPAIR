@@ -182,7 +182,7 @@ struct Reader
             x = good ? (int) w : 0;
         }
     }
-    void read (GridModel& m, bool third)
+    void read (GridModel& m, int generation)
     {
         m.width = whole (8, 192);
         m.blocks = whole (1, 12);
@@ -203,8 +203,9 @@ struct Reader
         m.pitch = whole (0, 1);
         m.add = whole (0, 1);
         m.untouched = whole (0, 1);
-        m.law = third ? whole (0, 1) : 0;
-        m.fine = third ? whole (0, 1) : 0;
+        m.law = generation >= 3 ? whole (0, 1) : 0;
+        m.fine = generation >= 3 ? whole (0, 1) : 0;
+        m.guide = generation >= 4 ? whole (0, 1) : 0;
         good = good && m.width % 8 == 0 && m.across % 8 == 0 && m.parts % 8 == 0 && m.lowParts <= m.parts && m.delay() <= NetworkModel::kMaxDelay;
         good = good && (m.tops == 0 || m.lowParts % 8 == 0);
         if (! good)
@@ -274,7 +275,7 @@ struct Reader
             for (int part = 0; good && part < GridModel::kDeep; ++part)
                 good = m.low[(std::size_t) part].bin == 4 * part && m.low[(std::size_t) part].bins == 4;
         }
-        good = good && m.channels == 3 + 2 * m.phases + m.heights + 2 * m.aid;
+        good = good && m.channels == 3 + 2 * m.phases + m.heights + 2 * m.aid + 2 * m.guide;
     }
     void read (Dense& d, int in, int out)
     {
@@ -376,7 +377,7 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     char magic[4] {};
     std::int32_t length = 0, shape[4] {};
     r.take (magic, 4);
-    const bool third = std::memcmp (magic, "ZRN3", 4) == 0, second = third || std::memcmp (magic, "ZRN2", 4) == 0;
+    const bool fourth = std::memcmp (magic, "ZRN4", 4) == 0, third = fourth || std::memcmp (magic, "ZRN3", 4) == 0, second = third || std::memcmp (magic, "ZRN2", 4) == 0;
     if (! second && std::memcmp (magic, "ZRN1", 4) != 0)
         return fail ("not a network of this plug-in");
     r.take (&length, 4);
@@ -395,9 +396,9 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     {
         m->kind = Kind::Grid;
         m->live = r.whole (0, 1) == 1;
-        m->generation = third ? 3 : 2;
+        m->generation = fourth ? 4 : (third ? 3 : 2); // ZRN4: one number more, the guide
         const int start = (int) (r.end - r.p);
-        r.read (m->grid, third);
+        r.read (m->grid, m->generation);
         if (! r.good)
             return fail ("weights are missing or not finite");
         m->bytes = start - (int) (r.end - r.p);
@@ -492,6 +493,17 @@ void NetworkState::reset (int turnOf) noexcept
 {
     if (model != nullptr && model->kind == NetworkModel::Kind::Grid)
         grid.reset (turnOf);
+    clear();
+}
+
+void NetworkState::forget() noexcept
+{
+    grid.forget();
+    clear();
+}
+
+void NetworkState::clear() noexcept
+{
     turn = 0;
     std::fill (coreState.begin(), coreState.end(), 0.0f);
     std::fill (fineState.begin(), fineState.end(), 0.0f);

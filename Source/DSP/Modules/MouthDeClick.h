@@ -76,7 +76,8 @@ private:
         std::array<bool, kFrames> rebuilt {};           // frames that touch a click whose samples are rebuilt: nothing is left to lower there
         std::array<bool, kFrames> stretched {};         // frames of a click that is too long for that
         std::array<std::array<float, kBands + 1>, 2> block {}; // power of every band in the last 16 frames, and in those that come
-        int blocks = -1;                                // how many of them without digital silence
+        int blocks = -1;                                // how many of them without silence
+        Beginning beginning;
         std::array<std::array<float, kBands + 1>, 9> still {}; // lowest of them in every half second, dB, and in the one that runs
         std::array<float, kBands + 1> came {};          // level of every band before the smack began, dB
         std::int64_t since = -1;                        // frame in which it began

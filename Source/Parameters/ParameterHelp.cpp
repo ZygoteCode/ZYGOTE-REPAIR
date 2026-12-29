@@ -105,7 +105,7 @@ constexpr Entry kHelp[] = {
     { Param::WindStereo, "Uses the difference between the capsules: two microphones hear the same voice and different wind." },
 
     // ---- De-Bleed
-    { Param::BleedModel, "Reference + Neural: the leaking source feeds the side-chain and is subtracted; then a network cleans the rest, where something did leak. Reference: the subtraction only. Neural: without a side-chain; the voice in front stays, also in a room or on a telephone, what sounds behind it goes. Learned Profile: learn the bleed while only the bleed is heard. Blind Gate: neither." },
+    { Param::BleedModel, "Reference + Neural: the leaking source feeds the side-chain and is subtracted; then a network, which hears the side-chain as well, takes the rest. Reference: the subtraction and a gain behind it. Neural: without a side-chain; the voice in front stays, also in a room. Learned Profile: learns the spectra of the bleed first. Blind Gate: lowers what is far below the usual level of the wanted source." },
     { Param::BleedTarget, "The source you want to keep." },
     { Param::BleedAmount, "Corrects the estimated level of the bleed." },
     { Param::BleedStrength, "How firmly the remaining bleed is lowered. Higher takes a little of the wanted source as well." },
@@ -148,6 +148,7 @@ constexpr Entry kHelp[] = {
     { Param::ReverbHighShape, "Treatment of the highs against the average." },
     { Param::ReverbVoice, "Protects the harmonics of the voice." },
     { Param::ReverbWidth, "Narrows the stereo image after the treatment; much of a room sits in the sides." },
+    { Param::ReverbLevel, "Without its room a voice is quieter, 5 dB from two metres away. This gives back what is missing, up to 9 dB, so that it stays as loud as it came." },
     { Param::ReverbArtifact, "Smoother gains: less watery, slightly more room." },
 
     // ---- Mouth De-Click
@@ -179,6 +180,7 @@ constexpr Entry kHelp[] = {
 
     // ---- De-Ess
     { Param::EssMode, "Leveler: every sibilant gets one gain and lands on the same level, as with clip gain by hand. Adaptive: a threshold that protects t, f and th. Wide: the whole signal goes down for a moment. Split: dynamic filters. Spectral: only the peaks. Hybrid: filters and peaks." },
+    { Param::EssEngine, "Leveler and Adaptive: who finds the sibilants. Neural: a network that knows within milliseconds how loud the whole S will be, so its beginning is treated like the rest; no more latency than Classic. Studio: a larger one that hears every S to its end, 0.17 s of latency. Classic: the small classifier of versions 0.1 to 0.3." },
     { Param::EssTarget, "Leveler: how loud the sibilants should be against the voice." },
     { Param::EssEvenness, "Leveler: 100 % brings every sibilant to the same level, 0 % moves all of them by the same amount." },
     { Param::EssLift, "Leveler: how much a sibilant that is too soft may be raised." },

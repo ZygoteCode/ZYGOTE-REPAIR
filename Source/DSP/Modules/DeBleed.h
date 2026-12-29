@@ -55,12 +55,20 @@ private:
     void suppress (Channel& c, const SpectralFrame& frame) noexcept;
     void weigh (const SpectralFrame& frame, std::array<float, (std::size_t) kBands>& level) noexcept;
     void answerWhereItLeaks (SpectralFrame& frame, double reductionDb) noexcept;
+    /** How far the network is believed in every bin: as far as the filter took something out of it. Into `weight`, from asCame and asLeft. */
+    void trustWhereItLeaks (const SpectralFrame& frame) noexcept;
+    /** Since version 0.4: the network works on what the filter behind the side-chain left, without gains between them, and hears how loud the side-chain is and what the filter took. */
+    void together (SpectralFrame& frame, double reductionDb, bool filter) noexcept;
 
     SpectralLayout layout;
     int maxBins = 0, bins = 0;
     double norm = 1.0;
     FramePredictor path;
     float refDifference = 0.0f, refSum = 0.0f;
+    // Frames behind a silence that say nothing yet, and in a row: silent ones, ones with far less in them than the path predicts, ones in which the side-chain pauses. Its loudest frame of late.
+    int cut = 0, mute = 0, closed = 0, still = 0;
+    float loudest = 0.0f, loudestHere = 0.0f; // of the side-chain and of the recording
+    Beginning beginning { 1.0e-6f };          // -60 dBFS: a take may begin with the faint tone of its own room, and bleed that is weaker than that is not missed
     bool learning = false;
     BandMap map;
     Profile learned;
@@ -71,6 +79,9 @@ private:
     std::array<Channel, kMaxChannels> state;
     std::vector<float> power, harmonic, work, prefix, weight;
     std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
+    std::array<std::vector<float>, kMaxChannels> cameRe, cameIm; // the last frames of the microphone
+    int cameAt = 0;
+    std::array<float, (std::size_t) NetworkModel::kLow> sidePower {}; // of the side-chain in the lowest bins
 };
 
 } // namespace zygote::repair

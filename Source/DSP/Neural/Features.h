@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 #include <vector>
 
 namespace zygote::repair
@@ -56,33 +57,34 @@ public:
 
     void reset() noexcept
     {
-        for (auto* v : { &crossRe, &crossIm, &now, &before, &pastRe, &pastIm })
-            std::fill (v->begin(), v->end(), 0.0f);
-        std::fill (values.begin(), values.end() - 1, 0.0f);
-        lowest.fill (0.0f);
-        picture.reset();
-        lines.reset();
-        pitches.fill (0.0f);
-        lowPower.fill (0.0f);
-        root.fill (0.0f);
-        calm.fill (0.0f);
-        lowFloor.fill (0.0f);
-        for (auto* v : { &lastRe, &lastIm, &unitRe, &unitIm })
-            v->fill (0.0f);
-        unsettled = 1.0f;
-        steps = phase = at = kept = gone = 0;
-        since = kEdge;
-        loudness = average = 0.0f;
+        beginning.reset();
+        begun = false;
+        phase = 0;
+        clear();
     }
+
+    /** The recording has begun with the last frame. What was before it, the faint noise of a silent track, is forgotten here, and a network should forget it, too. */
+    [[nodiscard]] bool begins() const noexcept { return begun; }
 
     /** Feeds one frame of the group transform; true when a step is complete and values() is new. A cut or a gate is no floor and
         nothing to learn from: there is no step while it lasts, and what was known before it is known after it. */
     bool push (const float* re, const float* im) noexcept
     {
+        begun = false;
         if (++phase < spacing)
             return false;
         phase = 0;
         const int bins = layout.bins;
+        if (careful && beginning.waiting())
+        {
+            for (int k = 0; k < bins; ++k)
+                power[(std::size_t) k] = re[k] * re[k] + im[k] * im[k];
+            std::array<float, (std::size_t) kBands> e {};
+            map.gather (power.data(), e.data());
+            begun = beginning.push (std::accumulate (e.begin(), e.end(), 0.0f) * reference / ((float) layout.size * (float) layout.size * (float) kBands));
+            if (begun)
+                clear();
+        }
         const float norm = 1.0f / ((float) layout.size * (float) layout.size), a = std::exp (-(float) stepSeconds / 0.050f), b = 1.0f - a;
         float* pr = pastRe.data() + (std::ptrdiff_t) at * maxBins;
         float* pi = pastIm.data() + (std::ptrdiff_t) at * maxBins;
@@ -119,7 +121,8 @@ public:
             sum += e[n] * reference + 1.0e-12f;
         }
         const bool cut = *std::max_element (e.begin(), e.end()) * reference < 1.0e-14f; // below -107 dBFS
-        if (cut || (below (level) && gone * stepSeconds < 3.0)) // a gate, unless it lasts
+        // A gate, unless it lasts. Where a level cannot show what is left any more (-87 dBFS of white noise) it is one for as long as it lasts, since version 0.4.
+        if (cut || (below (level) && (gone * stepSeconds < 3.0 || (careful && sum < 2.0e-12f * (float) kBands))))
         {
             // The window had been sliding into it for some steps: the floor from before them is the true one.
             if (gone++ == 0 && kept > 0)
@@ -221,6 +224,9 @@ public:
     /** The last value tells the network whether its output belongs to the newest frame (0) or to the one two steps before (1). */
     void setAhead (bool yes) noexcept { values[(std::size_t) kCount - 1] = yes ? 1.0f : 0.0f; }
     [[nodiscard]] const float* get() const noexcept { return values.data(); }
+    /** What is far too quiet to be a recording is no floor (since version 0.4). The dither of a silent track had been taken for the room of the take behind it: everything in that take then stood far above
+        its floor, for the 40 s that a floor takes to rise, and wind and noise were taken for voices. */
+    void setCareful (bool yes) noexcept { careful = yes; }
     /** The network hears the height of the lowest bins above their floors as well. Before reset(). */
     void setHeights (bool yes) noexcept { heights = yes; }
     /** It hears how far the lowest bins turn instead of their real and imaginary parts. Before reset(). */
@@ -259,10 +265,55 @@ public:
             o[k + kLow] = std::clamp (im[k] * root[(std::size_t) k], -8.0f, 8.0f);
         }
     }
+    /** How loud two other signals are in the lowest bins (features.py, guide and taken). side: the side-chain, no part of the recording, which tells where the unwanted source sounds: against
+        its own running loudness, since nobody knows how loud it comes in. taken: what a filter has taken out before, on the scale of the recording. Both as the power of 128 bins of the same
+        transform. After push(). */
+    void addGuides (const float* side, const float* taken) noexcept
+    {
+        const float norm = reference / ((float) layout.size * (float) layout.size);
+        float sum = 0.0f;
+        for (int k = 0; k < kLow; ++k)
+            sum += side[k];
+        const float s = std::exp (-(float) stepSeconds / 0.150f);
+        guideAverage = s * guideAverage + (1.0f - s) * sum * norm / (float) kLow;
+        const float loud = std::log10 (guideAverage + 1.0e-12f);
+        guideLoudness = guided ? std::max (loud, guideLoudness - 0.25f * (float) stepSeconds) : loud;
+        guided = true;
+        const float top = std::max (guideLoudness, -8.0f); // of a side-chain that is silent nothing stands out
+        float* o = lowest.data() + own() * kLow;
+        for (int k = 0; k < kLow; ++k)
+        {
+            o[k] = std::clamp ((std::log10 (side[k] * norm + 1.0e-12f) - top) / 1.5f, -4.0f, 2.0f);
+            o[k + kLow] = std::max ((std::log10 (taken[k] * norm + 1.0e-12f) - loudness) / 1.5f, -6.0f);
+        }
+    }
     [[nodiscard]] const BandMap& bands() const noexcept { return map; }
 
 private:
     static constexpr int kEdge = 3; // steps whose window is partly silent, before and after a cut
+
+    void clear() noexcept
+    {
+        for (auto* v : { &crossRe, &crossIm, &now, &before, &pastRe, &pastIm })
+            std::fill (v->begin(), v->end(), 0.0f);
+        std::fill (values.begin(), values.end() - 1, 0.0f);
+        lowest.fill (0.0f);
+        picture.reset();
+        lines.reset();
+        pitches.fill (0.0f);
+        lowPower.fill (0.0f);
+        root.fill (0.0f);
+        calm.fill (0.0f);
+        lowFloor.fill (0.0f);
+        for (auto* v : { &lastRe, &lastIm, &unitRe, &unitIm })
+            v->fill (0.0f);
+        unsettled = 1.0f;
+        steps = at = kept = gone = 0;
+        since = kEdge;
+        loudness = average = 0.0f;
+        guideAverage = guideLoudness = 0.0f;
+        guided = false;
+    }
 
     /** 25 dB below the known floor, over all bands that carry sound. */
     [[nodiscard]] bool below (const std::array<float, (std::size_t) kBands>& level) const noexcept
@@ -283,7 +334,10 @@ private:
     int maxBins = 0, spacing = 1, lag = 4, phase = 0, at = 0, steps = 0;
     int kept = 0, gone = 0, since = kEdge; // snapshots of the floor since the last cut; steps of the cut; steps after it
     double stepSeconds = 0.00533;
-    float reference = 1.0f, loudness = 0.0f, average = 0.0f;
+    float reference = 1.0f, loudness = 0.0f, average = 0.0f, guideAverage = 0.0f, guideLoudness = 0.0f;
+    bool guided = false; // the guide has been heard once
+    Beginning beginning { 2.0e-11f }; // power per bin of 46.9 Hz, mean of the bands: -74 dBFS of white noise
+    bool begun = false;
     std::vector<float> crossRe, crossIm, now, before, power, work, pastRe, pastIm;
     std::array<float, (std::size_t) kBands> floor {};
     std::array<std::array<float, (std::size_t) kBands>, (std::size_t) (kEdge + 1)> snapshots {};
@@ -293,7 +347,7 @@ private:
     Low lowPower {}, root {}, calm {}, lowFloor {}, lastRe {}, lastIm {}, unitRe {}, unitIm {};
     std::array<std::array<Low, 2>, (std::size_t) (kEdge + 1)> lowSnapshots {};
     float unsettled = 1.0f;
-    bool heights = false, turns = false, pitch = false, lows = false;
+    bool heights = false, turns = false, pitch = false, lows = false, careful = false;
     PitchPicture picture;
     LowsView lines;
     std::array<float, (std::size_t) PitchPicture::kValues> pitches {};

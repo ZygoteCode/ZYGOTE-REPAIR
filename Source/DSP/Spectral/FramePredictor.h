@@ -29,6 +29,7 @@ public:
         double loading = 3.0e-5;            // constraint relative to the mean input power ...
         double growth = 0.08;               // ... and its growth per tap, decades
         double chance = 0.6;                // how much explained variance is put down to chance
+        double patience = 0.0;              // nobody trusts a filter of n unknowns before n (1 + this) independent frames: with fewer it explains everything, whatever it hears; 0 = as until version 0.3
         std::array<double, (std::size_t) kGroups> edges { 3000.0, 8000.0, 20000.0, 1.0e9 }; // upper frequencies, Hz
         std::array<int, (std::size_t) kGroups> unknowns { 24, 14, 8, 2 };                   // filter length below them
     };
@@ -36,6 +37,8 @@ public:
     void prepare (int maxBins, int maxFrames);
     void configure (const SpectralLayout& layout, const Settings& settings) noexcept;
     void reset() noexcept;
+    /** Forgets what was learned, not the last frames. */
+    void forget() noexcept { clearStatistics(); }
     /** One or two inputs; a change clears the statistics. The unknowns are shared between them. */
     void setInputs (int count) noexcept;
     [[nodiscard]] int inputs() const noexcept { return sources; }

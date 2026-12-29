@@ -4,7 +4,7 @@
  "presets": [
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Clean Studio Voice",
    "category": "Voice Restoration",
    "description": "Light polish for a voice that is already good.",
@@ -26,7 +26,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Clean Studio Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Light polish for a voice that is already good. Gentle version: takes away less, changes less.",
@@ -49,7 +49,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Clean Studio Voice - Strong",
    "category": "Voice Restoration",
    "description": "Light polish for a voice that is already good. Strong version: goes deeper, at the price of more risk.",
@@ -72,7 +72,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Noisy Home Recording",
    "category": "Voice Restoration",
    "description": "A voice recorded at home beside a computer.",
@@ -96,7 +96,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Noisy Home Recording - Gentle",
    "category": "Voice Restoration",
    "description": "A voice recorded at home beside a computer. Gentle version: takes away less, changes less.",
@@ -120,7 +120,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Noisy Home Recording - Strong",
    "category": "Voice Restoration",
    "description": "A voice recorded at home beside a computer. Strong version: goes deeper, at the price of more risk.",
@@ -144,7 +144,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bedroom Recording",
    "category": "Voice Restoration",
    "description": "Soft room, soft noise, small mouth sounds.",
@@ -168,7 +168,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bedroom Recording - Gentle",
    "category": "Voice Restoration",
    "description": "Soft room, soft noise, small mouth sounds. Gentle version: takes away less, changes less.",
@@ -193,7 +193,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bedroom Recording - Strong",
    "category": "Voice Restoration",
    "description": "Soft room, soft noise, small mouth sounds. Strong version: goes deeper, at the price of more risk.",
@@ -217,7 +217,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Laptop Microphone",
    "category": "Voice Restoration",
    "description": "Thin, roomy and noisy sound of a built-in microphone.",
@@ -238,7 +238,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Laptop Microphone - Gentle",
    "category": "Voice Restoration",
    "description": "Thin, roomy and noisy sound of a built-in microphone. Gentle version: takes away less, changes less.",
@@ -259,7 +259,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Laptop Microphone - Strong",
    "category": "Voice Restoration",
    "description": "Thin, roomy and noisy sound of a built-in microphone. Strong version: goes deeper, at the price of more risk.",
@@ -280,7 +280,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "USB Microphone",
    "category": "Voice Restoration",
    "description": "Hiss of a cheap converter, a few pops.",
@@ -300,7 +300,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "USB Microphone - Gentle",
    "category": "Voice Restoration",
    "description": "Hiss of a cheap converter, a few pops. Gentle version: takes away less, changes less.",
@@ -321,7 +321,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "USB Microphone - Strong",
    "category": "Voice Restoration",
    "description": "Hiss of a cheap converter, a few pops. Strong version: goes deeper, at the price of more risk.",
@@ -341,7 +341,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dynamic Microphone",
    "category": "Voice Restoration",
    "description": "Close speech with pops and a little preamplifier noise.",
@@ -361,7 +361,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dynamic Microphone - Gentle",
    "category": "Voice Restoration",
    "description": "Close speech with pops and a little preamplifier noise. Gentle version: takes away less, changes less.",
@@ -382,7 +382,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dynamic Microphone - Strong",
    "category": "Voice Restoration",
    "description": "Close speech with pops and a little preamplifier noise. Strong version: goes deeper, at the price of more risk.",
@@ -402,7 +402,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Condenser Microphone",
    "category": "Voice Restoration",
    "description": "A detailed microphone shows everything: mouth, breath, S.",
@@ -426,7 +426,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Condenser Microphone - Gentle",
    "category": "Voice Restoration",
    "description": "A detailed microphone shows everything: mouth, breath, S. Gentle version: takes away less, changes less.",
@@ -453,7 +453,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Condenser Microphone - Strong",
    "category": "Voice Restoration",
    "description": "A detailed microphone shows everything: mouth, breath, S. Strong version: goes deeper, at the price of more risk.",
@@ -478,7 +478,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Broadcast Voice",
    "category": "Voice Restoration",
    "description": "Tight and even, ready for a compressor.",
@@ -503,7 +503,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Broadcast Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Tight and even, ready for a compressor. Gentle version: takes away less, changes less.",
@@ -530,7 +530,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Broadcast Voice - Strong",
    "category": "Voice Restoration",
    "description": "Tight and even, ready for a compressor. Strong version: goes deeper, at the price of more risk.",
@@ -556,7 +556,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast Voice",
    "category": "Voice Restoration",
    "description": "The usual small problems of a spoken recording.",
@@ -582,7 +582,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast Voice - Gentle",
    "category": "Voice Restoration",
    "description": "The usual small problems of a spoken recording. Gentle version: takes away less, changes less.",
@@ -610,7 +610,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast Voice - Strong",
    "category": "Voice Restoration",
    "description": "The usual small problems of a spoken recording. Strong version: goes deeper, at the price of more risk.",
@@ -636,7 +636,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Audiobook Voice",
    "category": "Voice Restoration",
    "description": "Quiet pauses, no clicks, soft breaths over hours.",
@@ -659,7 +659,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Audiobook Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Quiet pauses, no clicks, soft breaths over hours. Gentle version: takes away less, changes less.",
@@ -683,7 +683,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Audiobook Voice - Strong",
    "category": "Voice Restoration",
    "description": "Quiet pauses, no clicks, soft breaths over hours. Strong version: goes deeper, at the price of more risk.",
@@ -706,7 +706,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Streaming Voice",
    "category": "Voice Restoration",
    "description": "Low latency for live speech beside a computer.",
@@ -724,7 +724,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Streaming Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Low latency for live speech beside a computer. Gentle version: takes away less, changes less.",
@@ -742,7 +742,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Interview Voice",
    "category": "Voice Restoration",
    "description": "Two people in an ordinary room.",
@@ -763,7 +763,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Interview Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Two people in an ordinary room. Gentle version: takes away less, changes less.",
@@ -784,7 +784,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Interview Voice - Strong",
    "category": "Voice Restoration",
    "description": "Two people in an ordinary room. Strong version: goes deeper, at the price of more risk.",
@@ -805,7 +805,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Telephone Voice",
    "category": "Voice Restoration",
    "description": "Narrow telephone sound with line noise.",
@@ -822,7 +822,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Telephone Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Narrow telephone sound with line noise. Gentle version: takes away less, changes less.",
@@ -839,7 +839,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Telephone Voice - Best Quality",
    "category": "Voice Restoration",
    "description": "Narrow telephone sound with line noise. Best quality version: hears more of the surroundings, more latency.",
@@ -857,7 +857,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Video Call Voice",
    "category": "Voice Restoration",
    "description": "Speech from a call, low latency.",
@@ -879,7 +879,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Video Call Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Speech from a call, low latency. Gentle version: takes away less, changes less.",
@@ -901,7 +901,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Video Call Voice - Strong",
    "category": "Voice Restoration",
    "description": "Speech from a call, low latency. Strong version: goes deeper, at the price of more risk.",
@@ -923,7 +923,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Voice",
    "category": "Voice Restoration",
    "description": "Speech in the open with distant traffic and some wind.",
@@ -943,7 +943,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Speech in the open with distant traffic and some wind. Gentle version: takes away less, changes less.",
@@ -963,7 +963,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Voice - Best Quality",
    "category": "Voice Restoration",
    "description": "Speech in the open with distant traffic and some wind. Best quality version: hears more of the surroundings, more latency.",
@@ -984,7 +984,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Whisper Recording",
    "category": "Voice Restoration",
    "description": "Whispering has no pitch: noise is lowered with care.",
@@ -1001,7 +1001,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Whisper Recording - Gentle",
    "category": "Voice Restoration",
    "description": "Whispering has no pitch: noise is lowered with care. Gentle version: takes away less, changes less.",
@@ -1018,7 +1018,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Whisper Recording - Strong",
    "category": "Voice Restoration",
    "description": "Whispering has no pitch: noise is lowered with care. Strong version: goes deeper, at the price of more risk.",
@@ -1035,7 +1035,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Spoken Word",
    "category": "Voice Restoration",
    "description": "Stage and poetry: the room is lowered, not removed.",
@@ -1059,7 +1059,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Spoken Word - Gentle",
    "category": "Voice Restoration",
    "description": "Stage and poetry: the room is lowered, not removed. Gentle version: takes away less, changes less.",
@@ -1083,7 +1083,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Spoken Word - Strong",
    "category": "Voice Restoration",
    "description": "Stage and poetry: the room is lowered, not removed. Strong version: goes deeper, at the price of more risk.",
@@ -1107,7 +1107,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Male Voice",
    "category": "Voice Restoration",
    "description": "Low voices hide hum and pops near their pitch.",
@@ -1130,7 +1130,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Male Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Low voices hide hum and pops near their pitch. Gentle version: takes away less, changes less.",
@@ -1154,7 +1154,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Male Voice - Strong",
    "category": "Voice Restoration",
    "description": "Low voices hide hum and pops near their pitch. Strong version: goes deeper, at the price of more risk.",
@@ -1177,7 +1177,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Female Voice",
    "category": "Voice Restoration",
    "description": "Higher voices show the S first.",
@@ -1196,7 +1196,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Female Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Higher voices show the S first. Gentle version: takes away less, changes less.",
@@ -1216,7 +1216,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Female Voice - Strong",
    "category": "Voice Restoration",
    "description": "Higher voices show the S first. Strong version: goes deeper, at the price of more risk.",
@@ -1236,7 +1236,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Voice",
    "category": "Voice Restoration",
    "description": "Keeps the brightness, lowers what makes it sharp.",
@@ -1258,7 +1258,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Keeps the brightness, lowers what makes it sharp. Gentle version: takes away less, changes less.",
@@ -1282,7 +1282,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Voice - Strong",
    "category": "Voice Restoration",
    "description": "Keeps the brightness, lowers what makes it sharp. Strong version: goes deeper, at the price of more risk.",
@@ -1305,7 +1305,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dark Voice",
    "category": "Voice Restoration",
    "description": "Rumble and room under a dark voice.",
@@ -1326,7 +1326,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dark Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Rumble and room under a dark voice. Gentle version: takes away less, changes less.",
@@ -1347,7 +1347,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dark Voice - Strong",
    "category": "Voice Restoration",
    "description": "Rumble and room under a dark voice. Strong version: goes deeper, at the price of more risk.",
@@ -1368,7 +1368,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Intimate Voice",
    "category": "Voice Restoration",
    "description": "Very close and quiet: mouth sounds and breath in front.",
@@ -1391,7 +1391,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Intimate Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Very close and quiet: mouth sounds and breath in front. Gentle version: takes away less, changes less.",
@@ -1415,7 +1415,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Intimate Voice - Strong",
    "category": "Voice Restoration",
    "description": "Very close and quiet: mouth sounds and breath in front. Strong version: goes deeper, at the price of more risk.",
@@ -1438,7 +1438,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Aggressive Voice",
    "category": "Voice Restoration",
    "description": "Loud delivery that overloads the microphone a little.",
@@ -1460,7 +1460,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Aggressive Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Loud delivery that overloads the microphone a little. Gentle version: takes away less, changes less.",
@@ -1484,7 +1484,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Aggressive Voice - Strong",
    "category": "Voice Restoration",
    "description": "Loud delivery that overloads the microphone a little. Strong version: goes deeper, at the price of more risk.",
@@ -1507,7 +1507,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Voice",
    "category": "Voice Restoration",
    "description": "A quiet voice close to the noise.",
@@ -1524,7 +1524,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Voice - Gentle",
    "category": "Voice Restoration",
    "description": "A quiet voice close to the noise. Gentle version: takes away less, changes less.",
@@ -1541,7 +1541,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Voice - Best Quality",
    "category": "Voice Restoration",
    "description": "A quiet voice close to the noise. Best quality version: hears more of the surroundings, more latency.",
@@ -1559,7 +1559,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Compressed Voice",
    "category": "Voice Restoration",
    "description": "Compression has pulled noise and breaths up.",
@@ -1578,7 +1578,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Compressed Voice - Gentle",
    "category": "Voice Restoration",
    "description": "Compression has pulled noise and breaths up. Gentle version: takes away less, changes less.",
@@ -1598,7 +1598,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Compressed Voice - Best Quality",
    "category": "Voice Restoration",
    "description": "Compression has pulled noise and breaths up. Best quality version: hears more of the surroundings, more latency.",
@@ -1618,7 +1618,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Broadband Hiss",
    "category": "Noise",
    "description": "Steady hiss of preamplifiers and converters.",
@@ -1635,7 +1635,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Broadband Hiss - Gentle",
    "category": "Noise",
    "description": "Steady hiss of preamplifiers and converters. Gentle version: takes away less, changes less.",
@@ -1652,7 +1652,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Broadband Hiss - Best Quality",
    "category": "Noise",
    "description": "Steady hiss of preamplifiers and converters. Best quality version: hears more of the surroundings, more latency.",
@@ -1670,7 +1670,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Fan Noise",
    "category": "Noise",
    "description": "Fans of computers, projectors, rooms.",
@@ -1687,7 +1687,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Fan Noise - Gentle",
    "category": "Noise",
    "description": "Fans of computers, projectors, rooms. Gentle version: takes away less, changes less.",
@@ -1704,7 +1704,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Fan Noise - Best Quality",
    "category": "Noise",
    "description": "Fans of computers, projectors, rooms. Best quality version: hears more of the surroundings, more latency.",
@@ -1722,7 +1722,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Air Conditioning",
    "category": "Noise",
    "description": "Low rush with a faint tone.",
@@ -1739,7 +1739,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Air Conditioning - Gentle",
    "category": "Noise",
    "description": "Low rush with a faint tone. Gentle version: takes away less, changes less.",
@@ -1756,7 +1756,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Air Conditioning - Best Quality",
    "category": "Noise",
    "description": "Low rush with a faint tone. Best quality version: hears more of the surroundings, more latency.",
@@ -1774,7 +1774,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Computer Noise",
    "category": "Noise",
    "description": "Fan, drive whine and a high tone together.",
@@ -1791,7 +1791,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Computer Noise - Gentle",
    "category": "Noise",
    "description": "Fan, drive whine and a high tone together. Gentle version: takes away less, changes less.",
@@ -1808,7 +1808,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Computer Noise - Best Quality",
    "category": "Noise",
    "description": "Fan, drive whine and a high tone together. Best quality version: hears more of the surroundings, more latency.",
@@ -1826,7 +1826,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Street Noise",
    "category": "Noise",
    "description": "Distant traffic with passing cars.",
@@ -1846,7 +1846,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Street Noise - Gentle",
    "category": "Noise",
    "description": "Distant traffic with passing cars. Gentle version: takes away less, changes less.",
@@ -1866,7 +1866,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Street Noise - Best Quality",
    "category": "Noise",
    "description": "Distant traffic with passing cars. Best quality version: hears more of the surroundings, more latency.",
@@ -1887,7 +1887,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Traffic Noise",
    "category": "Noise",
    "description": "Low rumble of traffic.",
@@ -1907,7 +1907,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Traffic Noise - Gentle",
    "category": "Noise",
    "description": "Low rumble of traffic. Gentle version: takes away less, changes less.",
@@ -1927,7 +1927,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Traffic Noise - Best Quality",
    "category": "Noise",
    "description": "Low rumble of traffic. Best quality version: hears more of the surroundings, more latency.",
@@ -1948,7 +1948,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Room Noise",
    "category": "Noise",
    "description": "The quiet sound every room has.",
@@ -1965,7 +1965,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Room Noise - Gentle",
    "category": "Noise",
    "description": "The quiet sound every room has. Gentle version: takes away less, changes less.",
@@ -1982,7 +1982,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Room Noise - Best Quality",
    "category": "Noise",
    "description": "The quiet sound every room has. Best quality version: hears more of the surroundings, more latency.",
@@ -2000,7 +2000,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Static Noise",
    "category": "Noise",
    "description": "Crackling static with changing level.",
@@ -2020,7 +2020,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Static Noise - Gentle",
    "category": "Noise",
    "description": "Crackling static with changing level. Gentle version: takes away less, changes less.",
@@ -2040,7 +2040,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Static Noise - Strong",
    "category": "Noise",
    "description": "Crackling static with changing level. Strong version: goes deeper, at the price of more risk.",
@@ -2060,7 +2060,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Electrical Noise",
    "category": "Noise",
    "description": "Buzz of dimmers and power supplies.",
@@ -2080,7 +2080,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Electrical Noise - Gentle",
    "category": "Noise",
    "description": "Buzz of dimmers and power supplies. Gentle version: takes away less, changes less.",
@@ -2100,7 +2100,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Electrical Noise - Best Quality",
    "category": "Noise",
    "description": "Buzz of dimmers and power supplies. Best quality version: hears more of the surroundings, more latency.",
@@ -2121,7 +2121,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Background Crowd",
    "category": "Noise",
    "description": "People talking behind the speaker.",
@@ -2138,7 +2138,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Background Crowd - Gentle",
    "category": "Noise",
    "description": "People talking behind the speaker. Gentle version: takes away less, changes less.",
@@ -2155,7 +2155,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Background Crowd - Strong",
    "category": "Noise",
    "description": "People talking behind the speaker. Strong version: goes deeper, at the price of more risk.",
@@ -2172,7 +2172,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Noise",
    "category": "Noise",
    "description": "Traffic, air and distance.",
@@ -2192,7 +2192,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Noise - Gentle",
    "category": "Noise",
    "description": "Traffic, air and distance. Gentle version: takes away less, changes less.",
@@ -2212,7 +2212,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Noise - Best Quality",
    "category": "Noise",
    "description": "Traffic, air and distance. Best quality version: hears more of the surroundings, more latency.",
@@ -2233,7 +2233,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Windy Recording",
    "category": "Noise",
    "description": "Wind and general noise together.",
@@ -2253,7 +2253,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Windy Recording - Gentle",
    "category": "Noise",
    "description": "Wind and general noise together. Gentle version: takes away less, changes less.",
@@ -2273,7 +2273,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Windy Recording - Strong",
    "category": "Noise",
    "description": "Wind and general noise together. Strong version: goes deeper, at the price of more risk.",
@@ -2293,7 +2293,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hum 50 Hz",
    "category": "Noise",
    "description": "Mains hum in Europe, Asia, Africa, Australia.",
@@ -2311,7 +2311,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hum 50 Hz - Gentle",
    "category": "Noise",
    "description": "Mains hum in Europe, Asia, Africa, Australia. Gentle version: takes away less, changes less.",
@@ -2329,7 +2329,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hum 60 Hz",
    "category": "Noise",
    "description": "Mains hum in the Americas and parts of Asia.",
@@ -2347,7 +2347,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hum 60 Hz - Gentle",
    "category": "Noise",
    "description": "Mains hum in the Americas and parts of Asia. Gentle version: takes away less, changes less.",
@@ -2365,7 +2365,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hum 60 Hz - Strong",
    "category": "Noise",
    "description": "Mains hum in the Americas and parts of Asia. Strong version: goes deeper, at the price of more risk.",
@@ -2383,7 +2383,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Harmonic Hum",
    "category": "Noise",
    "description": "Buzz with many harmonics.",
@@ -2401,7 +2401,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Harmonic Hum - Gentle",
    "category": "Noise",
    "description": "Buzz with many harmonics. Gentle version: takes away less, changes less.",
@@ -2419,7 +2419,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Harmonic Hum - Strong",
    "category": "Noise",
    "description": "Buzz with many harmonics. Strong version: goes deeper, at the price of more risk.",
@@ -2437,7 +2437,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Radio Interference",
    "category": "Noise",
    "description": "Whistle and pulses of a transmitter.",
@@ -2457,7 +2457,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Radio Interference - Gentle",
    "category": "Noise",
    "description": "Whistle and pulses of a transmitter. Gentle version: takes away less, changes less.",
@@ -2477,7 +2477,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Radio Interference - Best Quality",
    "category": "Noise",
    "description": "Whistle and pulses of a transmitter. Best quality version: hears more of the surroundings, more latency.",
@@ -2498,7 +2498,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Recording Noise",
    "category": "Noise",
    "description": "Tape noise and noise of old recorders.",
@@ -2515,7 +2515,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Recording Noise - Gentle",
    "category": "Noise",
    "description": "Tape noise and noise of old recorders. Gentle version: takes away less, changes less.",
@@ -2532,7 +2532,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "High Noise Floor",
    "category": "Noise",
    "description": "Recorded far too low, then turned up.",
@@ -2549,7 +2549,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "High Noise Floor - Gentle",
    "category": "Noise",
    "description": "Recorded far too low, then turned up. Gentle version: takes away less, changes less.",
@@ -2566,7 +2566,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "High Noise Floor - Best Quality",
    "category": "Noise",
    "description": "Recorded far too low, then turned up. Best quality version: hears more of the surroundings, more latency.",
@@ -2584,7 +2584,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Low SNR Recording",
    "category": "Noise",
    "description": "Voice and noise almost at the same level.",
@@ -2601,7 +2601,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Low SNR Recording - Gentle",
    "category": "Noise",
    "description": "Voice and noise almost at the same level. Gentle version: takes away less, changes less.",
@@ -2618,7 +2618,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Low SNR Recording - Best Quality",
    "category": "Noise",
    "description": "Voice and noise almost at the same level. Best quality version: hears more of the surroundings, more latency.",
@@ -2636,7 +2636,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Noise",
    "category": "Noise",
    "description": "Last resort to understand what is said.",
@@ -2656,7 +2656,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Noise - Gentle",
    "category": "Noise",
    "description": "Last resort to understand what is said. Gentle version: takes away less, changes less.",
@@ -2676,7 +2676,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Noise - Strong",
    "category": "Noise",
    "description": "Last resort to understand what is said. Strong version: goes deeper, at the price of more risk.",
@@ -2696,7 +2696,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Small Room",
    "category": "De-Reverb",
    "description": "Short, boxy sound of a small room.",
@@ -2714,7 +2714,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Small Room - Gentle",
    "category": "De-Reverb",
    "description": "Short, boxy sound of a small room. Gentle version: takes away less, changes less.",
@@ -2732,7 +2732,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Small Room - Strong",
    "category": "De-Reverb",
    "description": "Short, boxy sound of a small room. Strong version: goes deeper, at the price of more risk.",
@@ -2750,7 +2750,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bedroom",
    "category": "De-Reverb",
    "description": "A furnished room at some distance.",
@@ -2771,7 +2771,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bedroom - Gentle",
    "category": "De-Reverb",
    "description": "A furnished room at some distance. Gentle version: takes away less, changes less.",
@@ -2792,7 +2792,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bedroom - Strong",
    "category": "De-Reverb",
    "description": "A furnished room at some distance. Strong version: goes deeper, at the price of more risk.",
@@ -2813,7 +2813,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Kitchen",
    "category": "De-Reverb",
    "description": "Hard surfaces, much bright tail.",
@@ -2834,7 +2834,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Kitchen - Gentle",
    "category": "De-Reverb",
    "description": "Hard surfaces, much bright tail. Gentle version: takes away less, changes less.",
@@ -2855,7 +2855,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Kitchen - Strong",
    "category": "De-Reverb",
    "description": "Hard surfaces, much bright tail. Strong version: goes deeper, at the price of more risk.",
@@ -2876,7 +2876,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bathroom",
    "category": "De-Reverb",
    "description": "Tiles all around.",
@@ -2894,7 +2894,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bathroom - Gentle",
    "category": "De-Reverb",
    "description": "Tiles all around. Gentle version: takes away less, changes less.",
@@ -2912,7 +2912,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bathroom - Strong",
    "category": "De-Reverb",
    "description": "Tiles all around. Strong version: goes deeper, at the price of more risk.",
@@ -2930,7 +2930,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hall",
    "category": "De-Reverb",
    "description": "Long, dense tail.",
@@ -2948,7 +2948,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hall - Gentle",
    "category": "De-Reverb",
    "description": "Long, dense tail. Gentle version: takes away less, changes less.",
@@ -2966,7 +2966,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hall - Strong",
    "category": "De-Reverb",
    "description": "Long, dense tail. Strong version: goes deeper, at the price of more risk.",
@@ -2984,7 +2984,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Large Room",
    "category": "De-Reverb",
    "description": "Meeting halls, classrooms.",
@@ -3002,7 +3002,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Large Room - Gentle",
    "category": "De-Reverb",
    "description": "Meeting halls, classrooms. Gentle version: takes away less, changes less.",
@@ -3020,7 +3020,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Large Room - Strong",
    "category": "De-Reverb",
    "description": "Meeting halls, classrooms. Strong version: goes deeper, at the price of more risk.",
@@ -3038,7 +3038,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Studio Room",
    "category": "De-Reverb",
    "description": "A treated room that is still audible.",
@@ -3056,7 +3056,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Studio Room - Gentle",
    "category": "De-Reverb",
    "description": "A treated room that is still audible. Gentle version: takes away less, changes less.",
@@ -3074,7 +3074,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Studio Room - Strong",
    "category": "De-Reverb",
    "description": "A treated room that is still audible. Strong version: goes deeper, at the price of more risk.",
@@ -3092,7 +3092,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Office",
    "category": "De-Reverb",
    "description": "Office with ventilation.",
@@ -3113,7 +3113,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Office - Gentle",
    "category": "De-Reverb",
    "description": "Office with ventilation. Gentle version: takes away less, changes less.",
@@ -3134,7 +3134,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Office - Strong",
    "category": "De-Reverb",
    "description": "Office with ventilation. Strong version: goes deeper, at the price of more risk.",
@@ -3155,7 +3155,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Church",
    "category": "De-Reverb",
    "description": "Very long tail.",
@@ -3173,7 +3173,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Church - Gentle",
    "category": "De-Reverb",
    "description": "Very long tail. Gentle version: takes away less, changes less.",
@@ -3191,7 +3191,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Church - Strong",
    "category": "De-Reverb",
    "description": "Very long tail. Strong version: goes deeper, at the price of more risk.",
@@ -3209,7 +3209,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Reflections",
    "category": "De-Reverb",
    "description": "Walls and houses around the speaker.",
@@ -3233,7 +3233,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Reflections - Gentle",
    "category": "De-Reverb",
    "description": "Walls and houses around the speaker. Gentle version: takes away less, changes less.",
@@ -3257,7 +3257,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Reflections - Strong",
    "category": "De-Reverb",
    "description": "Walls and houses around the speaker. Strong version: goes deeper, at the price of more risk.",
@@ -3281,7 +3281,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Reverb",
    "category": "De-Reverb",
    "description": "For tails above one and a half seconds.",
@@ -3299,7 +3299,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Reverb - Gentle",
    "category": "De-Reverb",
    "description": "For tails above one and a half seconds. Gentle version: takes away less, changes less.",
@@ -3317,7 +3317,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Reverb - Strong",
    "category": "De-Reverb",
    "description": "For tails above one and a half seconds. Strong version: goes deeper, at the price of more risk.",
@@ -3335,7 +3335,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Early Reflection Control",
    "category": "De-Reverb",
    "description": "Acts sooner after the direct sound: less box.",
@@ -3354,7 +3354,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Early Reflection Control - Gentle",
    "category": "De-Reverb",
    "description": "Acts sooner after the direct sound: less box. Gentle version: takes away less, changes less.",
@@ -3373,7 +3373,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Early Reflection Control - Strong",
    "category": "De-Reverb",
    "description": "Acts sooner after the direct sound: less box. Strong version: goes deeper, at the price of more risk.",
@@ -3392,7 +3392,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Late Tail Reduction",
    "category": "De-Reverb",
    "description": "Keeps the room, lowers only its tail.",
@@ -3411,7 +3411,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Late Tail Reduction - Gentle",
    "category": "De-Reverb",
    "description": "Keeps the room, lowers only its tail. Gentle version: takes away less, changes less.",
@@ -3430,7 +3430,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Late Tail Reduction - Strong",
    "category": "De-Reverb",
    "description": "Keeps the room, lowers only its tail. Strong version: goes deeper, at the price of more risk.",
@@ -3449,7 +3449,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dialogue Dereverb",
    "category": "De-Reverb",
    "description": "Film dialogue recorded too far away.",
@@ -3470,7 +3470,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dialogue Dereverb - Gentle",
    "category": "De-Reverb",
    "description": "Film dialogue recorded too far away. Gentle version: takes away less, changes less.",
@@ -3491,7 +3491,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dialogue Dereverb - Strong",
    "category": "De-Reverb",
    "description": "Film dialogue recorded too far away. Strong version: goes deeper, at the price of more risk.",
@@ -3512,7 +3512,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Dereverb",
    "category": "De-Reverb",
    "description": "Sung voice, held notes stay whole.",
@@ -3531,7 +3531,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Dereverb - Gentle",
    "category": "De-Reverb",
    "description": "Sung voice, held notes stay whole. Gentle version: takes away less, changes less.",
@@ -3550,7 +3550,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Light Clicks",
    "category": "Click & Mouth",
    "description": "Few, quiet clicks.",
@@ -3566,7 +3566,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Light Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "Few, quiet clicks. Gentle version: takes away less, changes less.",
@@ -3582,7 +3582,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Light Clicks - Strong",
    "category": "Click & Mouth",
    "description": "Few, quiet clicks. Strong version: goes deeper, at the price of more risk.",
@@ -3598,7 +3598,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Clicks",
    "category": "Click & Mouth",
    "description": "Many loud clicks.",
@@ -3614,7 +3614,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "Many loud clicks. Gentle version: takes away less, changes less.",
@@ -3630,7 +3630,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Clicks - Strong",
    "category": "Click & Mouth",
    "description": "Many loud clicks. Strong version: goes deeper, at the price of more risk.",
@@ -3646,7 +3646,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Digital Clicks",
    "category": "Click & Mouth",
    "description": "Clock errors and bad cuts: single wrong samples.",
@@ -3663,7 +3663,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Digital Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "Clock errors and bad cuts: single wrong samples. Gentle version: takes away less, changes less.",
@@ -3680,7 +3680,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Digital Clicks - Strong",
    "category": "Click & Mouth",
    "description": "Clock errors and bad cuts: single wrong samples. Strong version: goes deeper, at the price of more risk.",
@@ -3697,7 +3697,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vinyl Clicks",
    "category": "Click & Mouth",
    "description": "Dust and scratches of a record.",
@@ -3717,7 +3717,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vinyl Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "Dust and scratches of a record. Gentle version: takes away less, changes less.",
@@ -3737,7 +3737,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vinyl Clicks - Strong",
    "category": "Click & Mouth",
    "description": "Dust and scratches of a record. Strong version: goes deeper, at the price of more risk.",
@@ -3757,7 +3757,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Mouth Clicks",
    "category": "Click & Mouth",
    "description": "Tongue and lips between the words.",
@@ -3774,7 +3774,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Mouth Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "Tongue and lips between the words. Gentle version: takes away less, changes less.",
@@ -3792,7 +3792,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Mouth Clicks - Strong",
    "category": "Click & Mouth",
    "description": "Tongue and lips between the words. Strong version: goes deeper, at the price of more risk.",
@@ -3809,7 +3809,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Lip Smacks",
    "category": "Click & Mouth",
    "description": "Louder, longer sounds when the mouth opens.",
@@ -3827,7 +3827,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Lip Smacks - Gentle",
    "category": "Click & Mouth",
    "description": "Louder, longer sounds when the mouth opens. Gentle version: takes away less, changes less.",
@@ -3846,7 +3846,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Lip Smacks - Strong",
    "category": "Click & Mouth",
    "description": "Louder, longer sounds when the mouth opens. Strong version: goes deeper, at the price of more risk.",
@@ -3864,7 +3864,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Tongue Clicks",
    "category": "Click & Mouth",
    "description": "Short clicks at the start of words.",
@@ -3882,7 +3882,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Tongue Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "Short clicks at the start of words. Gentle version: takes away less, changes less.",
@@ -3901,7 +3901,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Tongue Clicks - Strong",
    "category": "Click & Mouth",
    "description": "Short clicks at the start of words. Strong version: goes deeper, at the price of more risk.",
@@ -3919,7 +3919,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dry Mouth",
    "category": "Click & Mouth",
    "description": "Dense small clicks through the whole take.",
@@ -3936,7 +3936,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dry Mouth - Gentle",
    "category": "Click & Mouth",
    "description": "Dense small clicks through the whole take. Gentle version: takes away less, changes less.",
@@ -3954,7 +3954,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dry Mouth - Strong",
    "category": "Click & Mouth",
    "description": "Dense small clicks through the whole take. Strong version: goes deeper, at the price of more risk.",
@@ -3971,7 +3971,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Repeated Clicks",
    "category": "Click & Mouth",
    "description": "A scratch or a cable that clicks all the time.",
@@ -3987,7 +3987,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Repeated Clicks - Gentle",
    "category": "Click & Mouth",
    "description": "A scratch or a cable that clicks all the time. Gentle version: takes away less, changes less.",
@@ -4003,7 +4003,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Repeated Clicks - Strong",
    "category": "Click & Mouth",
    "description": "A scratch or a cable that clicks all the time. Strong version: goes deeper, at the price of more risk.",
@@ -4019,7 +4019,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Crackle",
    "category": "Click & Mouth",
    "description": "Constant small ticks.",
@@ -4036,7 +4036,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Crackle - Gentle",
    "category": "Click & Mouth",
    "description": "Constant small ticks. Gentle version: takes away less, changes less.",
@@ -4053,7 +4053,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Crackle - Strong",
    "category": "Click & Mouth",
    "description": "Constant small ticks. Strong version: goes deeper, at the price of more risk.",
@@ -4070,7 +4070,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dense Crackle",
    "category": "Click & Mouth",
    "description": "Heavy crackle of a worn record.",
@@ -4087,7 +4087,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dense Crackle - Gentle",
    "category": "Click & Mouth",
    "description": "Heavy crackle of a worn record. Gentle version: takes away less, changes less.",
@@ -4104,7 +4104,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dense Crackle - Strong",
    "category": "Click & Mouth",
    "description": "Heavy crackle of a worn record. Strong version: goes deeper, at the price of more risk.",
@@ -4121,7 +4121,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Surface Noise",
    "category": "Click & Mouth",
    "description": "Crackle and groove noise together.",
@@ -4141,7 +4141,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Surface Noise - Gentle",
    "category": "Click & Mouth",
    "description": "Crackle and groove noise together. Gentle version: takes away less, changes less.",
@@ -4161,7 +4161,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Surface Noise - Strong",
    "category": "Click & Mouth",
    "description": "Crackle and groove noise together. Strong version: goes deeper, at the price of more risk.",
@@ -4181,7 +4181,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Recording Glitches",
    "category": "Click & Mouth",
    "description": "Short drop-outs and jumps of a digital transfer.",
@@ -4197,7 +4197,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Recording Glitches - Gentle",
    "category": "Click & Mouth",
    "description": "Short drop-outs and jumps of a digital transfer. Gentle version: takes away less, changes less.",
@@ -4213,7 +4213,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Recording Glitches - Strong",
    "category": "Click & Mouth",
    "description": "Short drop-outs and jumps of a digital transfer. Strong version: goes deeper, at the price of more risk.",
@@ -4229,7 +4229,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Transient Repair",
    "category": "Click & Mouth",
    "description": "Knocks on the table or the stand.",
@@ -4247,7 +4247,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Transient Repair - Gentle",
    "category": "Click & Mouth",
    "description": "Knocks on the table or the stand. Gentle version: takes away less, changes less.",
@@ -4265,7 +4265,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Transient Repair - Strong",
    "category": "Click & Mouth",
    "description": "Knocks on the table or the stand. Strong version: goes deeper, at the price of more risk.",
@@ -4283,7 +4283,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Click Repair",
    "category": "Click & Mouth",
    "description": "Badly scratched material.",
@@ -4302,7 +4302,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Click Repair - Gentle",
    "category": "Click & Mouth",
    "description": "Badly scratched material. Gentle version: takes away less, changes less.",
@@ -4321,7 +4321,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Click Repair - Strong",
    "category": "Click & Mouth",
    "description": "Badly scratched material. Strong version: goes deeper, at the price of more risk.",
@@ -4340,7 +4340,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Natural Breath",
    "category": "Breath",
    "description": "Breaths a little lower, still breathing.",
@@ -4357,7 +4357,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Natural Breath - Gentle",
    "category": "Breath",
    "description": "Breaths a little lower, still breathing. Gentle version: takes away less, changes less.",
@@ -4374,7 +4374,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Natural Breath - Strong",
    "category": "Breath",
    "description": "Breaths a little lower, still breathing. Strong version: goes deeper, at the price of more risk.",
@@ -4391,7 +4391,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Breath",
    "category": "Breath",
    "description": "Quiet breaths that a compressor would raise.",
@@ -4409,7 +4409,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Breath - Gentle",
    "category": "Breath",
    "description": "Quiet breaths that a compressor would raise. Gentle version: takes away less, changes less.",
@@ -4427,7 +4427,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Breath - Strong",
    "category": "Breath",
    "description": "Quiet breaths that a compressor would raise. Strong version: goes deeper, at the price of more risk.",
@@ -4445,7 +4445,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Strong Breath",
    "category": "Breath",
    "description": "Loud, close breaths.",
@@ -4462,7 +4462,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Strong Breath - Gentle",
    "category": "Breath",
    "description": "Loud, close breaths. Gentle version: takes away less, changes less.",
@@ -4479,7 +4479,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Strong Breath - Strong",
    "category": "Breath",
    "description": "Loud, close breaths. Strong version: goes deeper, at the price of more risk.",
@@ -4496,7 +4496,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Loud Inhalation",
    "category": "Breath",
    "description": "Gasps before a phrase.",
@@ -4513,7 +4513,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Loud Inhalation - Gentle",
    "category": "Breath",
    "description": "Gasps before a phrase. Gentle version: takes away less, changes less.",
@@ -4530,7 +4530,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Loud Inhalation - Strong",
    "category": "Breath",
    "description": "Gasps before a phrase. Strong version: goes deeper, at the price of more risk.",
@@ -4547,7 +4547,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Exhalation",
    "category": "Breath",
    "description": "Long breaths out after a phrase.",
@@ -4565,7 +4565,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Exhalation - Gentle",
    "category": "Breath",
    "description": "Long breaths out after a phrase. Gentle version: takes away less, changes less.",
@@ -4583,7 +4583,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Exhalation - Strong",
    "category": "Breath",
    "description": "Long breaths out after a phrase. Strong version: goes deeper, at the price of more risk.",
@@ -4601,7 +4601,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast Breath",
    "category": "Breath",
    "description": "Even breaths for conversation.",
@@ -4621,7 +4621,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast Breath - Gentle",
    "category": "Breath",
    "description": "Even breaths for conversation. Gentle version: takes away less, changes less.",
@@ -4641,7 +4641,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast Breath - Strong",
    "category": "Breath",
    "description": "Even breaths for conversation. Strong version: goes deeper, at the price of more risk.",
@@ -4661,7 +4661,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Audiobook Breath",
    "category": "Breath",
    "description": "Breaths almost gone, pauses stay natural.",
@@ -4681,7 +4681,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Audiobook Breath - Gentle",
    "category": "Breath",
    "description": "Breaths almost gone, pauses stay natural. Gentle version: takes away less, changes less.",
@@ -4701,7 +4701,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Audiobook Breath - Strong",
    "category": "Breath",
    "description": "Breaths almost gone, pauses stay natural. Strong version: goes deeper, at the price of more risk.",
@@ -4721,7 +4721,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Singing Breath",
    "category": "Breath",
    "description": "Breaths of a singer, lowered with the phrase.",
@@ -4738,7 +4738,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Singing Breath - Gentle",
    "category": "Breath",
    "description": "Breaths of a singer, lowered with the phrase. Gentle version: takes away less, changes less.",
@@ -4755,7 +4755,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Singing Breath - Strong",
    "category": "Breath",
    "description": "Breaths of a singer, lowered with the phrase. Strong version: goes deeper, at the price of more risk.",
@@ -4772,7 +4772,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Breath Control",
    "category": "Breath",
    "description": "Brings loud and quiet breaths to one level.",
@@ -4789,7 +4789,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Breath Control - Gentle",
    "category": "Breath",
    "description": "Brings loud and quiet breaths to one level. Gentle version: takes away less, changes less.",
@@ -4806,7 +4806,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Breath Control - Strong",
    "category": "Breath",
    "description": "Brings loud and quiet breaths to one level. Strong version: goes deeper, at the price of more risk.",
@@ -4823,7 +4823,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Breath Removal",
    "category": "Breath",
    "description": "No breaths at all.",
@@ -4839,7 +4839,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Aggressive S",
    "category": "De-Ess",
    "description": "Piercing S and SH.",
@@ -4855,7 +4855,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Aggressive S - Gentle",
    "category": "De-Ess",
    "description": "Piercing S and SH. Gentle version: takes away less, changes less.",
@@ -4872,7 +4872,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Aggressive S - Strong",
    "category": "De-Ess",
    "description": "Piercing S and SH. Strong version: goes deeper, at the price of more risk.",
@@ -4889,7 +4889,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Female S",
    "category": "De-Ess",
    "description": "High, sharp S above 6 kHz.",
@@ -4905,7 +4905,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Female S - Gentle",
    "category": "De-Ess",
    "description": "High, sharp S above 6 kHz. Gentle version: takes away less, changes less.",
@@ -4922,7 +4922,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Female S - Strong",
    "category": "De-Ess",
    "description": "High, sharp S above 6 kHz. Strong version: goes deeper, at the price of more risk.",
@@ -4939,7 +4939,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Male S",
    "category": "De-Ess",
    "description": "S between 4 and 7 kHz.",
@@ -4955,7 +4955,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Male S - Gentle",
    "category": "De-Ess",
    "description": "S between 4 and 7 kHz. Gentle version: takes away less, changes less.",
@@ -4972,7 +4972,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Bright Male S - Strong",
    "category": "De-Ess",
    "description": "S between 4 and 7 kHz. Strong version: goes deeper, at the price of more risk.",
@@ -4989,7 +4989,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Sibilance",
    "category": "De-Ess",
    "description": "S that lasts and lasts.",
@@ -5006,7 +5006,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Sibilance - Gentle",
    "category": "De-Ess",
    "description": "S that lasts and lasts. Gentle version: takes away less, changes less.",
@@ -5024,7 +5024,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Long Sibilance - Strong",
    "category": "De-Ess",
    "description": "S that lasts and lasts. Strong version: goes deeper, at the price of more risk.",
@@ -5042,7 +5042,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Short Sibilance",
    "category": "De-Ess",
    "description": "T, TS and short S.",
@@ -5060,7 +5060,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Short Sibilance - Gentle",
    "category": "De-Ess",
    "description": "T, TS and short S. Gentle version: takes away less, changes less.",
@@ -5079,7 +5079,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Short Sibilance - Strong",
    "category": "De-Ess",
    "description": "T, TS and short S. Strong version: goes deeper, at the price of more risk.",
@@ -5098,7 +5098,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Singing Sibilance",
    "category": "De-Ess",
    "description": "S in sung phrases, held notes stay.",
@@ -5114,7 +5114,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Singing Sibilance - Gentle",
    "category": "De-Ess",
    "description": "S in sung phrases, held notes stay. Gentle version: takes away less, changes less.",
@@ -5131,7 +5131,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Singing Sibilance - Strong",
    "category": "De-Ess",
    "description": "S in sung phrases, held notes stay. Strong version: goes deeper, at the price of more risk.",
@@ -5148,7 +5148,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast De-Ess",
    "category": "De-Ess",
    "description": "Close speech for headphones.",
@@ -5167,7 +5167,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast De-Ess - Gentle",
    "category": "De-Ess",
    "description": "Close speech for headphones. Gentle version: takes away less, changes less.",
@@ -5187,7 +5187,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Podcast De-Ess - Strong",
    "category": "De-Ess",
    "description": "Close speech for headphones. Strong version: goes deeper, at the price of more risk.",
@@ -5207,7 +5207,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Sibilance",
    "category": "De-Ess",
    "description": "S far above the voice.",
@@ -5223,7 +5223,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Sibilance - Gentle",
    "category": "De-Ess",
    "description": "S far above the voice. Gentle version: takes away less, changes less.",
@@ -5240,7 +5240,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Sibilance - Strong",
    "category": "De-Ess",
    "description": "S far above the voice. Strong version: goes deeper, at the price of more risk.",
@@ -5257,7 +5257,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Clipping",
    "category": "De-Clip",
    "description": "Rounded peaks of a tape, a tube or a soft limiter.",
@@ -5274,7 +5274,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Clipping - Gentle",
    "category": "De-Clip",
    "description": "Rounded peaks of a tape, a tube or a soft limiter. Gentle version: takes away less, changes less.",
@@ -5292,7 +5292,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Clipping - Strong",
    "category": "De-Clip",
    "description": "Rounded peaks of a tape, a tube or a soft limiter. Strong version: goes deeper, at the price of more risk.",
@@ -5310,7 +5310,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hard Clipping",
    "category": "De-Clip",
    "description": "Flat peaks.",
@@ -5326,7 +5326,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hard Clipping - Low Latency",
    "category": "De-Clip",
    "description": "Flat peaks. Low latency version: 6 ms.",
@@ -5343,7 +5343,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Hard Clipping - Best Quality",
    "category": "De-Clip",
    "description": "Flat peaks. Best quality version: hears more of the surroundings, more latency.",
@@ -5360,7 +5360,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "ADC Clipping",
    "category": "De-Clip",
    "description": "Overloaded converter.",
@@ -5376,7 +5376,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "ADC Clipping - Low Latency",
    "category": "De-Clip",
    "description": "Overloaded converter. Low latency version: 6 ms.",
@@ -5393,7 +5393,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "ADC Clipping - Best Quality",
    "category": "De-Clip",
    "description": "Overloaded converter. Best quality version: hears more of the surroundings, more latency.",
@@ -5410,7 +5410,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Digital Distortion",
    "category": "De-Clip",
    "description": "Strong overload in the computer.",
@@ -5426,7 +5426,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Digital Distortion - Low Latency",
    "category": "De-Clip",
    "description": "Strong overload in the computer. Low latency version: 6 ms.",
@@ -5443,7 +5443,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Digital Distortion - Best Quality",
    "category": "De-Clip",
    "description": "Strong overload in the computer. Best quality version: hears more of the surroundings, more latency.",
@@ -5460,7 +5460,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Clipping",
    "category": "De-Clip",
    "description": "A singer louder than expected.",
@@ -5476,7 +5476,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Clipping - Low Latency",
    "category": "De-Clip",
    "description": "A singer louder than expected. Low latency version: 6 ms.",
@@ -5493,7 +5493,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Clipping - Best Quality",
    "category": "De-Clip",
    "description": "A singer louder than expected. Best quality version: hears more of the surroundings, more latency.",
@@ -5510,7 +5510,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Music Clipping",
    "category": "De-Clip",
    "description": "A mixture that was recorded too loud.",
@@ -5526,7 +5526,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Music Clipping - Low Latency",
    "category": "De-Clip",
    "description": "A mixture that was recorded too loud. Low latency version: 6 ms.",
@@ -5543,7 +5543,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Music Clipping - Best Quality",
    "category": "De-Clip",
    "description": "A mixture that was recorded too loud. Best quality version: hears more of the surroundings, more latency.",
@@ -5560,7 +5560,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Clipping",
    "category": "De-Clip",
    "description": "Most peaks are gone.",
@@ -5576,7 +5576,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Clipping - Low Latency",
    "category": "De-Clip",
    "description": "Most peaks are gone. Low latency version: 6 ms.",
@@ -5593,7 +5593,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Clipping - Best Quality",
    "category": "De-Clip",
    "description": "Most peaks are gone. Best quality version: hears more of the surroundings, more latency.",
@@ -5610,7 +5610,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Drum Bleed",
    "category": "De-Bleed",
    "description": "Drums in the vocal microphone; side-chain: the drums.",
@@ -5628,7 +5628,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Drum Bleed - Gentle",
    "category": "De-Bleed",
    "description": "Drums in the vocal microphone; side-chain: the drums. Gentle version: takes away less, changes less.",
@@ -5646,7 +5646,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Drum Bleed - Strong",
    "category": "De-Bleed",
    "description": "Drums in the vocal microphone; side-chain: the drums. Strong version: goes deeper, at the price of more risk.",
@@ -5664,7 +5664,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Snare Bleed",
    "category": "De-Bleed",
    "description": "The snare in another microphone; side-chain: the snare.",
@@ -5682,7 +5682,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Snare Bleed - Gentle",
    "category": "De-Bleed",
    "description": "The snare in another microphone; side-chain: the snare. Gentle version: takes away less, changes less.",
@@ -5700,7 +5700,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Snare Bleed - Strong",
    "category": "De-Bleed",
    "description": "The snare in another microphone; side-chain: the snare. Strong version: goes deeper, at the price of more risk.",
@@ -5718,7 +5718,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Cymbal Bleed",
    "category": "De-Bleed",
    "description": "Cymbals over a voice; side-chain: overheads.",
@@ -5736,7 +5736,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Cymbal Bleed - Gentle",
    "category": "De-Bleed",
    "description": "Cymbals over a voice; side-chain: overheads. Gentle version: takes away less, changes less.",
@@ -5754,7 +5754,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Cymbal Bleed - Strong",
    "category": "De-Bleed",
    "description": "Cymbals over a voice; side-chain: overheads. Strong version: goes deeper, at the price of more risk.",
@@ -5772,7 +5772,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Bleed",
    "category": "De-Bleed",
    "description": "Another singer; side-chain: the other microphone.",
@@ -5790,7 +5790,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Bleed - Gentle",
    "category": "De-Bleed",
    "description": "Another singer; side-chain: the other microphone. Gentle version: takes away less, changes less.",
@@ -5808,7 +5808,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Bleed - Strong",
    "category": "De-Bleed",
    "description": "Another singer; side-chain: the other microphone. Strong version: goes deeper, at the price of more risk.",
@@ -5826,7 +5826,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Guitar Bleed",
    "category": "De-Bleed",
    "description": "A guitar in the voice; side-chain: the guitar.",
@@ -5844,7 +5844,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Guitar Bleed - Gentle",
    "category": "De-Bleed",
    "description": "A guitar in the voice; side-chain: the guitar. Gentle version: takes away less, changes less.",
@@ -5862,7 +5862,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Guitar Bleed - Strong",
    "category": "De-Bleed",
    "description": "A guitar in the voice; side-chain: the guitar. Strong version: goes deeper, at the price of more risk.",
@@ -5880,7 +5880,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Room Microphone Bleed",
    "category": "De-Bleed",
    "description": "The band in a distant microphone, and the room with it.",
@@ -5902,7 +5902,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Room Microphone Bleed - Gentle",
    "category": "De-Bleed",
    "description": "The band in a distant microphone, and the room with it. Gentle version: takes away less, changes less.",
@@ -5924,7 +5924,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Room Microphone Bleed - Strong",
    "category": "De-Bleed",
    "description": "The band in a distant microphone, and the room with it. Strong version: goes deeper, at the price of more risk.",
@@ -5946,7 +5946,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Instrument Bleed",
    "category": "De-Bleed",
    "description": "Any instrument with a microphone of its own.",
@@ -5964,7 +5964,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Instrument Bleed - Gentle",
    "category": "De-Bleed",
    "description": "Any instrument with a microphone of its own. Gentle version: takes away less, changes less.",
@@ -5982,7 +5982,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Instrument Bleed - Strong",
    "category": "De-Bleed",
    "description": "Any instrument with a microphone of its own. Strong version: goes deeper, at the price of more risk.",
@@ -6000,7 +6000,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dialogue Bleed",
    "category": "De-Bleed",
    "description": "Two speakers, two microphones.",
@@ -6021,7 +6021,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dialogue Bleed - Gentle",
    "category": "De-Bleed",
    "description": "Two speakers, two microphones. Gentle version: takes away less, changes less.",
@@ -6042,7 +6042,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Dialogue Bleed - Strong",
    "category": "De-Bleed",
    "description": "Two speakers, two microphones. Strong version: goes deeper, at the price of more risk.",
@@ -6063,7 +6063,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Light Wind",
    "category": "Wind & Plosive",
    "description": "A breeze at the microphone.",
@@ -6080,7 +6080,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Light Wind - Gentle",
    "category": "Wind & Plosive",
    "description": "A breeze at the microphone. Gentle version: takes away less, changes less.",
@@ -6097,7 +6097,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Light Wind - Best Quality",
    "category": "Wind & Plosive",
    "description": "A breeze at the microphone. Best quality version: hears more of the surroundings, more latency.",
@@ -6115,7 +6115,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Wind",
    "category": "Wind & Plosive",
    "description": "Wind louder than the voice.",
@@ -6132,7 +6132,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Wind - Gentle",
    "category": "Wind & Plosive",
    "description": "Wind louder than the voice. Gentle version: takes away less, changes less.",
@@ -6149,7 +6149,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Wind - Best Quality",
    "category": "Wind & Plosive",
    "description": "Wind louder than the voice. Best quality version: hears more of the surroundings, more latency.",
@@ -6167,7 +6167,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Low-Frequency Wind",
    "category": "Wind & Plosive",
    "description": "Rumble only; everything above stays as it is.",
@@ -6185,7 +6185,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Low-Frequency Wind - Gentle",
    "category": "Wind & Plosive",
    "description": "Rumble only; everything above stays as it is. Gentle version: takes away less, changes less.",
@@ -6203,7 +6203,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Low-Frequency Wind - Best Quality",
    "category": "Wind & Plosive",
    "description": "Rumble only; everything above stays as it is. Best quality version: hears more of the surroundings, more latency.",
@@ -6222,7 +6222,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Dialogue",
    "category": "Wind & Plosive",
    "description": "Film dialogue outside.",
@@ -6242,7 +6242,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Dialogue - Gentle",
    "category": "Wind & Plosive",
    "description": "Film dialogue outside. Gentle version: takes away less, changes less.",
@@ -6262,7 +6262,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Dialogue - Best Quality",
    "category": "Wind & Plosive",
    "description": "Film dialogue outside. Best quality version: hears more of the surroundings, more latency.",
@@ -6283,7 +6283,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Microphone Wind",
    "category": "Wind & Plosive",
    "description": "Breath and wind on an open capsule.",
@@ -6303,7 +6303,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Microphone Wind - Gentle",
    "category": "Wind & Plosive",
    "description": "Breath and wind on an open capsule. Gentle version: takes away less, changes less.",
@@ -6324,7 +6324,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Plosives",
    "category": "Wind & Plosive",
    "description": "Small pops of P and B.",
@@ -6341,7 +6341,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Plosives - Gentle",
    "category": "Wind & Plosive",
    "description": "Small pops of P and B. Gentle version: takes away less, changes less.",
@@ -6359,7 +6359,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Soft Plosives - Strong",
    "category": "Wind & Plosive",
    "description": "Small pops of P and B. Strong version: goes deeper, at the price of more risk.",
@@ -6376,7 +6376,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Plosives",
    "category": "Wind & Plosive",
    "description": "Strong blasts.",
@@ -6393,7 +6393,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Plosives - Gentle",
    "category": "Wind & Plosive",
    "description": "Strong blasts. Gentle version: takes away less, changes less.",
@@ -6411,7 +6411,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Heavy Plosives - Strong",
    "category": "Wind & Plosive",
    "description": "Strong blasts. Strong version: goes deeper, at the price of more risk.",
@@ -6428,7 +6428,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "P and B Repair",
    "category": "Wind & Plosive",
    "description": "Everyday pops of close speech.",
@@ -6445,7 +6445,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "P and B Repair - Gentle",
    "category": "Wind & Plosive",
    "description": "Everyday pops of close speech. Gentle version: takes away less, changes less.",
@@ -6463,7 +6463,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "P and B Repair - Strong",
    "category": "Wind & Plosive",
    "description": "Everyday pops of close speech. Strong version: goes deeper, at the price of more risk.",
@@ -6480,7 +6480,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Pop",
    "category": "Wind & Plosive",
    "description": "Pops of a singer close to the microphone.",
@@ -6497,7 +6497,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Pop - Gentle",
    "category": "Wind & Plosive",
    "description": "Pops of a singer close to the microphone. Gentle version: takes away less, changes less.",
@@ -6515,7 +6515,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vocal Pop - Strong",
    "category": "Wind & Plosive",
    "description": "Pops of a singer close to the microphone. Strong version: goes deeper, at the price of more risk.",
@@ -6532,7 +6532,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Plosive Repair",
    "category": "Wind & Plosive",
    "description": "No pop shield, lips at the grille.",
@@ -6549,7 +6549,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Plosive Repair - Gentle",
    "category": "Wind & Plosive",
    "description": "No pop shield, lips at the grille. Gentle version: takes away less, changes less.",
@@ -6567,7 +6567,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Plosive Repair - Strong",
    "category": "Wind & Plosive",
    "description": "No pop shield, lips at the grille. Strong version: goes deeper, at the price of more risk.",
@@ -6584,7 +6584,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Podcast Repair",
    "category": "Combined",
    "description": "Everything a home podcast needs.",
@@ -6615,7 +6615,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Podcast Repair - Gentle",
    "category": "Combined",
    "description": "Everything a home podcast needs. Gentle version: takes away less, changes less.",
@@ -6650,7 +6650,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Podcast Repair - Strong",
    "category": "Combined",
    "description": "Everything a home podcast needs. Strong version: goes deeper, at the price of more risk.",
@@ -6682,7 +6682,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Voiceover Repair",
    "category": "Combined",
    "description": "Clean, close, no distractions.",
@@ -6709,7 +6709,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Voiceover Repair - Gentle",
    "category": "Combined",
    "description": "Clean, close, no distractions. Gentle version: takes away less, changes less.",
@@ -6740,7 +6740,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Voiceover Repair - Strong",
    "category": "Combined",
    "description": "Clean, close, no distractions. Strong version: goes deeper, at the price of more risk.",
@@ -6768,7 +6768,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Audiobook Repair",
    "category": "Combined",
    "description": "For long recordings with the same problems.",
@@ -6793,7 +6793,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Audiobook Repair - Gentle",
    "category": "Combined",
    "description": "For long recordings with the same problems. Gentle version: takes away less, changes less.",
@@ -6820,7 +6820,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Full Audiobook Repair - Strong",
    "category": "Combined",
    "description": "For long recordings with the same problems. Strong version: goes deeper, at the price of more risk.",
@@ -6845,7 +6845,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Interview Repair",
    "category": "Combined",
    "description": "Street interviews.",
@@ -6868,7 +6868,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Outdoor Interview Repair - Gentle",
    "category": "Combined",
    "description": "Street interviews. Gentle version: takes away less, changes less.",
@@ -6892,7 +6892,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Home Studio Repair",
    "category": "Combined",
    "description": "Computer, room and mains in a small studio.",
@@ -6918,7 +6918,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Home Studio Repair - Gentle",
    "category": "Combined",
    "description": "Computer, room and mains in a small studio. Gentle version: takes away less, changes less.",
@@ -6945,7 +6945,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Home Studio Repair - Strong",
    "category": "Combined",
    "description": "Computer, room and mains in a small studio. Strong version: goes deeper, at the price of more risk.",
@@ -6972,7 +6972,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Professional Dialogue Repair",
    "category": "Combined",
    "description": "Location sound for film.",
@@ -6995,7 +6995,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Professional Dialogue Repair - Gentle",
    "category": "Combined",
    "description": "Location sound for film. Gentle version: takes away less, changes less.",
@@ -7018,7 +7018,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Professional Dialogue Repair - Strong",
    "category": "Combined",
    "description": "Location sound for film. Strong version: goes deeper, at the price of more risk.",
@@ -7041,7 +7041,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Noisy Singing Voice",
    "category": "Combined",
    "description": "A good performance in a bad room.",
@@ -7060,7 +7060,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Noisy Singing Voice - Gentle",
    "category": "Combined",
    "description": "A good performance in a bad room. Gentle version: takes away less, changes less.",
@@ -7080,7 +7080,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Noisy Singing Voice - Strong",
    "category": "Combined",
    "description": "A good performance in a bad room. Strong version: goes deeper, at the price of more risk.",
@@ -7099,7 +7099,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Damaged Vocal Recording",
    "category": "Combined",
    "description": "Overload, clicks and noise together.",
@@ -7120,7 +7120,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Damaged Vocal Recording - Gentle",
    "category": "Combined",
    "description": "Overload, clicks and noise together. Gentle version: takes away less, changes less.",
@@ -7141,7 +7141,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Damaged Vocal Recording - Strong",
    "category": "Combined",
    "description": "Overload, clicks and noise together. Strong version: goes deeper, at the price of more risk.",
@@ -7162,7 +7162,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vintage Voice",
    "category": "Combined",
    "description": "Old records and tapes, character kept.",
@@ -7182,7 +7182,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vintage Voice - Gentle",
    "category": "Combined",
    "description": "Old records and tapes, character kept. Gentle version: takes away less, changes less.",
@@ -7202,7 +7202,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Vintage Voice - Strong",
    "category": "Combined",
    "description": "Old records and tapes, character kept. Strong version: goes deeper, at the price of more risk.",
@@ -7222,7 +7222,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Archival Dialogue",
    "category": "Combined",
    "description": "Archives: hum, clicks and noise of the medium.",
@@ -7244,7 +7244,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Archival Dialogue - Gentle",
    "category": "Combined",
    "description": "Archives: hum, clicks and noise of the medium. Gentle version: takes away less, changes less.",
@@ -7266,7 +7266,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Archival Dialogue - Strong",
    "category": "Combined",
    "description": "Archives: hum, clicks and noise of the medium. Strong version: goes deeper, at the price of more risk.",
@@ -7288,7 +7288,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Restoration",
    "category": "Combined",
    "description": "When nothing else is left of a moment.",
@@ -7313,7 +7313,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Restoration - Gentle",
    "category": "Combined",
    "description": "When nothing else is left of a moment. Gentle version: takes away less, changes less.",
@@ -7338,7 +7338,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Extreme Restoration - Strong",
    "category": "Combined",
    "description": "When nothing else is left of a moment. Strong version: goes deeper, at the price of more risk.",
@@ -7363,7 +7363,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Drums Behind Voice",
    "category": "De-Bleed",
    "description": "Drums that a vocal microphone picked up; no side-chain needed.",
@@ -7381,7 +7381,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Drums Behind Voice - Gentle",
    "category": "De-Bleed",
    "description": "Drums that a vocal microphone picked up; no side-chain needed. Gentle version: takes away less, changes less.",
@@ -7399,7 +7399,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Band Behind Voice",
    "category": "De-Bleed",
    "description": "Instruments behind a voice; no side-chain needed.",
@@ -7417,7 +7417,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Band Behind Voice - Gentle",
    "category": "De-Bleed",
    "description": "Instruments behind a voice; no side-chain needed. Gentle version: takes away less, changes less.",
@@ -7435,7 +7435,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Guitar Behind Voice",
    "category": "De-Bleed",
    "description": "A guitar behind a voice; no side-chain needed.",
@@ -7453,7 +7453,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Guitar Behind Voice - Gentle",
    "category": "De-Bleed",
    "description": "A guitar behind a voice; no side-chain needed. Gentle version: takes away less, changes less.",
@@ -7471,7 +7471,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Speaker Behind Voice",
    "category": "De-Bleed",
    "description": "A second speaker further away; no side-chain needed.",
@@ -7489,7 +7489,7 @@
   },
   {
    "schema": "zygote-repair-preset",
-   "schemaVersion": 2,
+   "schemaVersion": 3,
    "name": "Speaker Behind Voice - Gentle",
    "category": "De-Bleed",
    "description": "A second speaker further away; no side-chain needed. Gentle version: takes away less, changes less.",

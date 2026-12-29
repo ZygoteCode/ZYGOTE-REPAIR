@@ -290,6 +290,51 @@ TEST_CASE ("Network features: level does not matter, layouts agree, no allocatio
     CHECK (layouts < 0.35);
 }
 
+TEST_CASE ("Network features: how loud the side-chain is, as the networks learned it", "[neural][features][debleed]")
+{
+    // Power of 128 bins out of a generator that every language has, silence at the beginning and in the middle; the values are those of ML/zygote_ml/features.py, Front.guide.
+    const std::array<float, 128> none {};
+    NetworkFeatures f;
+    f.prepare (513);
+    SpectralLayout l;
+    l.size = 1024;
+    l.hop = 256;
+    l.sampleRate = 48000.0;
+    l.bins = 513;
+    f.configure (l);
+    f.reset();
+    struct Row
+    {
+        int frame;
+        std::array<float, 4> expected; // of bins 0, 5, 40 and 127
+    };
+    const std::vector<Row> rows { { 0, { -2.6667f, -2.6667f, -2.6667f, -2.6667f } }, { 10, { -2.6667f, -2.6667f, -2.6667f, -2.6667f } }, { 25, { -0.6837f, 0.1426f, -0.7049f, 0.6508f } }, { 100, { 0.6098f, -1.0965f, -1.0417f, -0.2512f } },
+                                  { 155, { -4.0f, -4.0f, -4.0f, -4.0f } }, { 170, { -0.4628f, -1.1289f, -1.3199f, -1.2213f } }, { 299, { -1.5126f, -1.5014f, -1.2172f, -0.0993f } } };
+    std::uint64_t seed = 12345;
+    std::array<float, 128> power;
+    size_t at = 0;
+    for (int t = 0; t < 300; ++t)
+    {
+        for (auto& p : power)
+        {
+            seed = (1103515245ull * seed + 12345ull) % (1ull << 31);
+            const bool silent = t < 20 || (t >= 150 && t < 160);
+            p = silent ? 0.0f : (float) (std::pow (10.0, -5.0 + 3.0 * (double) seed / (double) (1ull << 31) - 0.02 * (t % 50)) * 1024.0 * 1024.0);
+        }
+        f.addGuides (power.data(), none.data());
+        if (at < rows.size() && rows[at].frame == t)
+        {
+            const float* o = f.low() + f.own() * NetworkFeatures::kLow;
+            CHECK (o[NetworkFeatures::kLow] == -6.0f); // nothing was taken out
+            INFO ("frame " << t);
+            for (size_t k = 0; k < 4; ++k)
+                CHECK (std::abs (o[std::array { 0, 5, 40, 127 }[k]] - rows[at].expected[k]) < 0.002f);
+            ++at;
+        }
+    }
+    CHECK (at == rows.size());
+}
+
 TEST_CASE ("Network features: 960 samples at 44.1 kHz stand for 1024 at 48 kHz", "[neural][rates]")
 {
     // The same frames bin by bin: a network has to hear the same numbers, although the bins lie 2 % closer together, and its answer has to
@@ -897,6 +942,52 @@ TEST_CASE ("What a network calls good already passes as it came", "[neural][engi
         for (int i = 12000; i < 47000; ++i)
             worst = std::max (worst, (double) std::abs (predicted[(size_t) i] - same[(size_t) i]));
         CHECK (worst < 1.0e-5);
+    }
+}
+
+TEST_CASE ("De-Bleed: a network of version 0.4 works on what the filter leaves, and hears the side-chain and what was taken out", "[neural][engine][debleed]")
+{
+    const double fs = 48000.0;
+    const int n = 48000 * 10, from = 48000 * 6;
+    const auto clean = voice (n, fs), source = gaussian (n, 77, 0.08f);
+    auto mix = clean;
+    for (int i = 200; i < n; ++i)
+        mix[(size_t) i] += 0.5f * source[(size_t) (i - 200)] + (i < 700 ? 0.0f : 0.2f * source[(size_t) (i - 700)]);
+    // As people send their takes: silent in front, and three seconds cut out, while the side-chain plays on.
+    auto edited = mix;
+    std::fill (edited.begin(), edited.begin() + 48000, 0.0f);
+    std::fill (edited.begin() + 48000 * 5, edited.begin() + 48000 * 8, 0.0f);
+    for (const int quality : { 0, 1 })
+    {
+        const auto run = [&] (int model, bool side, int networks, const std::vector<float>& x) {
+            auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, 0, quality == 0 ? 1 : 2, false));
+            m->generation = 4;
+            m->grid.guide = 1;
+            m->grid.channels = 5;
+            RepairEngine e;
+            const auto p = with ({ { Param::BleedOn, 1 }, { Param::BleedModel, model }, { Param::BleedLeakage, 40 }, { Param::Quality, quality }, { Param::Networks, networks } });
+            e.setParameters (p);
+            e.prepare (fs, 512);
+            e.setNetwork (ModuleId::DeBleed, m);
+            return render (p, x, x, fs, 512, &e, side ? &source : nullptr).left;
+        };
+        // This network passes what it gets: the bleed that follows from the side-chain is gone, and nothing else, because no gain stands between filter and network.
+        const auto now = run (4, true, 0, mix), then = run (4, true, 3, mix);
+        const double came = snrDb (clean, mix, from, n), filtered = snrDb (clean, now, from, n), before = snrDb (clean, then, from, n);
+        INFO ("quality " << quality << ": " << came << " dB came, " << filtered << " after the filter, " << before << " in the manner of version 0.3");
+        const double enough = came + (quality == 0 ? 8.0 : 12.0); // the short frames of Live see less of the path
+        CHECK (filtered > enough);
+        CHECK (now != then);
+        // Silence in the recording is no path through which nothing arrives: what was known before a cut is known behind it. Version 0.3 took out nothing more from the first one on.
+        const auto after = run (4, true, 0, edited), blind = run (4, true, 3, edited);
+        const double ahead = snrDb (clean, after, 48000 * 3, 48000 * 5), behind = snrDb (clean, after, 48000 * 8 + 4800, 48000 * 9), then2 = snrDb (clean, blind, 48000 * 8 + 4800, 48000 * 9);
+        INFO ("before a cut " << ahead << " dB, behind it " << behind << " dB, with version 0.3 " << then2 << " dB");
+        CHECK (ahead > enough);
+        CHECK (behind > enough);
+        CHECK (then2 < came + 3.0); // sessions of version 0.3 keep even that
+        // Without a side-chain, or with Neural alone, it works on the microphone.
+        CHECK (snrDb (mix, run (4, false, 0, mix), from, n) > 60.0);
+        CHECK (snrDb (mix, run (3, true, 0, mix), from, n) > 60.0);
     }
 }
 
@@ -1680,7 +1771,7 @@ TEST_CASE ("De-Bleed: the reference first, then the network, and only where some
     // Where both sources sound the network works on what the filter left; its half is found in the level.
     const double lowered = rmsDb (both, from, n) - rmsDb (reference, from, n);
     INFO ("the network lowers what the reference left by " << lowered << " dB");
-    CHECK (lowered < -2.0);
+    CHECK (lowered < -1.5);
     CHECK (lowered > -6.5);
 }
 

@@ -75,6 +75,9 @@ dsp::ZydaParameters zydaSettings (const ParamSet& p, Quality q, bool linked, dou
     z.performance = leveler || q == Quality::Live ? dsp::PerformanceMode::Balanced : dsp::PerformanceMode::HighQuality;
     z.stereo = linked ? dsp::StereoMode::Linked : dsp::StereoMode::DualMono;
     z.stereoLink = p.get (Param::EssLink);
+    // Until version 0.4 there was only the classifier of ZYGOTE DEESS 0.5.0.
+    constexpr dsp::DetectorEngine kEngines[] { dsp::DetectorEngine::Neural, dsp::DetectorEngine::Studio, dsp::DetectorEngine::Classic };
+    z.engine = p.version() < 4 ? dsp::DetectorEngine::Classic : kEngines[std::clamp (p.choice (Param::EssEngine), 0, 2)];
     return z;
 }
 } // namespace

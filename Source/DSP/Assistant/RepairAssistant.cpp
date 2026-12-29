@@ -63,7 +63,7 @@ ParamSet probe (ModuleId m, const ParamSet& base, bool asked = false) noexcept
     p.set (Param::NoiseReduction, 24.0);
     p.set (Param::ReverbEngine, 0.0);
     p.set (Param::ClipMethod, asked ? 4.0 : 1.0);
-    p.set (Param::MouthEngine, 0.0);
+    p.set (Param::MouthEngine, base.version() >= 4 ? 2.0 : 0.0); // since 0.4 it finds whole smacks of real people, and leaves a voice alone that has none
     p.set (Param::WindEngine, 0.0);
     p.set (Param::WindReduction, 20.0);
     p.set (Param::PlosiveEngine, 0.0);
@@ -295,6 +295,7 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     auto& r = e.reading;
     r = {};
     r.measured = true;
+    r.heard = m == ModuleId::MouthDeClick && base.version() >= 4;
     double removed = 0.0;
     for (int c = 0; c < channels; ++c)
         for (int t = skip; t < n; ++t)
@@ -481,7 +482,8 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generat
         case ModuleId::DeBleed:
             s.found = text ("The side-chain signal is %.0f dB below the %s", -r.removedDb, whom);
             set (Param::BleedModel, network ? 4 : 0);
-            set (Param::BleedStrength, strong ? 75 : 60);
+            if (! network) // since version 0.4 no gain stands between the filter and the network
+                set (Param::BleedStrength, strong ? 75 : 60);
             s.reason = "Follows the path from the side-chain into this microphone and subtracts it.";
             break;
         case ModuleId::DeNoise:
@@ -511,10 +513,11 @@ Suggestion decide (ModuleId m, const DefectReading& r, bool network, int generat
             s.reason = "Predicts the tail from the past of the voice and lowers it.";
             break;
         case ModuleId::MouthDeClick:
-            s.found = text ("%d mouth clicks per minute", count);
+            s.found = text (r.heard ? "%d smacks and clicks of the mouth per minute" : "%d mouth clicks per minute", count);
             set (Param::MouthSensitivity, strong ? 60 : 50);
             set (Param::MouthEngine, today ? 2 : 0);
-            s.reason = today ? "Found by a small network, which leaves the consonants; the samples are rebuilt from the voice around them." : "A small network tells tongue and lip clicks from consonants.";
+            s.reason = r.heard ? "Found by two small networks, which leave the consonants. A click is rebuilt from the voice around it, a whole smack goes down to the level of the room."
+                               : (today ? "Found by a small network, which leaves the consonants; the samples are rebuilt from the voice around them." : "A small network tells tongue and lip clicks from consonants.");
             break;
         case ModuleId::DeBreath:
         {
@@ -576,7 +579,9 @@ float RepairAssistant::severityOf (ModuleId m, const DefectReading& r) noexcept
         case ModuleId::DeNoise: return grade (-r.value, -50.0f, -40.0f, -28.0f, -16.0f);
         // How long the room rings, and how much of the sound is tail.
         case ModuleId::DeReverb: return grade (std::log2 (std::max (r.value, 0.05f) / 0.32f) + (r.removedDb + 19.0f) / 6.0f, 0.5f, 0.8f, 1.3f, 2.3f);
-        case ModuleId::MouthDeClick: return grade (r.perMinute * r.strength, 130.0f, 170.0f, 270.0f, 400.0f);
+        // Everybody has some: 20 a minute, times their strength, in studio voices and in people who talk to each other (nine of ten stay below 50); 120 where they disturb. The old detector
+        // took the edges of the voice for clicks as well.
+        case ModuleId::MouthDeClick: return r.heard ? grade (r.perMinute * r.strength, 25.0f, 45.0f, 90.0f, 160.0f) : grade (r.perMinute * r.strength, 130.0f, 170.0f, 270.0f, 400.0f);
         case ModuleId::DeBreath: return r.perMinute > 3.0f && r.strength > 0.5f ? grade (r.eventDb, -38.0f, -30.0f, -22.0f, -14.0f) : 0.0f;
         case ModuleId::DeEss: return grade (r.value, 5.0f, 6.5f, 8.5f, 11.0f);
         default: break;

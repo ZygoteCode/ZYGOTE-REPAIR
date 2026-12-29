@@ -18,7 +18,7 @@ namespace
         Param::Quality,        Param::SplitMode,   Param::SplitFrequency,   Param::CeilingOn,       Param::ClipShape,    Param::ClipMethod,   Param::ClipLookahead,
         Param::ClickMode,      Param::ClickSize,   Param::CrackleMode,      Param::PlosiveLookahead, Param::MouthSize,   Param::BreathMode,
         Param::BreathMinimum,  Param::EssMode,     Param::EssLookahead,     Param::EssAhead,        Param::PlosiveEngine, Param::WindEngine,
-        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,     Param::Content,         Param::Networks,
+        Param::BleedModel,     Param::NoiseMode,   Param::ReverbEngine,     Param::Content,         Param::Networks,     Param::EssEngine,
     };
 }
 

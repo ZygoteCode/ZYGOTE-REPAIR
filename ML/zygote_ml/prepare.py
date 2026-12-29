@@ -159,6 +159,22 @@ def clip(path):
     return np.clip(x * (0.05 / np.sqrt(np.mean(np.sort(e)[len(e) // 2:]))) * 32768, -32767, 32767).astype(np.int16)
 
 
+def song(path):
+    """Twenty seconds of a song, as they come out of headphones or a radio."""
+    x = decoded(path)
+    if len(x) < 12 * FS or not np.isfinite(x).all():
+        return None
+    x = x[max(0, len(x) // 2 - 10 * FS):][: 20 * FS]
+    e = envelope(x)
+    if e.max() < 1e-8:
+        return None
+    f = np.arange(480) / 480
+    x = x.copy()
+    x[:480] *= f
+    x[-480:] *= f[::-1]
+    return np.clip(x * (0.05 / np.sqrt(np.mean(np.sort(e)[len(e) // 2:]))) * 32768, -32767, 32767).astype(np.int16)
+
+
 ASIDE = {"08", "12", "23"}  # three of the thirty moods of EmoGator that nobody brings to a repair
 
 
@@ -274,7 +290,16 @@ def more_pools():
         guitar = [p for p in sorted((DATA / "guitarset").rglob("*.wav")) if (split == "train") == (not p.name.startswith("05")) and (split == "train" or (share(p.name, 2) == 0) == (split == "valid"))]
         yield f"tones.{split}", tone, sorted(guitar + [p for p in (DATA / "tinysol").rglob("*.wav") if part(p.name) == split], key=lambda p: share(p.name, 1 << 30)), "GuitarSet, TinySOL (CC BY 4.0)"
         wind = [p for p in phone if part(session(p)) == split] + (made if split == "train" else [])
-        yield f"gusts.{split}", clip, [file(k) for k in mine if "Wind" in clips[k]["labels"]] + wind, source + ", TUM wind noise (CC BY 4.0)"  # those of FSD50K are also part of the events
+        # Until 0.3 the recorded wind was 84 minutes, and the networks knew it by heart: of 170 minutes of gusts at the microphones of telephones, which people had carried outside to
+        # record birds, those of one collection are for the figures only.
+        birds = {"final": sorted((DATA / "outdoor" / "phones").glob("*.flac"))}.get(split) or [p for p in sorted((DATA / "outdoor" / "phones2").glob("*.flac")) if (part(p.stem) == "valid") == (split == "valid")]
+        more = sorted((DATA / "aachen_wind").rglob("*.wav")) + sorted((DATA / "kiwi").glob("Z[EGI]*.flac")) if split == "train" else []
+        yield f"gusts.{split}", clip, [file(k) for k in mine if "Wind" in clips[k]["labels"]] + wind + birds + more, source + ", TUM wind noise, Warblr (CC BY 4.0)" + (", Aachen wind noise (MIT), kiwi recorders (CC BY 4.0)" if more else "")  # those of FSD50K are also part of the events
+        # Singers who scream, growl and shriek (by singer), and singers without their band (by song).
+        yield f"screams.{split}", voice, [p for p in sorted((DATA / "emvd").glob("*.flac")) if {"Singer3": "valid", "Singer12": "valid", "Singer7": "final", "Singer16": "final", "Singer21": "final"}.get(p.stem.split("_")[0], "train") == split], "EMVD (CC BY 4.0)"
+        yield f"acapella.{split}", voice, [p for p in sorted((DATA / "ursing").glob("*.flac")) if {3: "valid", 7: "final", 11: "final"}.get(share(p.stem, 16), "train") == split], "URSing (CC BY 4.0)"
+        songs = json.loads((DATA / "fma" / "chosen.json").read_text(encoding="utf-8")) if (DATA / "fma" / "chosen.json").exists() else []
+        yield f"songs.{split}", song, [p for s in songs if part(s["artist"]) == split for p in sorted((DATA / "fma").rglob(f"{s['track']:06d}.mp3"))], "Free Music Archive (CC0 and CC BY, song by song)"
         if split != "final":
             yield f"readers.{split}", reader, [p for p in sorted((DATA / "aishell3").glob("SSB*")) if (share(p.name, 14) == 3) == (split == "valid")], "AISHELL-3 (Apache 2.0)"
 

@@ -41,7 +41,7 @@ def scenes(task, device, live=False):
     x, s = signals[0], signals[1]
     names = ("recording", "target", "second version")
     most = 1.0 if len(signals) == 2 else 1.1  # stored scenes are played at other speeds, and a peak may then lie between two samples
-    for name, v in zip(names, signals):
+    for name, v in zip(names, signals[:2] if task in Mixer.GUIDED else signals):
         check(f"{name} is sound", bool(torch.isfinite(v).all()) and float(v.abs().max()) <= most and bool((v.pow(2).mean(1) > 1e-9).all()),
               f"peak {float(v.abs().max()):.2f}, level {db(v.pow(2).mean(1).min()):.0f} to {db(v.pow(2).mean(1).max()):.0f} dB")
     # In step: the cross-correlation of recording and target has its top at 0.
@@ -58,7 +58,8 @@ def scenes(task, device, live=False):
     seen = ratio > -3
     check("target and recording in step", bool((at[seen].abs() <= 1).float().mean() > 0.95), f"{int((at[seen] == 0).sum())} of {int(seen.sum())} scenes at 0 samples, the others {sorted(set(at[seen][at[seen] != 0].tolist()))[:6]}")
     # Counted on many short ones, and where the signal processing has been before on what it was given.
-    q = torch.cat([10 * torch.log10(v[1].pow(2).sum(1) / (v[-1 if len(v) > 2 else 0] - v[1]).pow(2).sum(1).clamp(min=1e-9)) for v in (m.make(16, 2 * FS) for _ in range(12))])
+    came = lambda v: v[0] + v[-1] if task in Mixer.GUIDED else v[-1 if len(v) > 2 else 0]
+    q = torch.cat([10 * torch.log10(v[1].pow(2).sum(1) / (came(v) - v[1]).pow(2).sum(1).clamp(min=1e-9)) for v in (m.make(16, 2 * FS) for _ in range(12))])
     few = float((q > 30).float().mean())
     check("some scenes hold next to no defect", few > 0.03, f"{100 * few:.0f} %; ratio of target to defect {', '.join('%.0f' % v for v in torch.quantile(ratio, torch.tensor([0.1, 0.5, 0.9], device=device)).tolist())} dB (10, 50, 90 %)")
     if task in ("noise", "wind", "reverb"):

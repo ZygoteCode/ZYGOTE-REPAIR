@@ -60,6 +60,7 @@ public:
 
     static constexpr double kTypicalPriorDb = -8.5; // median of real read speech, until three sibilants are heard
     static constexpr int kHistory = 20;
+    static constexpr double kPauseMs = 300.0;
 
     void prepare (double controlRateHz) noexcept
     {
@@ -73,8 +74,12 @@ public:
     {
         segmentCount = segmentHead = 0;
         nextSegmentId = 1;
+        moments.fill ({});
+        momentCount = studioLast = 0;
+        studioOpen = false;
+        studioPower = studioMs = studioProbability = studioLoss = 0.0;
         startedStep = finishedStep = finishedValid = sibilantStep = false;
-        voicedStepPower = 0.0;
+        voicedStepPower = quietMs = 0.0;
         voicePower = shortPower = 0.0;
         voiceValid = inEvent = false;
         historyCount = historyWrite = 0;
@@ -86,13 +91,16 @@ public:
         lastLevel = lastGain = 0.0;
     }
 
-    /** Follows the voice level; call once per control step, before update(). */
-    void trackVoice (const SibilanceFeatures& f) noexcept
+    /** Follows the voice level; call once per control step, before update(). pauseDb: when nothing louder than this has sounded
+        for kPauseMs it is a pause, and what is heard in it is nobody's voice (Neural engine: the hum of a room is periodic too,
+        and in a long break it would become the reference). */
+    void trackVoice (const SibilanceFeatures& f, double pauseDb = -1.0e9) noexcept
     {
+        quietMs = f.levelDb > pauseDb ? 0.0 : quietMs + dtMs;
         const double hf = dbToPower (f.hfDb);
         shortPower = hf + aShort * (shortPower - hf);
         voicedStepPower = 0.0;
-        if (f.periodicity > 0.6 && f.levelDb > f.hfFloorDb + 10.0)
+        if (f.periodicity > 0.6 && f.levelDb > f.hfFloorDb + 10.0 && quietMs < kPauseMs)
         {
             const double p = dbToPower (f.levelDb);
             voicedStepPower = p;
@@ -190,6 +198,7 @@ public:
             const double p = probabilitySteps > 0 ? probabilitySum / probabilitySteps : 0.0;
             return smoothstep (p, 0.45, 0.65);
         }
+        double liftable = 1.0;          // Neural: 0 for a sound too short to be a sibilant worth raising (a long /t/)
         double lossSum = 0.0;           // De-Whistle: what its cuts took from this sibilant (dB, summed per step)
         int lossSteps = 0;
         bool open = true, frozen = false;
@@ -275,12 +284,113 @@ public:
             if (now >= g.freezeAt && ! g.open)
                 g.frozen = true; // a sibilant longer than D keeps following its estimate while it leaves
         }
-        // Segments that have left the output (with a margin for the release ramp) are dropped.
-        while (segmentCount > 0 && segmentsRing[(std::size_t) segmentHead].end + 4 * postRoll + rampIn < now - timelineDelay)
+        dropFinished (now);
+    }
+
+    //==============================================================================================
+    // Neural engine (0.6.0)
+
+    /** How far a sibilant of this level (dB, absolute) is from the wanted one, against the voice before it. */
+    [[nodiscard]] double excessOf (double levelAbsoluteDb, double voiceMeanPower, const Config& c) const noexcept
+    {
+        const double lvl = levelAbsoluteDb - powerToDb (voiceMeanPower);
+        return lvl - (c.targetDb + (1.0 - clamp01 (c.evenness)) * (lvl - typicalLevel()));
+    }
+
+    /** What the leveler hears in one millisecond, kept until the studio network has spoken about it. */
+    struct Moment
+    {
+        double highPower = 0.0;   // above 2 kHz
+        double voicedPower = 0.0; // of the voice, 0 when it is not voiced
+        double voiceMean = 0.0;   // voicePowerMean() then
+        double lossDb = 0.0;      // what De-Whistle takes
+        double probability = 0.0;
+    };
+    static constexpr int kMoments = 512;
+
+    /** One millisecond of the timeline when the studio network finds the sibilants. now: last input sample of the newest
+        millisecond, `hop` samples long; p, expectedDb: what the network says about the millisecond `delay` before it. A
+        segment starts and ends where the network says, to the millisecond, and its level is the mean power between the two:
+        exact as soon as its end has been heard, the network's expectation until then. */
+    void stepStudio (std::int64_t now, int hop, int delay, const Moment& newest, double p, double expectedDb, double shelfHz, const Config& c) noexcept
+    {
+        if (! timeline)
+            return;
+        ++momentCount;
+        moment (momentCount) = newest;
+        const Segment* closed = nullptr;
+        const std::int64_t j = momentCount - delay;
+        if (j >= 1 && voiceValid)
         {
-            segmentHead = (segmentHead + 1) % kSegments;
-            --segmentCount;
+            Moment& m = moment (j);
+            m.probability = p;
+            if (! studioOpen && p > kStudioOn)
+            {
+                // Back to where it began to be likely.
+                std::int64_t first = j;
+                while (first - 1 > std::max<std::int64_t> (studioLast, j - 12) && first > 1 && moment (first - 1).probability > kStudioOff)
+                    --first;
+                openSegment (now, hop, first, m);
+                for (std::int64_t i = first; i < j; ++i)
+                    hear (moment (i));
+            }
+            if (studioOpen)
+            {
+                hear (m);
+                if (p > kStudioOff)
+                    studioLast = j;
+                Segment& g = segmentsRing[(std::size_t) ((segmentHead + segmentCount - 1) % kSegments)];
+                g.end = now - (momentCount - studioLast) * hop;
+                if (p > kStudioOn)
+                {
+                    g.shelfHz = shelfHz;
+                    g.sDb = g.plateauDb = expectedDb;
+                }
+                if (j - studioLast > 4)
+                {
+                    // Over. The milliseconds after its end were heard by mistake.
+                    for (std::int64_t i = studioLast + 1; i <= j; ++i)
+                        forget (moment (i));
+                    g.open = false;
+                    studioOpen = false;
+                    g.liftable = smoothstep (studioMs, 30.0, 50.0);
+                    if (studioMs >= 10.0)
+                        g.sDb = g.plateauDb = powerToDb (studioPower / studioMs);
+                    else
+                        g.sDb = kFloorDb; // too short to be one
+                    // The voice after it, as far as it has been heard already.
+                    for (std::int64_t i = std::max (studioLast + 4, momentCount - kMoments + 1); i <= momentCount; ++i)
+                        if (moment (i).voicedPower > 0.0)
+                        {
+                            g.afterPower += moment (i).voicedPower;
+                            g.afterMs += 1.0;
+                        }
+                    closed = &g;
+                }
+                g.probabilitySum = studioProbability;
+                g.probabilitySteps = std::max (1, (int) studioMs);
+                g.lossSum = studioLoss;
+                g.lossSteps = g.probabilitySteps;
+            }
         }
+        for (int i = 0; i < segmentCount; ++i)
+        {
+            Segment& g = segmentsRing[(std::size_t) ((segmentHead + i) % kSegments)];
+            if (g.frozen)
+                continue;
+            if (! g.open && &g != closed && newest.voicedPower > 0.0)
+            {
+                g.afterPower += newest.voicedPower;
+                g.afterMs += 1.0;
+            }
+            if (g.sDb <= kFloorDb)
+                g.gainDb = g.excessDb = 0.0;
+            else
+                refine (g, c);
+            if (now >= g.freezeAt && ! g.open)
+                g.frozen = true;
+        }
+        dropFinished (now);
     }
 
     /** De-Whistle on: what its cuts remove from the sibilant being heard, so that it is not counted twice. */
@@ -325,6 +435,9 @@ public:
         return best;
     }
 
+    /** Voiced power of the last control step (0 when it was not voiced). */
+    [[nodiscard]] double voicedPowerNow() const noexcept { return voicedStepPower; }
+
     /** Finished sibilants so far, and the last one: its level re the voice and the gain it got. */
     [[nodiscard]] int finishedEvents() const noexcept { return finished; }
     [[nodiscard]] double lastLevelDb() const noexcept { return lastLevel; }
@@ -332,6 +445,61 @@ public:
 
 private:
     static double dbToPower (double db) noexcept { return std::pow (10.0, 0.1 * db); }
+
+    /** Segments that have left the output (with a margin for the release ramp) are dropped. */
+    void dropFinished (std::int64_t now) noexcept
+    {
+        while (segmentCount > 0 && segmentsRing[(std::size_t) segmentHead].end + 4 * postRoll + rampIn < now - timelineDelay)
+        {
+            segmentHead = (segmentHead + 1) % kSegments;
+            --segmentCount;
+        }
+    }
+
+    // Studio timeline
+    static constexpr double kStudioOn = 0.5, kStudioOff = 0.3;
+    [[nodiscard]] Moment& moment (std::int64_t i) noexcept { return moments[(std::size_t) (i & (kMoments - 1))]; }
+
+    void openSegment (std::int64_t now, int hop, std::int64_t first, const Moment& m) noexcept
+    {
+        if (segmentCount == kSegments)
+        {
+            segmentHead = (segmentHead + 1) % kSegments;
+            --segmentCount;
+        }
+        Segment& g = segmentsRing[(std::size_t) ((segmentHead + segmentCount) % kSegments)];
+        g = {};
+        g.id = nextSegmentId++;
+        g.start = now - (momentCount - first + 1) * hop + 1;
+        g.end = g.start;
+        g.freezeAt = g.start - rampIn + timelineDelay;
+        g.referenceDb = powerToDb (m.voiceMean);
+        ++segmentCount;
+        studioOpen = true;
+        studioPower = studioMs = studioProbability = studioLoss = 0.0;
+        studioLast = first;
+    }
+
+    void hear (const Moment& m) noexcept
+    {
+        studioPower += m.highPower;
+        studioProbability += m.probability;
+        studioLoss += m.lossDb;
+        studioMs += 1.0;
+    }
+
+    void forget (const Moment& m) noexcept
+    {
+        studioPower = std::max (0.0, studioPower - m.highPower);
+        studioProbability -= m.probability;
+        studioLoss -= m.lossDb;
+        studioMs -= 1.0;
+    }
+
+    std::array<Moment, kMoments> moments {};
+    std::int64_t momentCount = 0, studioLast = 0;
+    bool studioOpen = false;
+    double studioPower = 0.0, studioMs = 0.0, studioProbability = 0.0, studioLoss = 0.0;
 
     void finish() noexcept
     {
@@ -364,7 +532,7 @@ private:
     /** Raising needs certainty: an uncertain event (an /h/, a breath) is never lifted; reductions stay whole. */
     static double sure (const Segment& g, double gainDb) noexcept
     {
-        return gainDb >= 0.0 ? gainDb : gainDb * g.certainty();
+        return gainDb >= 0.0 ? gainDb : gainDb * g.certainty() * g.liftable;
     }
 
     std::array<Segment, kSegments> segmentsRing {};
@@ -375,7 +543,7 @@ private:
     double voicedStepPower = 0.0, finishedLevelDb = kFloorDb, lastProbability = 0.0;
 
     double dtMs = 0.25, aVoice = 0.0, aShort = 0.0;
-    double voicePower = 0.0, shortPower = 0.0;
+    double voicePower = 0.0, shortPower = 0.0, quietMs = 0.0;
     bool voiceValid = false, inEvent = false;
     std::array<double, kHistory> history {};
     int historyCount = 0, historyWrite = 0;

@@ -36,6 +36,24 @@ Le dimensioni sono in unità decimali e, salvo indicazione, sono quelle dell'arc
 | `guitarset`, `tinysol` (dalla 0.2, solo per De-Reverb sugli strumenti) | tre ore di chitarra acustica di 6 musicisti; 2 913 note singole di 14 strumenti d'orchestra; asciutti | CC BY 4.0 | Xi, Bittner, Pauwels, Ye, Bello; Cella, Ghisi, Lostanlen et al. | archivi interi | registro |
 | `rooms`: stanze misurate di sei raccolte (dalla 0.2) | risposte impulsive di 36 ambienti: aule, uffici, corridoi, scale, bagno, cucina, chiesa, sala a pannelli mobili | CC BY 4.0; AIR: MIT | TH Köln (zenodo 5031335); Politecnico di Milano, HOMULA-RIR (zenodo 10479726); Multi Room Transition Dataset (zenodo 13341566); sala conferenze (zenodo 2593714); Aalto, Arni (zenodo 6985104); RWTH Aachen, AIR 1.4 | file singoli e, per Arni, letture parziali degli archivi | 0,9 GB |
 
+**Dalla 0.4.** Scaricati il 29 dicembre 2026, con il permesso del proprietario.
+
+| Nome | Contenuto | Licenza | Attribuzione | Uso |
+|---|---|---|---|---|
+| `hcrc`: HCRC Map Task Corpus | 128 dialoghi, 64 persone, un microfono vicino per ciascuna, 20 kHz; 4 512 schiocchi di labbra e 12 280 respiri segnati a mano | CC BY 4.0 (suono); annotazioni: uso libero con citazione | Anderson et al. 1991, HCRC, Università di Edimburgo e di Glasgow | addestra i rilevatori di Mouth De-Click e De-Breath; otto persone (gruppi q1ec e q5nc) servono solo per giudicare, altre otto per scegliere |
+| `vocalset_breath` | inizio e fine di 215 respiri di cantanti | CC BY 4.0 | annotazioni di Ewakaa; registrazioni di VocalSet | rilevatore di De-Breath |
+| `ok5`, `ilmenau`, `iot` | 25 stanze di un edificio di uffici (sale, corridoi, scale, cucina, bagno); 17 aule e uffici; un ingresso piastrellato fino all'aperto | CC BY 4.0 | de las Heras et al., Aalto (zenodo 18622201); Klein et al., TU Ilmenau (zenodo 6541444); Popp et al., TU Ilmenau (zenodo 24275634) | stanze di tutte le reti; nove stanze intere solo per le cifre finali, tre per la validazione |
+| `outdoor` | registrazioni fatte all'aperto con il telefono; delle 10 000 sono tenute le 949 con raffiche sul microfono (2,6 ore) | CC BY 4.0 | Stowell, Pamula, Wood et al. (zenodo 1298604) | vento; le 193 di una delle due raccolte solo per le cifre finali |
+| `aachen_wind`, `kiwi` | vento su un telefono, in cabina e fuori; vento moderato su registratori all'aperto, 25 minuti | MIT; CC BY 4.0 | Nelke, Vary, RWTH Aachen; zenodo 6383970 | vento |
+| `emvd` | urla, growl e voci pulite di 27 cantanti, 100 minuti, 48 kHz | CC BY 4.0 | Tailleur et al. (zenodo 17813678) | voci da non rovinare; due cantanti per la validazione, tre per le cifre finali |
+| `ursing` | la sola voce di 65 canzoni, quattro ore | CC BY 4.0 | Li, Wang, Duan (zenodo 6404999) | voci; otto canzoni per le cifre finali |
+| `fma` | 1 000 canzoni del Free Music Archive, venti secondi l'una | CC0 1.0 e CC BY, canzone per canzone | gli autori, uno per uno, in [fma_authors.txt](fma_authors.txt); Defferrard et al., arXiv 1612.01840 | musica che esce dalle cuffie e arriva al microfono (De-Bleed) |
+| `lmssd` | cantanti accanto alla propria chitarra: microfono vicino, microfono alla gola, pick-up | CC BY 4.0 | Schwär et al. (zenodo 20287765) | solo per giudicare: 24 riprese con la chitarra vera nel microfono della voce |
+
+Dei registratori di Černobyl' e del Baltico, della stessa raccolta di `outdoor`, una registrazione su 200 aveva vento: scartati. `avp` e `fsd50k_mouth` sono scaricati ma nessuna rete della 0.4 ne impara.
+
+**Una stanza vale una stanza (29 dicembre 2026).** Fino alla 0.3 le risposte misurate si estraevano una per una: 156 su 370 venivano da una scala e da un corridoio, 8 da bagni e cucine. Ora si estrae prima la stanza e poi la risposta, e una scena su due (prima una su tre) usa una stanza misurata. Le stanze misurate dell'addestramento passano da 36 a 66.
+
 Le risposte impulsive misurate si alternano a 3 800 stanze calcolate dal progetto (`ML/zygote_ml/rooms.py`: sorgenti immagine in sette bande per i primi 80 ms, poi rumore con il decadimento di ogni banda, infine i bassi di una stanza misurata; per il riverbero una stanza su tre è misurata) e a code sintetiche generate durante l'addestramento. Quelle di `ace_single` servono solo per i confronti, mai per tarare o addestrare.
 
 **Voci e rumori tenuti da parte.** Di `librivox` e `fsd50k_cc0` un ventesimo dei lettori e delle clip serve per la validazione e un altro ventesimo solo per le cifre finali; la scelta dipende da un hash del numero di lettore o di clip. Le clip CC BY servono solo ad addestrare, e fra loro non ce n'è nessuna di un autore che ha clip nella validazione o nelle cifre finali. Del vento di `tum_wind` decide la sessione di registrazione, non il singolo pezzo.

@@ -9,6 +9,7 @@
 #include "DSP/Zyda/Engine/ZDCE/DynamicControl.h"
 #include "DSP/Zyda/Engine/ZIG/IntelligibilityGuard.h"
 #include "DSP/Zyda/Engine/ZLPE/GainShaper.h"
+#include "DSP/Zyda/Engine/ZNSE/NeuralEstimator.h"
 #include "DSP/Zyda/Engine/ZSCE/SibilanceClassifier.h"
 #include "DSP/Zyda/Engine/ZSCI/SibilanceProfile.h"
 #include "DSP/Zyda/Engine/ZSCI/Telemetry.h"
@@ -107,6 +108,12 @@ private:
     {
         FeatureExtractor features;
         SibilanceClassifier classifier;
+        NeuralEstimator neural;    // runs only with the Neural engine
+        StudioEstimator studio;    // Neural engine with Listen Ahead
+        bool studioDue = false;    // a new millisecond has been heard
+        ClassProbabilities alignedProbs {}; // Neural: about the instant whose audio meets the gains computed now
+        ConsonantVector alignedVector;
+        DelayLine harmonicDelay, compactDelay; // control rate: what was measured at that instant
         EventTracker tracker;
         ConsonantFidelityMatrix zcfm;
         DynamicControl dynamics;
@@ -143,6 +150,8 @@ private:
         double requestS = 0.0, requestSh = 0.0;
         double peakHz = 6000.0, centreS = 7000.0, centreSh = 3400.0, voicing = 0.0, trans = 0.0, presence = 0.0, severity = 0.0, confidence = 0.0, eventActive = 0.0;
         double releaseScale = 1.0;
+        bool over = false;         // Neural: no sibilant any more at the instant the gains are for
+        double sounding = 0.0;     // Neural: probability of a sibilant there, without the caution of the gains
         double grS = 0.0, grSh = 0.0, grStage2 = 0.0, grBroadband = 0.0; // last shaped values
         double cutHzS = 7000.0, cutHzSh = 3400.0; // centres of the region cuts, aligned with the lookahead
 
@@ -157,11 +166,13 @@ private:
 
         // De-Whistle
         WhistleTracker whistle;
+        DelayLine whistleLossDelay; // control rate: what the cuts take at the instant the network speaks about
         std::array<DynamicBandCut, WhistleTracker::kNotches> notch;
         std::array<DelayLine, WhistleTracker::kNotches> notchHzDelay, notchDepthDelay;
         std::array<WhistleTracker::Notch, WhistleTracker::kNotches> notchTarget {}, notchNow {};
         bool whistleCandidate = false, whistleActive = false;
         double whistleAgeMs = 0.0, whistleStrength = 0.0, whistleLoss = 0.0;
+        double whistleGate = 1.0;  // Neural: 0 where the sound that meets the cuts is no sibilant
         [[nodiscard]] bool notchesOpen() const noexcept
         {
             for (const auto& w : notchNow)
@@ -185,6 +196,14 @@ private:
         int holdSamples = 0;
         int rampSamples = 0;
         bool autoLookahead = false;
+        bool neural = false;      // 0.6.0: the ZNSE network finds the sibilants
+        bool studio = false;      // and the studio network places those of Listen Ahead
+        bool studioEngine = false; // Studio: that network answers for everything
+        int studioWait = 0;       // milliseconds its answers wait for the ramp
+        int aligned = 0;          // Neural: how many samples after an instant the network speaks about it (0 with Classic)
+        int neuralLag = 0;        // index of the output it does that with
+        double neuralShift = 0.0; // logit added by Sensitivity and Confidence Threshold
+        double attackDoubt = 0.0; // Transient Protection: logit taken at an abrupt attack out of quiet
         EventTracker::Config tracker;
         DynamicControl::Config dynamics;
         double attackS = 0.001, releaseS = 0.04;
@@ -210,6 +229,8 @@ private:
 
     void applyConfig (const ZydaParameters& p) noexcept;
     void controlStep() noexcept;
+    void listenClassic (Analysis& a) noexcept;
+    void listenNeural (Analysis& a) noexcept;
     void configureShapers (Lane& lane) noexcept;
     double processLane (Lane& lane, double x, double dryAligned, double& probeIn, double& probeOut) noexcept;
     void writeTelemetry (double input, double output) noexcept;
@@ -225,6 +246,21 @@ private:
     void whistleSample (Lane& lane, double x) noexcept;
     [[nodiscard]] bool levelerRuns (const Lane& l) const noexcept { return config.leveler || ! l.levelShaper.idle(); }
     [[nodiscard]] bool whistleRuns (const Lane& l) const noexcept { return config.whistle || l.notchesOpen(); }
+
+    /** What the analysis said at the last control steps, for the interface: it shows what was heard about the sound that is
+        leaving, not about the one that has just come in (0.6.0: with Studio or Listen Ahead they are a syllable apart). */
+    struct Heard
+    {
+        ClassProbabilities classes {};
+        ConsonantVector vector;
+        double sibilant = 0.0, confidence = 0.0, peakHz = 0.0;
+        int phase = 0;
+        bool active = false;
+    };
+    static constexpr int kHeard = 2048; // control steps of a quarter of a millisecond: 500 ms
+    std::array<Heard, kHeard> heard {};
+    int heardAt = 0;
+    void remember() noexcept;
 
     double fs = 48000.0;
     int channels = 2, maxBlock = 512;

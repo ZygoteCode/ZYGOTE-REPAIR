@@ -10,6 +10,47 @@ Ambiente separato dal plug-in: `ML/`, Python 3.11, PyTorch con CUDA. Niente di q
 4. senza perdere più voce della rete precedente in nessuna delle situazioni di `stress.py`;
 5. altrimenti resta fuori, e la modalità corrispondente non compare come consigliata.
 
+# Le reti della 0.4
+
+La struttura e la perdita restano quelle della 0.3. Cambia **che cosa le reti hanno sentito**, dove la 0.3 era rimasta più lontana dalla voce pulita nei voti stimati: stanze difficili 2,83 su 3,96, rientri 3,47 su 4,07, raffiche vere 3,25 su 4,12.
+
+## Che cosa mancava, e come lo si è saputo senza addestrare niente
+
+| Compito | Causa trovata | Rimedio |
+|---|---|---|
+| De-Reverb | le stanze misurate erano estratte risposta per risposta: 156 su 370 da una scala e da un corridoio, 8 da bagni e cucine | si estrae la stanza, poi la risposta; 66 stanze invece di 36; una scena su due invece di una su tre |
+| De-Wind | 84 minuti di vento registrato, saputi a memoria | 4,4 ore, quasi tutte da telefoni portati all'aperto; sette scene su dieci invece di cinque |
+| De-Bleed | la rete non aveva mai visto ciò che lascia un filtro, né sentito la side-chain | coppie fatte dal motore vero, due guide in ingresso ([dsp_formulation 8](../mathematics/dsp_formulation.md)) |
+| tutte | il prezzo delle risate e dei colpi di tosse saliva fino a 20 per un solo suono perso, perché sono pochi, e lì restava: De-Noise aveva smesso di migliorare al minuto 40 di 60 | ogni classe parte da 4 000 posti in cui si è perso quanto è concesso, e nessun prezzo supera 8 |
+| tutte | nessuna voce che urla, nessuna canzone | 1,8 ore di urla e growl, 3,2 ore di canzoni senza la base |
+
+**De-Reverb non impara a memoria.** Errore sulle scene già viste 0,45 / 0,41, su scene nuove 0,45 / 0,32, su voci e stanze di validazione 0,36: altre ore dello stesso materiale non servono, tempo e stanze diverse sì.
+
+**Provato a tavolino e lasciato: la stanza stimata dalla rete.** Con la propria risposta la rete può stimare il percorso della stanza e toglierlo (Wang et al. 2021). Su un file intero 2,80 → 2,90 voti; in tempo reale 3,00 → 2,95, e con la voce *vera* al posto della risposta non più di 3,04. Il tetto è troppo basso per un altro filtro per bin.
+
+**Il corpo della voce c'è.** Livello di lungo periodo della voce che resta, per bande, dopo De-Noise e De-Bleed: entro 0,5 dB da 100 Hz a 9,5 kHz. Dopo De-Wind manca qualcosa solo sotto i 200 Hz (−2,4 dB). Dopo De-Reverb 1–3 dB: è la stanza che se ne va, e *Keep Level* la restituisce come volume.
+
+**Urla e canto sopravvivono già a De-Noise**: 27 cantanti mai sentiti, rumore 12 dB sotto, in *Balanced* si perdono fra 0,6 e 1,7 dB secondo la banda, in *Studio* fra 0,2 e 0,9.
+
+## Le prove brevi
+
+| Prova del 29 dicembre 2026 | Minuti | Voto su 24 scene (0.3: 3,472) | Voce persa (0.3: 1,03 dB) | 18 chitarre vere (0.3: 3,169) |
+|---|---|---|---|---|
+| De-Bleed, il microfono come seconda versione da cui prendere | 9 | 3,334 | 0,22 | 3,016 |
+| lo stesso, con la side-chain come guida | 8 | 3,334 | 0,25 | 3,014 |
+| la rete della 0.2.1 dietro il solo filtro, senza addestrare | 0 | 3,470 | 0,58 | 3,290 |
+| **due guide, il microfono non entra nell'uscita** | 8 | **3,450** | **0,50** | **3,259** |
+
+La terza riga insegna più delle altre: bastava guardarla prima. Le prime due prove non servivano.
+
+@TRIALS@
+
+## Il piano
+
+`python -m zygote_ml.night balanced4 live4 studio4`: otto reti, 450 minuti. `noise4`, facoltativo, aggiunge De-Noise in Balanced e Studio: 80 minuti.
+
+@RESULTS@
+
 # Le reti della 0.3
 
 La struttura resta quella della 0.2: cambia **che cosa si chiede alle reti**. Le tabelle della 0.2 dicevano "primi in PESQ"; chi ha ascoltato ha sentito un fondo sotto le parole e la voce intaccata. Aveva ragione chi ascoltava.

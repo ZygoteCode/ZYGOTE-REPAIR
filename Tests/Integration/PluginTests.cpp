@@ -199,15 +199,17 @@ TEST_CASE ("Parameters: unique identifiers, text round trip, every factory prese
             CHECK (pm.load (i));
 }
 
-TEST_CASE ("A preset written before version 0.3 means what it meant then, also where it says nothing", "[plugin][presets]")
+TEST_CASE ("A preset of an earlier version means what it meant then, also where it says nothing", "[plugin][presets]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     ZygoteRepairProcessor p;
     auto& pm = p.getPresetManager();
     // A copy of a factory preset holds only what differs from the defaults.
     const auto text = [] (int schema) { return R"({"schema":"zygote-repair-preset","schemaVersion":)" + juce::String (schema) + R"(,"name":"Copy","parameters":{"noiseOn":1,"breathOn":1,"humOn":1,"humHarmonics":20}})"; };
-    const std::pair<Param, std::array<float, 2>> changed[] { { Param::WindReduction, { 36, 40 } }, { Param::NoiseReduction, { 40, 48 } }, { Param::MouthReduction, { 24, 40 } }, { Param::BreathMode, { 0, 2 } } };
-    for (const int schema : { 1, 2 })
+    // Schema 1: until 0.2. Schema 2: 0.3. Schema 3: since 0.4.
+    const std::pair<Param, std::array<float, 3>> changed[] { { Param::WindReduction, { 36, 40, 40 } }, { Param::NoiseReduction, { 40, 48, 48 } }, { Param::MouthReduction, { 24, 40, 40 } }, { Param::BreathMode, { 0, 2, 2 } },
+                                                             { Param::EssEngine, { 2, 2, 0 } },       { Param::ReverbLevel, { 0, 0, 1 } },     { Param::BleedLeakage, { 36, 36, 40 } } };
+    for (const int schema : { 1, 2, 3 })
     {
         REQUIRE (pm.applyJson (text (schema), {}).wasOk());
         for (const auto& [param, values] : changed)
@@ -218,7 +220,7 @@ TEST_CASE ("A preset written before version 0.3 means what it meant then, also w
         CHECK_THAT (getParam (p, Param::HumHarmonics), Catch::Matchers::WithinAbs (20.0, 1e-3)); // what it says counts
         CHECK (getParam (p, Param::NoiseOn) > 0.5f);
     }
-    CHECK (pm.applyJson (text (3), {}).failed()); // from a later version
+    CHECK (pm.applyJson (text (4), {}).failed()); // from a later version
 }
 
 TEST_CASE ("Random settings, block sizes, sample rates and resets stay finite", "[plugin][stability]")
@@ -460,6 +462,22 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
                 CHECK ((n == nullptr || n->generation <= 2));
             }
 
+        // What version 0.3 had: a network of its own for nine places, those of 0.2 for the others, and nothing that came later.
+        const auto third = store.networks (ModelStore::kVersion03);
+        struct Generation
+        {
+            ModuleId module;
+            std::array<int, 4> of; // 0: none
+        };
+        for (const auto& h : { Generation { ModuleId::DeNoise, { 3, 3, 3, 0 } }, Generation { ModuleId::DeReverb, { 3, 3, 3, 2 } }, Generation { ModuleId::DeWind, { 2, 3, 3, 0 } }, Generation { ModuleId::DePlosive, { 2, 2, 0, 0 } },
+                               Generation { ModuleId::DeBleed, { 2, 2, 0, 0 } }, Generation { ModuleId::DeClip, { 3, 3, 0, 0 } }, Generation { ModuleId::MouthDeClick, { 0, 2, 0, 0 } } })
+            for (std::size_t k = 0; k < h.of.size(); ++k)
+            {
+                const auto& n = third[(std::size_t) h.module][k];
+                INFO (zygote::repair::moduleName (h.module) << " in version 0.3, place " << k);
+                CHECK ((n == nullptr ? 0 : n->generation) == h.of[k]);
+            }
+
         // And they are the same files, known by the checksum at their end: sessions of that version have to sound as they did.
         std::vector<std::uint64_t> inside;
         for (int i = 0; i < ZygoteRepairModels::namedResourceListSize; ++i)
@@ -471,7 +489,10 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
         }
         for (const std::uint64_t sum : { 0xb2ee8e5c2095ca4dull, 0x0f9eca078f84cfdaull, 0x1b4202df713af8e3ull, 0x79cd2a4dbc4a1cc5ull, 0xc5e4db389b11dc16ull, 0x9e2fbbf9dae9d7bcull, 0x6a971bbc1d99db00ull, 0xe2d32c8f8fa6c3b6ull,
                                          0x3d2d43972d1231d6ull, 0x29e73f971027ccc7ull, 0x6f14fe53dbc6425full, 0x528ebe7cc629ec47ull, 0x315e7eb689dd8e7cull, 0xc8da533e97ee5151ull, 0x416a88ef2404ee29ull, 0x78a51adf15c333b1ull,
-                                         0x3801b324642afbd8ull })
+                                         0x3801b324642afbd8ull,
+                                         // those of 0.3
+                                         0x1358c1088f84cbc9ull, 0x2f8c3c1cf383e0f3ull, 0x51deee83635ec6adull, 0x286f70b76ab746a2ull, 0xfaa185997a3773dbull, 0x62dc4a3b403ca537ull, 0x981e6e4b405fa71bull, 0xb8ac125b19aa1e6dull,
+                                         0xd894b849e5ffd23full, 0x825b4ff5928c9330ull })
         {
             INFO (juce::String::toHexString ((juce::int64) sum));
             CHECK (std::find (inside.begin(), inside.end(), sum) != inside.end());
@@ -492,7 +513,7 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
     ModelStore::setFolderOverride ({});
 }
 
-TEST_CASE ("Models: a newer network from a file leaves the one of 0.2 within reach, an older one is refused", "[plugin][models]")
+TEST_CASE ("Models: a newer network from a file leaves the earlier one within reach, an older one is refused", "[plugin][models]")
 {
     using zygote::models::ModelStore;
     using zygote::models::Place;
@@ -512,14 +533,14 @@ TEST_CASE ("Models: a newer network from a file leaves the one of 0.2 within rea
     };
     const auto file = juce::File::createTempFile (".zrn");
     {
-        // A network of the third generation for De-Bleed in Live, where the plug-in has one of the second: that of De-Noise under another name.
-        auto data = inside ("noise-live.zrn");
+        // A newer network for De-Reverb with music, where the plug-in has one of the second generation: that of De-Noise under another name.
+        auto data = inside ("noise-balanced.zrn");
         REQUIRE (data.getSize() > 1000);
         auto* bytes = static_cast<unsigned char*> (data.getData());
         std::int32_t words = 0;
         std::memcpy (&words, bytes + 4, 4);
         REQUIRE (std::memcmp (bytes + 12 + words, "noise", 5) == 0);
-        std::memcpy (bytes + 12 + words, "bleed", 5);
+        std::memcpy (bytes + 12 + words, "music", 5);
         std::uint64_t sum = 14695981039346656037ull;
         for (size_t i = 0; i < data.getSize() - 8; ++i)
             sum = (sum ^ bytes[i]) * 1099511628211ull;
@@ -527,18 +548,20 @@ TEST_CASE ("Models: a newer network from a file leaves the one of 0.2 within rea
         file.replaceWithData (data.getData(), data.getSize());
 
         ModelStore store;
-        const auto before = store.networks (ModelStore::kVersion02)[(size_t) ModuleId::DeBleed][0];
+        const auto music = [&store] (int version) { return store.networks (version)[(size_t) ModuleId::DeReverb][zygote::repair::kForMusic]; };
+        const auto before = music (ModelStore::kVersion02);
         REQUIRE (before != nullptr);
         REQUIRE (before->generation == 2);
         const auto result = store.install (file);
         INFO (result.getErrorMessage());
         REQUIRE (result.wasOk());
-        const auto now = store.networks (ModelStore::kCurrent)[(size_t) ModuleId::DeBleed][0];
+        const auto now = music (ModelStore::kCurrent);
         REQUIRE (now != nullptr);
-        CHECK (now->generation == 3);
-        CHECK (store.networks (ModelStore::kVersion02)[(size_t) ModuleId::DeBleed][0] == before); // sessions of 0.2 sound as they did
-        store.restore ("bleed", Place::Live);
-        CHECK (store.networks (ModelStore::kCurrent)[(size_t) ModuleId::DeBleed][0] == before);
+        CHECK (now->generation >= 3);
+        CHECK (music (ModelStore::kVersion02) == before); // sessions of 0.2 sound as they did
+        CHECK (music (ModelStore::kVersion03) == (now->generation == 3 ? now : before));
+        store.restore ("music", Place::Balanced);
+        CHECK (music (ModelStore::kCurrent) == before);
     }
     {
         const auto old = inside ("noise-balanced-0.2.zrn");
@@ -562,7 +585,7 @@ TEST_CASE ("Models: built in, installed from a file, refused when damaged, resto
     {
         zygote::models::ModelStore store;
         const auto files = std::count_if (ZygoteRepairModels::originalFilenames, ZygoteRepairModels::originalFilenames + ZygoteRepairModels::namedResourceListSize, [] (const char* f) {
-            return ! juce::String (f).endsWith ("-0.2.zrn"); // a network of version 0.2 with a successor is there for old sessions and not listed
+            return ! juce::String (f).endsWith ("-0.2.zrn") && ! juce::String (f).endsWith ("-0.3.zrn"); // a network of an earlier version with a successor is there for old sessions and not listed
         });
         REQUIRE (store.entries().size() == (size_t) files);
         for (const auto& e : store.entries())

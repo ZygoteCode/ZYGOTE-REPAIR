@@ -82,7 +82,7 @@ TEST_CASE ("De-Reverb lowers the tail between the syllables and keeps the voice"
             auto early = h;
             std::fill (early.begin() + samples (0.05, fs), early.end(), 0.0f);
             const auto wet = convolve (dry, h), target = convolve (dry, early);
-            const auto out = render (with ({ { Param::ReverbOn, 1 }, { Param::Quality, quality } }), wet, wet, fs);
+            const auto out = render (with ({ { Param::ReverbOn, 1 }, { Param::Quality, quality }, { Param::ReverbLevel, 0 } }), wet, wet, fs);
             const double before = snrDb (target, wet, from, n), after = snrDb (target, out.left, from, n), fall = gapDb (wet, fs, 4.0) - gapDb (out.left, fs, 4.0);
             INFO (fs << " Hz, quality " << quality << ": " << before << " dB before, " << after << " dB after, gaps " << fall << " dB lower");
             CHECK (fall > 6.0);
@@ -90,6 +90,42 @@ TEST_CASE ("De-Reverb lowers the tail between the syllables and keeps the voice"
             CHECK (rmsDb (out.left, from, n) > rmsDb (wet, from, n) - 4.0);
             CHECK (out.left == out.right);
         }
+}
+
+TEST_CASE ("De-Reverb gives back the loudness that went with the room", "[dereverb]")
+{
+    const double fs = 48000.0;
+    const int n = samples (12.0, fs), from = samples (6.0, fs);
+    const auto dry = voice (n, fs), wet = convolve (dry, response (fs, 0.9, -5.0, 33)); // the room is louder than the voice
+    for (const int quality : { 0, 1 })
+    {
+        const auto kept = render (with ({ { Param::ReverbOn, 1 }, { Param::ReverbAmount, 100 }, { Param::Quality, quality } }), wet, wet, fs);
+        const auto bare = render (with ({ { Param::ReverbOn, 1 }, { Param::ReverbAmount, 100 }, { Param::Quality, quality }, { Param::ReverbLevel, 0 } }), wet, wet, fs);
+        const auto then = render (with ({ { Param::ReverbOn, 1 }, { Param::ReverbAmount, 100 }, { Param::Quality, quality }, { Param::Networks, 3 } }), wet, wet, fs);
+        // The syllables alone: between them there is less, and there should be.
+        const auto loudness = [&] (const std::vector<float>& v) {
+            double e = 1.0e-20;
+            int count = 0;
+            for (int k = (int) (6.0 / 0.32) + 1; 0.32 * k + 0.2 < 12.0; ++k)
+                for (int i = samples (0.32 * k + 0.03, fs); i < samples (0.32 * k + 0.2, fs); ++i, ++count)
+                    e += (double) v[(size_t) i] * v[(size_t) i];
+            return 10.0 * std::log10 (e / count);
+        };
+        INFO ("quality " << quality << ": " << loudness (wet) << " dB came, " << loudness (bare.left) << " without, " << loudness (kept.left) << " with Keep Level");
+        CHECK (loudness (bare.left) < loudness (wet) - 1.0);
+        CHECK (std::abs (loudness (kept.left) - loudness (wet)) < 1.0);
+        CHECK (then.left == bare.left); // sessions of version 0.3 knew nothing of it
+        CHECK (snrDb (bare.left, kept.left, from, n) < 60.0);
+        // One gain, no pumping: against each other both versions differ by a factor only.
+        double xy = 0.0, xx = 0.0, yy = 0.0;
+        for (int i = from; i < n; ++i)
+        {
+            xy += (double) bare.left[(size_t) i] * kept.left[(size_t) i];
+            xx += (double) bare.left[(size_t) i] * bare.left[(size_t) i];
+            yy += (double) kept.left[(size_t) i] * kept.left[(size_t) i];
+        }
+        CHECK (xy * xy / (xx * yy) > 0.9995);
+    }
 }
 
 TEST_CASE ("De-Reverb hardly touches a dry voice and nothing at zero amount", "[dereverb]")

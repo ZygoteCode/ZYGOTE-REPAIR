@@ -28,6 +28,12 @@ enum class SibilanceProfileType : int { Generic = 0, Bright, Dark, StrongSibilan
 
 enum class LookaheadChoice : int { Off = 0, Ms1, Ms2, Ms5, Ms10, Ms15, Ms20, Ms30, Custom, Auto };
 
+/** Who finds the sibilants (0.6.0). Classic: descriptors and the small classifier of 0.5.0, bit for bit. Neural: the live ZNSE
+    network, which also says how loud each sibilant will be, so that it gets one reduction from its first sample, at any latency.
+    Studio: the network that hears every sibilant to its end before it is reduced (about 170 ms of latency whatever the Lookahead;
+    Zero Latency and Low Latency keep their promise and use the live network). */
+enum class DetectorEngine : int { Classic = 0, Neural, Studio };
+
 /** S Leveler lookahead (0.5.0): extra delay that lets the leveler hear each sibilant to its end. */
 enum class LevelerLookahead : int { Off = 0, Ms300 };
 [[nodiscard]] double levelerLookaheadMilliseconds (LevelerLookahead l) noexcept;
@@ -115,6 +121,8 @@ struct ZydaParameters
     // De-Whistle (ZWSE): narrow cuts that follow the whistle inside a sibilant. Off by default.
     bool whistle = false;
     double whistleAmount = 100.0;
+
+    DetectorEngine engine = DetectorEngine::Classic;
 };
 
 /** What a mode changes in the engine logic (docs/architecture/zyda_architecture.md, section 7).

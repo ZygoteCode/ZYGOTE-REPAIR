@@ -60,6 +60,7 @@ private:
     bool linear = true;
     int configuredMode = -1;
     BandMap map;
+    Beginning beginning; // of the recording: what the tail's predictor learned before it does not count
     FramePredictor self;
     std::array<float, (std::size_t) kRooms> decay {}, ratio {}, delayed {}, logDecayOf {}, logRatioOf {}, prior {};
     std::array<float, (std::size_t) kBands> spreadDb {};
@@ -68,6 +69,13 @@ private:
     std::array<std::vector<float>, kMaxChannels> estimateRe, estimateIm;
     float midPower = 0.0f, sidePower = 0.0f;
     std::array<float, 2> recent {}; // power of the two channels
+    /** The room was part of the loudness: without it a voice two metres from the microphone comes out some 5 dB quieter. The gain that gives it back follows what went in and what comes out
+        while somebody speaks, over the last seconds; it never lowers anything and never goes beyond 9 dB. before: spokenPower() of the recording at the time of the frame. */
+    void keepLevel (SpectralFrame& frame, double before) noexcept;
+    [[nodiscard]] double spokenPower (const SpectralFrame& frame) const noexcept;
+    [[nodiscard]] double spokenPower (const float* re, const float* im) const noexcept;
+    double levelIn = 0.0, levelOut = 0.0, loudest = 0.0, makeup = 1.0;
+    int spoken = 0; // frames with a voice so far
     void linearStage (SpectralFrame& frame) noexcept;
     void together (SpectralFrame& frame, double reductionDb, bool predict) noexcept;
     std::array<std::vector<float>, kMaxChannels> cameRe, cameIm; // the recording as it came, while the network waits for the frames it answers

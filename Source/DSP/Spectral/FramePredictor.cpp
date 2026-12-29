@@ -284,6 +284,14 @@ void FramePredictor::judge (Output& o) noexcept
         const float f = std::sqrt (std::max (mean, 1.0e-6f) * std::max (o.evidence[(std::size_t) k], 1.0e-6f));
         o.trust[(std::size_t) k] = std::clamp (1.0f - chance / f, 0.0f, 1.0f);
     }
+    if (settings.patience > 0.0)
+        for (const auto& group : groups)
+        {
+            const double frames = count * settings.spacing * layout.hop / (0.6 * layout.size), n = group.unknowns / sources * sources;
+            if (const float ready = (float) std::clamp ((frames / n - 1.0) / settings.patience, 0.0, 1.0); ready < 1.0f)
+                for (int k = group.first; k < group.last; ++k)
+                    o.trust[(std::size_t) k] *= ready;
+        }
 }
 
 } // namespace zygote::repair

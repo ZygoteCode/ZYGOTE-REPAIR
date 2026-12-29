@@ -196,6 +196,29 @@ TEST_CASE ("The assistant tells blasts of P and B from wind", "[assistant][plosi
     CHECK (r.before[(size_t) ModuleId::DePlosive].perMinute > 25.0f);
 }
 
+TEST_CASE ("The assistant hears a mouth that clicks, and leaves one that does not", "[assistant][mouth]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (9.6 * fs);
+    const auto room = gaussian (n, 9, 1.0e-4f);
+    auto clean = voice (n, fs);
+    for (int i = 0; i < n; ++i)
+        clean[(size_t) i] += room[(size_t) i];
+    const auto quiet = examine (clean, clean, fs);
+    INFO (readings (quiet));
+    CHECK_FALSE (used (quiet, ModuleId::MouthDeClick));
+
+    auto x = clean;
+    for (int k = 2; k < 29; ++k) // one in every pause
+        for (int i = 0; i < 144; ++i)
+            x[(size_t) ((int) ((0.32 * k + 0.265) * fs) + i)] += (float) (0.05 * std::exp (-i / (0.0007 * fs)) * std::sin (2.0 * 3.14159265358979 * 3100.0 * i / fs));
+    const auto r = examine (x, x, fs);
+    INFO (readings (r));
+    REQUIRE (used (r, ModuleId::MouthDeClick));
+    CHECK (r.before[(size_t) ModuleId::MouthDeClick].heard);
+    CHECK (r.before[(size_t) ModuleId::MouthDeClick].perMinute > 100.0f);
+}
+
 TEST_CASE ("The assistant does not look for a mouth in music", "[assistant][music]")
 {
     const double fs = 48000.0;

@@ -80,6 +80,21 @@ Stessa struttura, altre regole attorno. Il motore le riconosce dalla versione de
 
 Provate e scartate: far scendere piano la chiusura (nessuna differenza nei voti) e tenere fermo dopo la rete il livello delle bande (peggio: 3,77-3,82 invece di 3,86, perché spiana anche la voce).
 
+## Le reti della 0.4 (file ZRN4)
+
+Stessa struttura e stesse regole della 0.3; il file ha un numero in più, la guida.
+
+- **De-Bleed sente due segnali che non sono la registrazione** ([dsp_formulation 8](../mathematics/dsp_formulation.md)): quanto è forte la side-chain in ognuno dei 128 bin più bassi, contro il suo volume corrente, e quanto il filtro ha già tolto, sulla scala della registrazione. Sono due canali in più all'ingresso, 256 valori ogni 5,3 ms; nel filtro in uscita non
+  entrano. La prima versione metteva anche il microfono originale fra le cose da cui prendere, come in De-Reverb e De-Clip: ogni centesimo che la rete ne prendeva riportava dentro la rientranza che il filtro aveva tolto.
+- **Fra il filtro e la rete non c'è più alcun guadagno.** Quello della 0.3 costava metà della voce persa (1,03 dB contro 0,50 a parità di voto).
+- **La rete decide da sola quando non rientra niente**: lo sente dalle guide. Le reti precedenti contavano solo dove il filtro toglieva qualcosa, e quella prudenza valeva un decimo di voto. Senza side-chain, in *Reference + Neural*, passa tutto com'è.
+- **Una ripresa comincia quando comincia.** Il pavimento di una rete segue in giù subito e risale di 1,5 dB al secondo. Davanti a una ripresa la traccia è muta, ma quasi mai del tutto: il dither del suo file sta a −96 dBFS, il modello di un preamplificatore soffia a −85. Quel fruscio passava per la stanza, e per 40 secondi la ripresa stava "altissima sopra il pavimento":
+  vento e rumore passavano per voce. Errore di De-Wind in *Balanced* dopo otto secondi di dither −10,8 dB invece di −17,5. Ora, finché tutto ciò che si è sentito è fioco (−74 dBFS di rumore bianco) e arriva qualcosa 20 dB più forte di quanto c'era un attimo prima, pavimento, volume e memoria della rete ripartono come all'inizio di una registrazione (`Beginning`): −17,5 dB, come senza
+  fruscio, da −96 a −80 dBFS. Una soglia fissa non andrebbe: ci sono registrazioni intere così basse. Dentro la ripresa valgono le regole di prima (silenzio digitale; 25 dB sotto il pavimento è un gate), e un gate su un fondo che nessun livello sa più esprimere lo è per quanto dura. Per i rumori fra −75 e −60 dBFS non c'è regola che valga: li imparano le reti nuove (`mixer.py`,
+  `arriving`: una scena su cinque comincia dopo qualcosa di 20–65 dB più basso).
+- **Mouth De-Click non ha più una rete grande.** Due reti piccole dentro il modulo dicono dove sono i click e quando schioccano le labbra ([capitolo 10](../mathematics/dsp_formulation.md)).
+- **De-Ess** ha le reti di ZYGOTE DEESS 0.6 (`Source/DSP/Zyda/Engine/ZNSE`), con un motore loro: convoluzioni dilatate, una risposta al millisecondo.
+
 ## Un frame
 
 1. 40 bande di potenza; volume corrente e pavimento corrente per banda; quanto ogni banda conserva la fase da una finestra all'altra;
@@ -113,9 +128,11 @@ La riga del silenzio vale mezzo decibel: senza, dopo ogni silenzio il pavimento 
 
 Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede un modello completo o nessuno.
 
-## Sessioni della 0.1 e della 0.2
+## Sessioni delle versioni precedenti
 
 Le reti della 0.1 restano nel plug-in. Una sessione salvata con quella versione si apre con *Networks: Version 0.1* e suona come allora, bit per bit; chi vuole passa a *Current*. Vale anche per la rete e le regole di De-Breath.
 Provato con il plug-in 0.1.0 pubblicato: 17 sessioni salvate da quello (ogni modulo, catene, Live, Studio, musica, side-chain, 44,1 e 48 kHz), aperte in un host con la 0.2.0, danno gli stessi campioni.
+
+Lo stesso vale per la 0.3 (*Version 0.3*): 36 confronti con il motore della 0.3.0 (ogni modulo, tre qualità), identici campione per campione.
 
 Lo stesso vale per la 0.2 (*Version 0.2*): le sue reti e le regole di De-Hum, De-Breath, De-Click, De-Plosive, Mouth De-Click e dell'analisi della voce. 270 confronti con il motore della 0.2.1 (ogni modulo, catene, tre qualità, 44,1, 48 e 96 kHz): identici campione per campione.

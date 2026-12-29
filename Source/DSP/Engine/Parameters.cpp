@@ -132,6 +132,9 @@ bool inUse (Param p, const ParamSet& s) noexcept
         return false;
     if (p >= Param::BleedTarget && p <= Param::BleedLearn && p != Param::BleedLeakage && voice && s.choice (Param::BleedModel) == 3)
         return false;
+    // Since version 0.4 no gain stands between the filter and the network behind it.
+    if ((p == Param::BleedTarget || p == Param::BleedStrength || p == Param::BleedPreserve || p == Param::BleedStereo || p == Param::BleedArtifact) && voice && s.choice (Param::BleedModel) == 4 && s.version() >= 4)
+        return false;
     if (p > Param::MouthEngine && p <= Param::MouthAdaptive && p != Param::MouthSensitivity && p != Param::MouthReduction && p != Param::MouthRepair && voice && ! live && s.choice (Param::MouthEngine) == 2 && s.version() < 3)
         return false;
     if (p >= Param::ClipMethod && p <= Param::ClipLookahead && p != Param::ClipSeverity && p != Param::ClipStrength && s.choice (Param::ClipShape) == 1)
@@ -160,12 +163,13 @@ bool inUse (Param p, const ParamSet& s) noexcept
         case Param::EssLift:
         case Param::EssAhead: return ess == 0;
         case Param::EssWhistle: return ess <= 1;
+        case Param::EssEngine: return ess <= 1 && s.version() >= 4;
         case Param::EssFrequency: return ess >= 2;
         case Param::EssFocus: return ess >= 3;
         case Param::EssThreshold:
         case Param::EssRatio: return ess != 0;
         case Param::EssBrightness: return ess != 0 && ess != 2;
-        case Param::EssLookahead: return ess <= 3;
+        case Param::EssLookahead: return ess <= 3 && ! (ess <= 1 && s.version() >= 4 && s.choice (Param::EssEngine) == 1); // the network of Studio always hears 0.17 s ahead
         default: return true;
     }
 }

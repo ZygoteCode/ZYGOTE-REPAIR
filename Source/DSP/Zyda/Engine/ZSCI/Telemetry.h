@@ -23,6 +23,7 @@ enum TelemetryColumn : int
     kTelAverage30ms = kTelAverage8ms + kNumAveraged, // kNumAveraged columns
     kTelLevelerGain = kTelAverage30ms + kNumAveraged, // applied, signed (> 0 reduces)
     kTelLevelerLevel, kTelLevelerVoice, kTelWhistleHz, kTelWhistleDepth,
+    kTelAlignedP, kTelExpectedDb, kTelExpectedScale, // Neural engine: about the input sample `lookahead - ramp` ago
     kTelNumColumns
 };
 
@@ -38,7 +39,8 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "input", "output",
     "hf_ratio_8", "contrast_8", "periodicity_8", "rel_hf_8", "flatness_8", "log_zcr_8",
     "hf_ratio_30", "contrast_30", "periodicity_30", "rel_hf_30", "flatness_30", "log_zcr_30",
-    "leveler_gain", "leveler_level", "leveler_voice", "whistle_hz", "whistle_db"
+    "leveler_gain", "leveler_level", "leveler_voice", "whistle_hz", "whistle_db",
+    "p_aligned", "expected_db", "expected_scale"
 };
 
 } // namespace zygote::dsp

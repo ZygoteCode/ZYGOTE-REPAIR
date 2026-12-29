@@ -41,11 +41,11 @@ def whole(*v) -> bytes:
     return struct.pack(f"<{len(v)}i", *map(int, v))
 
 
-def body(net) -> bytes:
+def body(net, generation=4) -> bytes:
     """Structure and weights in the order in which Source/DSP/Neural/Network.cpp reads them."""
     s = net.state_dict()
     d, a, k = net.enter.shape[1], net.over[0].hidden_size, net.count
-    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor, net.pitch, net.add, net.untouched, net.law, net.fine))
+    out = bytearray(whole(d, len(net.along), a, net.look, net.plain, net.delay - net.look * (len(net.along) - net.plain) * net.pace, k, len(net.parts), net.channels, net.ORDER, net.aid, net.pace, net.tops, net.heights, net.phases, net.rotor, net.pitch, net.add, net.untouched, net.law, net.fine, *([net.guide] if generation >= 4 else [])))
     for i in range(k):
         n = net.heard[i]
         out += whole(len(n)) + np.array(n, "<u2").tobytes() + half(net.enter[i][:, : len(n)].T)
@@ -89,7 +89,7 @@ def load(name, rounded=True, file="best.pt"):
 
 
 # The rooms every network of this version was trained in, voices and instruments alike (prepare.py).
-ROOMS = "MOTUS, TH Koeln, HOMULA-RIR, Multi Room Transition, a conference room, Arni (CC BY 4.0), Aachen AIR 1.4 (MIT), and computed ones"
+ROOMS = "MOTUS, TH Koeln, HOMULA-RIR, Multi Room Transition, a conference room, Arni, OK5, TU Ilmenau, K-West (CC BY 4.0), Aachen AIR 1.4 (MIT), and computed ones"
 
 
 @torch.no_grad()
@@ -99,17 +99,17 @@ def pack(name, count=48, to=None):
     run = json.loads((RUNS / last / "config.json").read_text())
     task, live = run["task"], bool(s.get("live"))
     signals = Mixer(task, "valid", torch.device("cpu"), 77).make(1, 192 * HOP)
-    chain = Chain("cpu", live)
-    f, low = hear(chain.front, signals[0], *signals[2:], **wants(net))
+    chain, guided = Chain("cpu", live), task in Mixer.GUIDED
+    f, low = hear(chain.front, signals[0], *(() if guided else signals[2:]), beside=signals[2:] if guided else (), **wants(net))
     f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if live else 1.0)], 2)
     g, p, q, share, rest, far = net(f, low)
     rest = torch.zeros_like(g) if rest is None else rest
     measured = RUNS / last / "benchmark.txt"  # what the finished network was measured to do in the plug-in; without it the plug-in says so
     benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
-    d = json.dumps({"id": f"Z-{task.capitalize()}Net-3{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": 3, "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
+    d = json.dumps({"id": f"Z-{task.capitalize()}Net-{s.get('generation', 3)}{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": s.get("generation", 3), "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
                     "precision": "float16", "data": run["data"], "rooms": ROOMS, "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
                     "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
-    out = bytearray(b"ZRN3" + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net))
+    out = bytearray((b"ZRN4" if s.get("generation", 3) >= 4 else b"ZRN3") + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net, s.get("generation", 3)))
     weights = len(out)
     # Result t of the network is for the moment in which frame t + pace - 1 has come. The first frames of a stream have no answer yet.
     g, p, q, share, rest, far = (None if v is None else torch.nn.functional.pad(v, (0, 0, net.pace - 1, 0)) for v in (g, p, q, share, rest, far))

@@ -25,7 +25,10 @@ add_library(zygote_repair_dsp STATIC
     Neural/Network.cpp
     Neural/NeuralStage.cpp
     Spectral/FramePredictor.cpp
-    # Sibilance engine of ZYGOTE DEESS 0.5.0 (same author and licence), see Zyda/README.md
+    # Sibilance engine of ZYGOTE DEESS 0.6.0 (same author and licence), see Zyda/README.md
+    Zyda/Engine/ZNSE/Models/LiveNet.cpp
+    Zyda/Engine/ZNSE/Models/NeuralModels.cpp
+    Zyda/Engine/ZNSE/Models/StudioNet.cpp
     Zyda/Engine/ZSCI/ParameterSpecs.cpp
     Zyda/Engine/ZSCI/ZydaParameters.cpp
     Zyda/Engine/ZSCI/ZydaProcessor.cpp

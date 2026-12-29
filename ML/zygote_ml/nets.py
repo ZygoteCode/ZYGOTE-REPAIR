@@ -144,11 +144,15 @@ class Grid(nn.Module):
     in one bin; the seventeen of the lines do not (chain.py, Lines). A longer filter with free coefficients was tried first and not learned: sixteen complex numbers per bin have
     to be right to a hundredth, a gain between 0 and 1 does not.
 
-    law: what the gain of a band lets through below -10 dB falls three times as fast (chain.py)."""
+    law: what the gain of a band lets through below -10 dB falls three times as fast (chain.py).
+
+    guide: the lows also hear how loud two other signals are in every bin (features.py), which tell where the unwanted source sounds: the side-chain of De-Bleed, and what its filter has taken
+    out already. The filter takes what follows linearly from the side-chain; of a guitar beside a singer that is 5 dB, because its pick-up hears every string in another way than the
+    microphone does. (As a second version to choose from, like in De-Clip, the untouched microphone did harm: every per cent of it that a network took brought bleed back.)"""
     LOW, ORDER = 128, 5
     DEEP = 4  # parts below 750 Hz, four bins each
 
-    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0, law=0, fine=0):
+    def __init__(self, width=64, blocks=4, across=32, look=0, high=8, extra=0, order=5, still=AHEAD, pace=1, plain=0, heights=0, tops=0, phases=0, rotor=0, pitch=0, add=0, untouched=0, law=0, fine=0, guide=0):
         super().__init__()
         d = width
         self.ORDER, self.aid = order, int(extra > 0)
@@ -165,7 +169,8 @@ class Grid(nn.Module):
         # phases: instead of real and imaginary part how far a bin has turned since the frame before, and against the bin below it
         # (train.py, turned). rotor: the filter turns with the voice (chain.py).
         self.heights, self.phases, self.rotor = heights, phases, rotor
-        self.names = (["turn, real", "turn, imaginary", "level", "below, real", "below, imaginary"] if phases else ["real", "imaginary", "level"]) + ["height"] * heights + list(range(extra))
+        self.names = (["turn, real", "turn, imaginary", "level", "below, real", "below, imaginary"] if phases else ["real", "imaginary", "level"]) + ["height"] * heights + list(range(extra)) + ["guide", "taken"] * guide
+        self.guide = guide
         self.channels = len(self.names)
         times = pace + 1
         base = self.LOW * self.channels * times
@@ -234,7 +239,7 @@ class Grid(nn.Module):
             self.spared = nn.Parameter(torch.randn(BANDS * pace, 2, 2 * d) * 0.02)
             self.sparing = nn.Parameter(torch.full((BANDS * pace,), -2.0))
         self.presence = nn.Linear(2 * d, 1)
-        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched, law=law, fine=fine)
+        self.config = dict(kind="grid", width=width, blocks=blocks, across=across, look=look, high=high, extra=extra, order=order, still=still, pace=pace, plain=plain, heights=heights, tops=tops, phases=phases, rotor=rotor, pitch=pitch, add=add, untouched=untouched, law=law, fine=fine, guide=guide)
 
     def forward(self, x, low, state=None, keep=False):
         """x: batch x frames x 121; low: batch x channels x (1 +) frames x 128. Results per frame; with a pace of 2 the first of them is

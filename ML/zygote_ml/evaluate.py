@@ -23,6 +23,7 @@ from . import nets
 from .chain import LOW, Chain, cut_off, first_tap, intact, reach, unclipped
 from .features import BANDS, HOP, SIZE
 from .guard import RUNS
+from .mixer import Mixer
 
 SECONDS, SKIP = 8, 1
 
@@ -50,7 +51,8 @@ def answer(run, mix, more, dev):
     s = torch.load(RUNS / run / "best.pt", map_location=dev, weights_only=True)
     net = nets.build(s["config"]).to(dev).eval()
     net.load_state_dict(nets.finished(s["mean"]))
-    y = respond(net, Chain(dev, s.get("live", False)), mix, more, run.startswith("clip") and s.get("generation", 2) >= 3)
+    guided = run.split("-")[0] in Mixer.GUIDED  # then what comes with the recording is no second version of it
+    y = respond(net, Chain(dev, s.get("live", False)), mix, () if guided else more, run.startswith("clip") and s.get("generation", 2) >= 3, more if guided and getattr(net, "guide", 0) else ())
     if not run.startswith("clip"):
         return y
     cut = cut_off(mix, more[0])
@@ -69,7 +71,7 @@ def opened(p, seconds):
 
 
 @torch.no_grad()
-def respond(net, chain, mix, more=(), gated=False):
+def respond(net, chain, mix, more=(), gated=False, beside=()):
     """What a network makes of recordings, sample for sample in their place. gated: see opened()."""
     from .train import hear, wants
     grid = isinstance(net, nets.Grid)
@@ -83,7 +85,7 @@ def respond(net, chain, mix, more=(), gated=False):
     for k in range(0, len(mix), 4):
         x = torch.nn.functional.pad(mix[k: k + 4], (0, longer))
         m = [torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in more]
-        f, low = hear(chain.front, x, *m, **inputs)
+        f, low = hear(chain.front, x, *m, **inputs, **(dict(beside=[torch.nn.functional.pad(v[k: k + 4], (0, longer)) for v in beside]) if beside else {}))
         f = torch.cat([f, torch.full_like(f[:, :, :1], 0.0 if chain.live else 1.0)], 2)
         g, sure, q, a, *rest = net(f, low if grid else low[:, :2])
         steps = f.shape[1]
@@ -107,7 +109,7 @@ def respond(net, chain, mix, more=(), gated=False):
 def scenes(task, count, dev, seed=77, live=False):
     """The same scenes for every network: made once and kept, so that the figures of different days, and of networks that learned from
     different mixtures, can be compared. To get others remove ML/cache/judged.*"""
-    from .mixer import CACHE, Mixer
+    from .mixer import CACHE
     live = live and (CACHE / f"pairs.{task}-live.valid.json").exists()
     path = CACHE / f"judged.{task}{'-live' if live else ''}.{seed}.npy"
     x = np.load(path) if path.exists() else None
@@ -132,7 +134,7 @@ def main():
     with torch.no_grad():
         mix, target, more = scenes(a.task, a.count, dev, live="-live" in a.runs[-1])
         answers = [answer(run, mix, more, dev).cpu().numpy() for run in a.runs]
-    x, s, first = mix.cpu().numpy(), target.cpu().numpy(), (more[-1] if more else mix).cpu().numpy()
+    x, s, first = mix.cpu().numpy(), target.cpu().numpy(), (mix + more[-1] if a.task in Mixer.GUIDED else more[-1] if more else mix).cpu().numpy()
     del mix, target, more
     torch.cuda.empty_cache()
     if a.answered:  # the rest is work for the processor: the card is free for the next training

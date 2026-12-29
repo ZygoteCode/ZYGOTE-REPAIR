@@ -1,6 +1,25 @@
 # Verso la 0.4.0: che cosa manca, perché, e con quali dati
 
-Studio, 29 dicembre 2026. **Niente di ciò che segue è implementato e nessun dataset nuovo è stato scaricato**: sono stati letti i risultati della 0.3.0, i registri della notte di addestramento, il codice, le pagine dei dataset e l'indice dei loro archivi.
+Studio, 29 dicembre 2026, mattina. Sono stati letti i risultati della 0.3.0, i registri della notte di addestramento, il codice, le pagine dei dataset e l'indice dei loro archivi. Il proprietario ha poi autorizzato i download e il lavoro; il testo resta com'era, con l'esito qui sotto.
+
+## 0. Che cosa ne è venuto fuori (stessa giornata, prima dell'addestramento)
+
+| Idea dello studio | Esito |
+|---|---|
+| De-Bleed: la rete riceve microfono e residuo | **no** come seconda versione da cui prendere (voto 3,33 contro 3,47): ogni centesimo preso dal microfono riportava dentro il rientro. **Sì** come guida che non entra nell'uscita: 3,45 in otto minuti, voce persa dimezzata |
+| De-Reverb: stanze per ambiente | fatto: 66 ambienti invece di 36, nove tenuti fuori per l'esame |
+| De-Reverb: volume compensato | fatto, *Keep Level*, acceso di fabbrica |
+| De-Reverb: bersaglio più lungo per voci lontane | non provato: il riferimento cambierebbe con la distanza, e con esso il significato di *Amount* |
+| De-Reverb: percorso della stanza stimato dalla rete | provato a tavolino e lasciato: con la voce vera al posto della stima il tetto è 3,04 contro 3,00 |
+| Mouth De-Click: tono di stanza e parte alta | superato: un rilevatore di schiocchi interi, che scendono al livello della stanza banda per banda. Schiocchi veri abbassati di 10 dB: dal 21 al 74 % |
+| De-Click e Mouth De-Click insieme | con i nuovi rilevatori la catena toglie quanto Mouth De-Click da solo; una regola in più peggiorava |
+| De-Ess 0.6 | fatto; uguale al plug-in fratello entro 3·10⁻⁶ |
+| De-Noise: quanto perde delle urla | quasi niente (0,6–1,7 dB a 12 dB di rumore): non era un buco |
+| Vento della Nuova Zelanda, registratori di Černobyl' e del Baltico | lasciati: 4,4 ore vengono da telefoni all'aperto (DCASE 2018) e dal Wind Noise Database |
+| De-Breath su respiri veri | non era nello studio: il modulo ne abbassava la metà, ora tre su quattro |
+
+**Trovato mentre si scrivevano i test, e più grave di tutto il resto:** su una traccia tagliata a silenzio, o passata da un gate, De-Bleed non toglieva più niente per minuti, e il dither di una traccia muta davanti alla ripresa faceva lavorare male tutte le reti per 40 secondi. Nessun esame lo mostrava, perché tutte le registrazioni di prova cominciano con la voce e non si fermano mai
+([dsp_formulation 8](../mathematics/dsp_formulation.md), [neural_inference](../architecture/neural_inference.md)). **Lezione:** ogni esame ora ha anche la stessa ripresa con silenzio davanti, tagliata a metà e dietro un gate.
 
 Segni: **[misurato]** sulla 0.3.0; **[registro]** letto nei registri di addestramento; **[codice]** letto nei sorgenti; **[letto]** nella fonte indicata; **[idea]** nostra, senza prova.
 

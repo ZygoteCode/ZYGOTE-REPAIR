@@ -22,7 +22,8 @@ namespace
         return juce::File::createLegalFileName (name.trim()).replaceCharacter (' ', '_');
     }
 
-    /** What a preset means where it says nothing. Version 0.3 changed five defaults; a copy of a factory preset made before that has to sound the same. */
+    /** What a preset means where it says nothing. Version 0.3 changed five defaults, 0.4 one more and brought two controls whose defaults change the sound; a copy of a factory preset made before that has to sound
+        the same. */
     float unsaid (const juce::RangedAudioParameter& p, int schema)
     {
         using repair::Param;
@@ -30,6 +31,11 @@ namespace
                                                                { Param::MouthReduction, 24.0f }, { Param::BreathMode, 0.0f } };
         if (schema < 2)
             for (const auto& [param, value] : kUntil021)
+                if (p.getParameterID() == params::idOf (param))
+                    return p.convertTo0to1 (value);
+        static constexpr std::pair<Param, float> kUntil030[] { { Param::EssEngine, 2.0f }, { Param::ReverbLevel, 0.0f }, { Param::BleedLeakage, 36.0f } };
+        if (schema < 3)
+            for (const auto& [param, value] : kUntil030)
                 if (p.getParameterID() == params::idOf (param))
                     return p.convertTo0to1 (value);
         return p.getDefaultValue();

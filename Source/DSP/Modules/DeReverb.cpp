@@ -103,6 +103,7 @@ void DeReverb::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 void DeReverb::reset() noexcept
 {
     stage.reset();
+    beginning.reset();
     for (auto* group : { &cameRe, &cameIm })
         for (auto& v : *group)
             std::fill (v.begin(), v.end(), 0.0f);
@@ -133,6 +134,9 @@ void DeReverb::reset() noexcept
     self.reset();
     phase = step = steps = minimumCount = minimumAt = 0;
     midPower = sidePower = 0.0f;
+    levelIn = levelOut = loudest = 0.0;
+    makeup = 1.0;
+    spoken = 0;
     recent = {};
     reported = 0;
     heardLate = heardAll = 0.0;
@@ -317,6 +321,55 @@ void DeReverb::computeGain (Channel& c, const SpectralFrame& frame) noexcept
     }
 }
 
+double DeReverb::spokenPower (const float* re, const float* im) const noexcept
+{
+    const int lo = std::max (1, (int) (200.0 / layout.binHz())), hi = std::min (bins, (int) (8000.0 / layout.binHz()) + 1);
+    float s = 0.0f;
+    for (int k = lo; k < hi; ++k)
+        s += re[k] * re[k] + im[k] * im[k];
+    return s;
+}
+
+double DeReverb::spokenPower (const SpectralFrame& frame) const noexcept
+{
+    double s = 0.0;
+    for (int c = 0; c < frame.channels; ++c)
+        s += spokenPower (frame.re[(std::size_t) c], frame.im[(std::size_t) c]);
+    return s;
+}
+
+void DeReverb::keepLevel (SpectralFrame& frame, double before) noexcept
+{
+    const auto& p = *frame.context->params;
+    if (p.version() < 4 || ! p.on (Param::ReverbLevel))
+    {
+        makeup = 1.0;
+        return;
+    }
+    if (frame.wantDetector)
+        return; // what is heard there is what was taken out: it says nothing about the voice
+    const double after = spokenPower (frame);
+    loudest = std::max (after, loudest * layout.coefficient (4.0));
+    if (after > 0.01 * loudest && after * norm > 1.0e-10)
+    {
+        // A mean of everything at first, then of the last three seconds of speech.
+        const double a = std::min ((double) layout.coefficient (3.0), 1.0 - 1.0 / (double) ++spoken);
+        spoken = std::min (spoken, 1 << 20);
+        levelIn = before + a * (levelIn - before);
+        levelOut = after + a * (levelOut - after);
+    }
+    double goal = 1.0;
+    if (spoken * layout.hopSeconds() > 0.1 && levelOut > 0.0)
+        goal = std::clamp (std::sqrt (levelIn / levelOut), 1.0, 2.8184); // 9 dB
+    makeup = goal + layout.coefficient (0.4) * (makeup - goal);
+    for (int c = 0; c < frame.channels; ++c)
+        for (int k = 0; k < bins; ++k)
+        {
+            frame.re[(std::size_t) c][k] *= (float) makeup;
+            frame.im[(std::size_t) c][k] *= (float) makeup;
+        }
+}
+
 void DeReverb::processFrame (SpectralFrame& frame) noexcept
 {
     const auto& p = *frame.context->params;
@@ -326,7 +379,11 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
     if (ZR_TUNED (revLinearOnly, 0.0) > 0.5) // tuning builds: makes the recordings the network is trained on
         linearStage (frame);
     else if (engine == 0 || ! stage.ready())
+    {
+        const double before = spokenPower (frame);
         repair (frame);
+        keepLevel (frame, before);
+    }
     else if (stage.hasAid())
         together (frame, reduction, engine == 2);
     else if (engine == 1 && networkAlone (layout))
@@ -377,7 +434,11 @@ void DeReverb::together (SpectralFrame& frame, double reductionDb, bool predict)
             frame.re[i][k] = limit * re[i][k] + wet * frame.re[i][k];
             frame.im[i][k] = limit * im[i][k] + wet * frame.im[i][k];
         }
-    finish (frame, bins, re, im);
+    double before = 0.0;
+    for (int c = 0; c < frame.channels; ++c)
+        before += spokenPower (re[(std::size_t) c], im[(std::size_t) c]);
+    finish (frame, bins, re, im); // the meter shows what was taken out, whatever is given back
+    keepLevel (frame, before);
 }
 
 /** What follows from the past, taken out with its phase, at neutral settings. */
@@ -473,6 +534,8 @@ void DeReverb::repair (SpectralFrame& frame, bool predictedOnly) noexcept
             mid += mr[k] * mr[k] + mi[k] * mi[k];
             side += sr[k] * sr[k] + si[k] * si[k];
         }
+        if (p.version() >= 4 && beginning.push (4.0f * (mid + side) * n2))
+            self.forget();
         midPower += mid;
         sidePower += side;
         if (self.inputs() == 1 && sidePower > 1.0e-3f * midPower && midPower > 0.0f)

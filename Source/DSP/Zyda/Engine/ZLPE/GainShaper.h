@@ -89,11 +89,13 @@ private:
 class GainShaper
 {
 public:
-    void prepare (double sampleRate, int maxLookaheadSamples, int maxHoldSamples)
+    /** maxRampSamples: longest ramp (0: as long as the lookahead). The moving average of the ramp is summed anew once per turn of
+        its memory, so its length decides the last bits of the result: it must not change with the longest lookahead. */
+    void prepare (double sampleRate, int maxLookaheadSamples, int maxHoldSamples, int maxRampSamples = 0)
     {
         fs = sampleRate;
         hold.prepare (std::max (1, maxHoldSamples));
-        ramp.prepare (std::max (1, maxLookaheadSamples));
+        ramp.prepare (std::max (1, maxRampSamples > 0 ? maxRampSamples : maxLookaheadSamples));
         levelDelay.prepare (std::max (1, maxLookaheadSamples));
         own.prepare (sampleRate, maxLookaheadSamples);
         reset();
@@ -120,6 +122,7 @@ public:
         aAttack = onePoleCoefficient (baseAttack * attackScale, fs);
         baseRelease = std::max (releaseSeconds, 0.0005);
         aRelease = std::exp (-1.0 / (baseRelease * releaseScale * fs));
+        aOver = std::exp (-1.0 / ((rampLength > 0 ? 0.0004 : 0.0010) * fs));
     }
 
     /** Adaptive release: scales the release time; call at control rate. True if it changed (one exp). */
@@ -198,6 +201,23 @@ public:
         return state;
     }
 
+    /** Neural engine (0.6.0): the reduction already belongs to the sample that leaves the plug-in rampLength samples from
+        now, nothing is left to anticipate. The ramp reaches it in full on that sample; without lookahead, the attack.
+        over: the sibilant has ended, the sound after it is not to be touched; only the ramp is left of the release. */
+    double processAligned (double reductionDb, bool over) noexcept
+    {
+        double v = hold.process (std::max (0.0, reductionDb));
+        if (rampLength > 0)
+            v = ramp.process (v);
+        if (v > state)
+            state = rampLength > 0 ? v : v + aAttack * (state - v);
+        else
+            state = v + (over ? aOver : aRelease) * (state - v);
+        if (v < 1.0e-6 && state < 1.0e-6)
+            state = 0.0;
+        return state;
+    }
+
     [[nodiscard]] double value() const noexcept { return state; }
 
 private:
@@ -208,7 +228,7 @@ private:
     DelayLine levelDelay;
     int lookahead = 0, rampLength = 0;
     double aAttack = 0.0, baseAttack = 0.001, baseRelease = 0.04, attackScale = 1.0;
-    double aRelease = 0.0, releaseScale = 1.0;
+    double aRelease = 0.0, releaseScale = 1.0, aOver = 0.0;
     double state = 0.0;
 };
 

@@ -401,6 +401,26 @@
       "use": "excluded",
       "licence": "CC BY 4.0 of the collection",
       "reason": "made of AudioSet: rights on the audio are not clear"
+    },
+    "kiwi": {
+      "title": "Field recordings with wind, kiwi call detection",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "the authors of zenodo 6383970",
+      "content": "25 minutes of moderate wind at outdoor recorders in New Zealand, 16 kHz: the files marked as noise",
+      "kind": null,
+      "url": "https://zenodo.org/records/6383970",
+      "bytes": 300000000
+    },
+    "vocalset_breath": {
+      "title": "VocalSet, breaths marked by hand",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "annotations: Ewakaa, huggingface.co/datasets/Ewakaa/Vocalset-Breath; recordings: Wilkins, Seetharaman, Wahl, Pardo, zenodo 1442513",
+      "content": "beginnings and ends of 215 breaths of singers",
+      "kind": null,
+      "url": "https://huggingface.co/datasets/Ewakaa/Vocalset-Breath",
+      "bytes": 100000
     }
   }
 }

@@ -52,7 +52,7 @@ struct Convolution
     licences, training, version), then the weights in the order of the architecture (matrices: a 32-bit scale for every row, then
     one byte per weight; everything else as 16-bit floats), then a check: input
     frames with the outputs the training environment computed for them, and an FNV-1a hash of everything before it. The kind Grid
-    ("ZRN2", since 0.3 "ZRN3") carries tables that say which inputs every part hears, and all its weights as 16-bit floats. */
+    ("ZRN2", since 0.3 "ZRN3", since 0.4 "ZRN4") carries tables that say which inputs every part hears, and all its weights as 16-bit floats. */
 struct NetworkModel
 {
     enum class Kind
@@ -99,6 +99,8 @@ struct NetworkModel
     [[nodiscard]] bool sparesBands() const noexcept { return kind == Kind::Grid && grid.untouched > 0; }
     /** It hears the lowest 750 Hz through sixteen frames, and gives a gain for each of their 64 lines (Lows.h). */
     [[nodiscard]] bool hearsLows() const noexcept { return kind == Kind::Grid && grid.fine > 0; }
+    /** It hears how loud two other signals are in every low bin: the side-chain, and what a filter has taken out of the recording before. */
+    [[nodiscard]] bool hasGuide() const noexcept { return kind == Kind::Grid && grid.guide > 0; }
     /** What its small gains let through closes altogether. */
     [[nodiscard]] bool closes() const noexcept { return kind == Kind::Grid && grid.law > 0; }
     /** Version of the family: 1 (0.1), 2 (0.2), 3 (0.3: dry targets, its room prediction begins after 21 ms). */
@@ -122,6 +124,8 @@ public:
     void prepare (std::shared_ptr<const NetworkModel> m);
     /** turn: 1 to think in the other frames, if the network thinks in every second one only. */
     void reset (int turnOf = 0) noexcept;
+    /** The recording begins here: nothing before it counts, but the frames in which it thinks stay the same. */
+    void forget() noexcept;
     [[nodiscard]] bool ready() const noexcept { return model != nullptr; }
     [[nodiscard]] const NetworkModel* get() const noexcept { return model.get(); }
 
@@ -144,6 +148,7 @@ public:
     [[nodiscard]] const float* lows() const noexcept { return outLines.data() + (std::ptrdiff_t) turn * Lows::kValues; }
 
 private:
+    void clear() noexcept;
     void runGroups (const std::vector<Gru>& cells, int groups, std::vector<float>& state, float* x) noexcept;
     std::shared_ptr<const NetworkModel> model;
     std::vector<float> h, coreState, fineState, scratch, shuffled, previousLow, e1, e2, e3, narrow, q0, q1, q2, outFilter;

@@ -53,9 +53,9 @@ private:
     void decide (const VoiceFrame& v, double probability, std::int64_t frame, const ModuleContext& context) noexcept;
     /** end: the first frame after the candidate; frame: the newest one. */
     void finish (std::int64_t end, std::int64_t frame, bool intoVoice, const ModuleContext& context) noexcept;
-    void captureRoomTone (const float* const* x, int channels, const VoiceFrame& v) noexcept;
+    void captureRoomTone (const float* const* x, int channels, const VoiceFrame& v, float leastDb) noexcept;
     /** Level of the room when nobody makes a sound. level: of this frame, dB. */
-    [[nodiscard]] double roomLevel (const VoiceFrame& v, double level, bool today) noexcept;
+    [[nodiscard]] double roomLevel (const VoiceFrame& v, double level, int version) noexcept;
 
     double fs = 48000.0;
     int hop = 256, latency = 0, lookahead = 0;
@@ -74,6 +74,7 @@ private:
     float wantedDb = 0.0f;
     std::array<float, 8> quietest {}; // noise floor of the shared analysis, lowest of every second
     int second = 0, inSecond = 0, whole = 0; // whole: frames since the recording began or came back
+    int silent = 0, sinceCut = 1 << 20, sinceEarlier = 1 << 20; // frames of silence in a row; frames since the last stretch of it, and since the one before
     std::array<double, 8> levels {}; // power of the last frames
     std::array<float, 8> past {};    // their level, dB
 

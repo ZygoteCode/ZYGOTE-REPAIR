@@ -5,10 +5,11 @@ reconstruction, the reverberant one after the linear prediction. The plug-in eng
     python -m zygote_ml.pairs reverb 16
     python -m zygote_ml.pairs music 5
     python -m zygote_ml.pairs reverb-live 6        for the networks of Live, and clip-live
+    python -m zygote_ml.pairs bleed 5              a third signal goes to the side-chain of the engine; and bleed-live
     python -m zygote_ml.pairs mouth 6              here the first row is the target: the voice without its own clicks
     python -m zygote_ml.pairs music 4 --first 100  only the first hundred scenes of the four hours, the rest another time
 
-Three rows of 16-bit samples: after the signal processing, the target, the recording as it was. Scenes of 16 s one after the other.
+Three rows of 16-bit samples: after the signal processing, the target, the recording as it was; for De-Bleed a fourth one, the side-chain. Scenes of 16 s one after the other.
 An interrupted run goes on where it was, and what is there already can be used: the .json file says how much that is. While the computer is busy
 with other things one thread has to do."""
 from __future__ import annotations
@@ -32,6 +33,8 @@ WORK = {"clip": (dict(clipOn=1, clipMethod=1), {}), "reverb": (dict(reverbOn=1, 
         "music": (dict(reverbOn=1, reverbEngine=0, quality=1), {"revLinearOnly": 1}),  # a prediction takes held notes for echoes: the network decides
         "reverb-live": (dict(reverbOn=1, reverbEngine=0, quality=0), {"revLinearOnly": 1, "revLinearDelay": 4}),  # the prediction in the frames of Live comes out a little different
         "clip-live": (dict(clipOn=1, clipMethod=1, quality=0), {}),
+        "bleed": (dict(bleedOn=1, bleedModel=0, quality=1), {"bleedLinearOnly": 1}),  # what the filter behind the side-chain leaves, without the gains that follow it
+        "bleed-live": (dict(bleedOn=1, bleedModel=0, quality=0), {"bleedLinearOnly": 1}),
         "mouth": (dict(mouthOn=1, mouthEngine=0, mouthReduction=30, mouthRepair=100), {})}  # the small detector and the signal processing
 
 
@@ -91,10 +94,11 @@ def main():
         if ready >= count:
             print(f"{split}: made already", flush=True)
             continue
-        at = ready if ready and np.load(path, mmap_mode="r").shape == (3, count * n) else 0
+        rows = 4 if task.split("-")[0] in Mixer.GUIDED else 3
+        at = ready if ready and np.load(path, mmap_mode="r").shape == (rows, count * n) else 0
         if at >= first_ones:
             continue
-        out = np.lib.format.open_memmap(path, "r+" if at else "w+", np.int16, (3, count * n))
+        out = np.lib.format.open_memmap(path, "r+" if at else "w+", np.int16, (rows, count * n))
         # Mixing is the work of the graphics card if there is one; the processor renders. After a stop: other cuts than the first ones.
         m = Mixer(task.split("-")[0], split, torch.device("cuda" if torch.cuda.is_available() else "cpu"), (20 if split == "train" else 21) + 2 * at)
         t0, first = time.time(), at
@@ -117,7 +121,7 @@ def main():
                 return None
             with torch.no_grad():
                 # One at a time: a training may be using the card, and where its memory does not hold both, both crawl.
-                x, s = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(1, n)] for _ in range(b))))
+                x, s, *side = (np.concatenate(v) for v in zip(*([w.cpu().numpy() for w in getattr(m, "raw_" + task.split("-")[0])(1, n)] for _ in range(b))))
             torch.cuda.empty_cache()  # while the processor renders, the card belongs to others
             m.renew()
             if task.startswith("clip"):  # a third of them went through an encoder after the damage was done
@@ -133,21 +137,22 @@ def main():
                         s[k] = x[k]
                 with ThreadPoolExecutor(3) as ex:
                     list(ex.map(one, range(b)))
-            return x, s
+            return x, s, (side[0] if side else [None] * b)
 
         coming, renderer = mixed(min(24, count - at)), ThreadPoolExecutor(1)
         while at < min(count, first_ones):
-            (x, s), free = coming, threads()
+            (x, s, side), free = coming, threads()
             b = len(x)
-            work = renderer.submit(render, [Job(v, sets=sets, tune=tune) for v in x], free)
+            # A side-chain that is silent is none: without one the engine leaves the recording as it is.
+            work = renderer.submit(render, [Job(v, sets=sets, tune=tune, side=q if q is not None and np.abs(q).max() > 1e-6 else None) for v, q in zip(x, side)], free)
             coming = mixed(min(24, count - at - b) if at + b < first_ones else 0)  # the next ones, meanwhile
             z = work.result()
             for k in range(b):
                 y = np.zeros(n, np.float32)
                 y[: min(n, len(z[k]))] = np.asarray(z[k])[:n]
-                for row, v in enumerate((y, s[k], x[k])):
+                for row, v in enumerate((y, s[k], x[k], *([side[k]] if rows == 4 else []))):
                     out[row, (at + k) * n: (at + k + 1) * n] = np.clip(np.round(v * 32767), -32767, 32767)
-            del x, s, z  # other programs need the memory
+            del x, s, z, side  # other programs need the memory
             at += b
             if at % 96 < 24:
                 noted()

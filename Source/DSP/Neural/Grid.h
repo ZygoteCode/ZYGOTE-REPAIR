@@ -25,6 +25,7 @@ struct GridModel
     int untouched = 0; // 1: it says of every band how much of it passes as it came (NeuralStage::spare)
     int law = 0; // 1: what a small gain lets through closes altogether (NeuralStage::close)
     int fine = 0; // 1: it hears the lowest 750 Hz through sixteen frames, and filters them through seventeen (Lows.h)
+    int guide = 0; // 1: two more low channels, how loud the side-chain is and what a filter has taken out before (Features.h, addGuides)
     static constexpr int kDeep = 4, kPerDeep = Lows::kValues / kDeep; // parts below 750 Hz, four bins each: 16 lines and 4 shares
     int tops = 0; // so many blocks work on all parts, those after them on the lowest ones alone; 0: every block on all of them
 
@@ -83,6 +84,8 @@ public:
     void prepare (const GridModel& m);
     /** first: frames of the first step that count as heard (silence). */
     void reset (int first = 0) noexcept;
+    /** The recording begins here: what was before it is forgotten, the place in the step is kept. */
+    void forget() noexcept { reset (waiting); }
     /** One frame. features: 121 values; pictureOfPitch, linesOfLows: 64 each, if the network hears them; low: channels x 128. True when a step is complete: then there are new results for `pace` frames,
         the first for this moment and the others for those that follow: 40 gains each, [coefficients()][re, im][128] coefficients each, with
         an aid 40 shares of the first version each, 40 shares that pass untouched if it says so, 64 gains and 16 shares for the lows if it filters them, and a presence for all

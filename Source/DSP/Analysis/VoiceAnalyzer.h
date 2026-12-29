@@ -3,12 +3,55 @@
 #include "DSP/Core/Buffers.h"
 #include "DSP/Core/Fft.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
 
 namespace zygote::repair
 {
+/** Where a recording begins. In front of a take a track is silent, but hardly ever quite: the dither of its file lies at -96 dBFS, the model of a preamplifier breathes at -85. What is learned from
+    that - a floor, a path, a room - is wrong for all that follows, for half a minute and more. Everything quieter than `faint` so far, and now something 20 dB above it: here it begins, and what was
+    before does not count. The last frames are left out of the comparison, for a take may be faded in, or come through a gate that opens. (Since version 0.4. A limit alone would not do: whole
+    recordings are that quiet.) */
+class Beginning
+{
+public:
+    explicit Beginning (float faintPower = 1.6e-8f) noexcept : faint (faintPower) {} // -78 dBFS
+    void reset() noexcept
+    {
+        loudest = last = running = 0.0f;
+        count = 0;
+    }
+    /** power: mean square of a frame. True in the first frame of the recording. */
+    [[nodiscard]] bool push (float power) noexcept
+    {
+        if (! waiting())
+            return false;
+        if (loudest > 0.0f && power > 100.0f * loudest)
+        {
+            loudest = 1.0f; // it begins once
+            return true;
+        }
+        running = std::max (running, power);
+        if (++count == kBlock)
+        {
+            loudest = std::max (loudest, last);
+            last = running;
+            running = 0.0f;
+            count = 0;
+        }
+        return false;
+    }
+    /** Everything so far was faint. */
+    [[nodiscard]] bool waiting() const noexcept { return loudest < faint; }
+
+private:
+    static constexpr int kBlock = 8;
+    float faint, loudest = 0.0f, last = 0.0f, running = 0.0f; // the loudest frame until 8 to 16 frames ago, in the block before this one, in this one
+    int count = 0;
+};
+
 /** Measurements of one analysis frame (hop about 5.3 ms). Levels are dBFS of the mono sum. */
 struct VoiceFrame
 {
@@ -32,6 +75,9 @@ struct VoiceFrame
     std::array<float, kBands> bandDb {};     // band levels
     std::array<float, kBands> bandFloorDb {};// band noise floors
     float heard = 0.0f;                      // 0..1, a voice has been heard: until then speechLevelDb is a guess
+
+    /** Below this a frame is a cut or a gate and no room, dBFS: 50 dB under the voice, and -88 at most. */
+    [[nodiscard]] float silenceDb() const noexcept { return std::clamp (speechLevelDb - 50.0f, -110.0f, -88.0f); }
 };
 
 /** Shared voice / defect analysis (real-time part of Z-AFE). Runs once on the engine input; every module
