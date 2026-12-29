@@ -3,8 +3,9 @@
 #include "DSP/Core/Buffers.h"
 #include "DSP/Core/Fft.h"
 #include "DSP/Impulse/BaseRateRepair.h"
-#include "DSP/Modules/MouthFinder.h"
 #include "DSP/Modules/Module.h"
+#include "DSP/Modules/MouthFinder.h"
+#include "DSP/Modules/SmackFinder.h"
 #include "DSP/Neural/NeuralLane.h"
 
 #include <array>
@@ -27,6 +28,10 @@ namespace zygote::repair
     of the same 21 ms goes down with it; a sample that is rebuilt has never heard the click. On 798 clicks in 16 voices: in pauses -24 dB (0.2: -14), up to 20 dB over the
     voice -15 (-7).
 
+    Since version 0.4 a second small network finds whole smacks (SmackFinder.h): as long as one lasts, every band goes down to the level the room has when nobody makes a sound. Of 229 smacks
+    that people marked in dialogues, the click detector and the large network of version 0.3 took 10 dB off 26 in 100, and touched the words a hundred times a minute. The large network is gone, and
+    with it 8 ms of latency.
+
     Version 0.2 of Neural Repair: a large network says what the voice was like without the click, and how sure it is that there was one. Only the difference is taken out, and only where
     it is sure. */
 class MouthDeClick final : public TimeModule
@@ -41,6 +46,7 @@ public:
 
 private:
     static constexpr int kBands = 11, kFrames = 256; // frames kept, power of two (170 ms)
+    static constexpr int kSteps = 64;                // steps of the finder of smacks
 
     struct Channel
     {
@@ -64,7 +70,22 @@ private:
         std::vector<float> other; // what the large network would take out, ring like `fix`
         std::vector<float> left;  // 1: that sample is the network's; 0: it is rebuilt
         float gate = 0.0f;        // how far the network may act where it is now
+        // Whole smacks (0.4)
+        SmackFinder smack;
+        std::array<float, kSteps> opinion {};           // log-odds of the steps as they were judged
+        std::array<bool, kFrames> rebuilt {};           // frames that touch a click whose samples are rebuilt: nothing is left to lower there
+        std::array<bool, kFrames> stretched {};         // frames of a click that is too long for that
+        std::array<std::array<float, kBands + 1>, 2> block {}; // power of every band in the last 16 frames, and in those that come
+        int blocks = -1;                                // how many of them without digital silence
+        std::array<std::array<float, kBands + 1>, 9> still {}; // lowest of them in every half second, dB, and in the one that runs
+        std::array<float, kBands + 1> came {};          // level of every band before the smack began, dB
+        std::int64_t since = -1;                        // frame in which it began
     };
+    /** Lowers frame f to the room, as far as the opinions about it say; returns the depth in dB (<= 0). */
+    float quieten (int c, std::int64_t f, float open, float deepest, float strength, const VoiceFrame& v) noexcept;
+    /** How sure it is that frame f belongs to a smack, 0 to 1. */
+    [[nodiscard]] float smacking (const Channel& c, std::int64_t f, const VoiceFrame& v) const noexcept;
+    void listen (Channel& c) noexcept;
     void rebuild (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
     void restore (float* const* x, int channels, int n, const ModuleContext& context) noexcept;
     /** The large network beside it: what the voice was like without a click, for the places where nothing can be rebuilt. share: of the difference that may go. */
@@ -86,7 +107,8 @@ private:
     [[nodiscard]] float beyond (const Channel& c, std::int64_t frame, const VoiceFrame& v, float odds) const noexcept;
     /** Z-MouthNet: log-odds that the frame belongs to a click, from the level of every band now, before and after. */
     float ask (const Channel& c, std::int64_t frame, const VoiceFrame& v, double time) const noexcept;
-    void repair (Channel& c, std::int64_t frame, const std::array<float, kBands>& gainDb) noexcept;
+    /** low: gain of everything below the first band, dB. */
+    void repair (Channel& c, std::int64_t frame, const std::array<float, kBands>& gainDb, float low = 0.0f) noexcept;
     [[nodiscard]] const float* levels (const Channel& c, std::int64_t frame) const noexcept
     {
         return c.band.data() + (std::size_t) (frame & (kFrames - 1)) * (kBands + 1);
@@ -95,7 +117,10 @@ private:
     double fs = 48000.0;
     int size = 128, hop = 32, bins = 65, latency = 0, ahead = 8, behind = 27, fill = 0, ringSize = 0;
     std::int64_t frames = 0, clock = 0;
-    double thresholdClick = 8, thresholdMouth = 8, consonant = 0.6, breathing = 0.5;
+    double thresholdClick = 8, thresholdMouth = 8, thresholdSmack = 0, consonant = 0.6, breathing = 0.5;
+    bool smacks = false; // whole smacks are found, too (0.4)
+    int half = 0, inHalf = 0; // which half second runs, and its frames
+    int lagging = 31, more = 0; // frames between the newest one and the one that is lowered; steps it knows beyond the next one
     bool network = true;
     RealFft fft;
     std::vector<float> window, scratch, workRe, workIm, gainCurve;

@@ -257,6 +257,150 @@
       "use": "excluded",
       "licence": "CC BY 3.0 US",
       "reason": "private situations of people who do not speak, with the noise of homes and schools"
+    },
+    "hcrc": {
+      "title": "HCRC Map Task Corpus, dialogues",
+      "use": "train",
+      "licence": "CC BY 4.0 (sound); annotations 1.0: unrestricted use with a citation",
+      "attribution": "Anderson et al. 1991, Human Communication Research Centre, University of Edinburgh and University of Glasgow",
+      "content": "two speakers with close microphones, 20 kHz, lip smacks marked by hand; the groups q1ec and q5nc only to judge",
+      "kind": "third",
+      "url": "https://groups.inf.ed.ac.uk/maptask/signals/dialogues/",
+      "bytes": 3900000000
+    },
+    "fsd50k_mouth": {
+      "title": "FSD50K, chewing",
+      "use": "train",
+      "licence": "CC0 1.0 and CC BY 3.0 (each clip)",
+      "attribution": "Fonseca, Favory, Pons, Font, Serra, zenodo 4060432; the authors of the clips",
+      "content": "wet and crunching sounds of a mouth",
+      "kind": "third",
+      "url": "https://zenodo.org/records/4060432",
+      "bytes": 150000000
+    },
+    "avp": {
+      "title": "Amateur Vocal Percussion",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Delgado, McDonald, Xu, Sandler, zenodo 5036529",
+      "content": "percussion made with the mouth, 28 people: sounds that must stay",
+      "kind": "zip",
+      "url": "https://zenodo.org/api/records/5036529/files/AVP_Dataset.zip/content",
+      "bytes": 230840983
+    },
+    "ok5": {
+      "title": "OK5, spatial room impulse responses",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "de las Heras, Meyer-Kahlen, Lokki, Arend, Aalto University, zenodo 18622201",
+      "content": "25 rooms of an office building: meeting rooms, offices, corridors, stairs, kitchen, toilet",
+      "kind": "third",
+      "url": "https://zenodo.org/records/18622201",
+      "bytes": 541000000
+    },
+    "ilmenau": {
+      "title": "Spatial room impulse responses of TU Ilmenau",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Klein, Surdu, Aretz, Birth, zenodo 6541444",
+      "content": "offices, seminar rooms, lecture halls",
+      "kind": "third",
+      "url": "https://zenodo.org/records/6541444",
+      "bytes": 470000000
+    },
+    "iot": {
+      "title": "IOT-SRIR, indoor-outdoor transition",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Popp, Treybig, Stolz, Fried, TU Ilmenau, zenodo 24275634",
+      "content": "a tiled entrance with glass and a staircase, and the way out of it",
+      "kind": "third",
+      "url": "https://zenodo.org/records/24275634",
+      "bytes": 340000000
+    },
+    "outdoor": {
+      "title": "Warblr recordings of DCASE 2018, Bird Audio Detection",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Stowell, Pamula, Wood et al., zenodo 1298604",
+      "content": "10 000 recordings of 10 s that people made outside with their telephones: only those with gusts at the microphone are kept",
+      "kind": "third",
+      "url": "https://zenodo.org/records/1298604, https://archive.org/details/warblrb10k_public",
+      "bytes": 5600000000
+    },
+    "aachen_wind": {
+      "title": "Wind Noise Database",
+      "use": "train",
+      "licence": "MIT (file in the archive)",
+      "attribution": "Nelke, Vary, IKS, RWTH Aachen University",
+      "content": "wind on a telephone, in a booth and outside, 16 kHz",
+      "kind": "zip",
+      "url": "https://www.iks.rwth-aachen.de/fileadmin/user_upload/downloads/forschung/tools-downloads/wind_noise_database.zip",
+      "bytes": 17506379
+    },
+    "lmssd": {
+      "title": "Larynx Microphone Singer-Songwriter Dataset",
+      "use": "eval",
+      "licence": "CC BY 4.0",
+      "attribution": "Schwaer, Krause, Fast, Rosenzweig, Scherbaum, Mueller, zenodo 20287765",
+      "content": "singers beside a guitar that leaks into the microphone of the voice, with the pick-up of the guitar: only to judge",
+      "kind": "third",
+      "url": "https://zenodo.org/records/20287765",
+      "bytes": 1200000000
+    },
+    "fma": {
+      "title": "Free Music Archive, songs under CC0 and CC BY",
+      "use": "train",
+      "licence": "CC0 1.0 or CC BY, song by song; metadata CC BY 4.0",
+      "attribution": "Defferrard, Benzi, Vandergheynst, Bresson, arXiv 1612.01840; the authors of the songs",
+      "content": "pieces of 30 s of whole songs: what leaks out of headphones and across a stage",
+      "kind": "third",
+      "url": "https://github.com/mdeff/fma",
+      "bytes": 1240000000
+    },
+    "emvd": {
+      "title": "Extreme Metal Vocals Dataset 1.1",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Tailleur, Pinquier, Millot, Vogel, Lagrange, zenodo 17813678",
+      "content": "screams, growls, clear voices of 27 singers, 100 minutes, 48 kHz",
+      "kind": "third",
+      "url": "https://zenodo.org/records/17813678",
+      "bytes": 1012000000
+    },
+    "ursing": {
+      "title": "URSing, solo voices",
+      "use": "train",
+      "licence": "CC BY 4.0",
+      "attribution": "Li, Wang, Duan, University of Rochester, zenodo 6404999",
+      "content": "the voice alone of 65 songs, four hours, 44.1 kHz",
+      "kind": "third",
+      "url": "https://zenodo.org/records/6404999",
+      "bytes": 1800000000
+    },
+    "aishell6_whisper": {
+      "title": "AISHELL6-Whisper",
+      "use": "excluded",
+      "licence": "CC BY-NC-SA 4.0",
+      "reason": "non-commercial"
+    },
+    "synthsod": {
+      "title": "SynthSOD, The Spheres",
+      "use": "excluded",
+      "licence": "CC BY-SA 4.0",
+      "reason": "share-alike"
+    },
+    "singing_voice_1k": {
+      "title": "laion/singing-voice-1k",
+      "use": "excluded",
+      "licence": "CC BY 4.0",
+      "reason": "computed by a generator, not sung"
+    },
+    "uss_test": {
+      "title": "Test dataset for separation of speech, traffic, wind",
+      "use": "excluded",
+      "licence": "CC BY 4.0 of the collection",
+      "reason": "made of AudioSet: rights on the audio are not clear"
     }
   }
 }

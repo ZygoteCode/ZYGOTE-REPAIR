@@ -369,9 +369,9 @@ void ZygoteRepairProcessor::setStateInformation (const void* data, int sizeInByt
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (! present.contains (ranged->getParameterID()))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
-    if (const int saved = (int) tree.getProperty ("stateVersion", 1); saved < 3)
+    if (const int saved = std::max (1, (int) tree.getProperty ("stateVersion", 1)); saved < params::kStateVersion) // 1 to 3: versions 0.1 to 0.3, like Param::Networks
         if (auto* version = state.getParameter (params::idOf (repair::Param::Networks)); saved < 2 || wantedVersion() == models::ModelStore::kCurrent)
-            version->setValueNotifyingHost (version->convertTo0to1 ((float) (saved < 2 ? models::ModelStore::kVersion01 : models::ModelStore::kVersion02)));
+            version->setValueNotifyingHost (version->convertTo0to1 ((float) saved));
     if (juce::MessageManager::existsAndIsCurrentThread())
         exchangeNetworks(); // at once: a host may render before the timer comes round
     history.restoreCompareState (compare);

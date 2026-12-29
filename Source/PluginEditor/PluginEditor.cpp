@@ -239,7 +239,7 @@ void ZygoteRepairEditor::showVersion()
         tab.removeColour (juce::TextButton::textColourOffId);
         return;
     }
-    const juce::String name = version == zygote::models::ModelStore::kVersion01 ? "0.1" : "0.2";
+    const auto name = "0." + juce::String (version);
     tab.setButtonText ("SOUND OF " + name);
     tab.setTooltip ("The networks and rules of version " + name + " are at work: this session was saved with that version and sounds as it did. Open this page and set SOUND OF to Current for the present ones.");
     tab.setColour (juce::TextButton::textColourOffId, c::warning);

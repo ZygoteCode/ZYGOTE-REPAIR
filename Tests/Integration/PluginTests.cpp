@@ -338,7 +338,7 @@ TEST_CASE ("The assistant hears the input, and its proposal is one step that can
     juce::Thread::sleep (30);
 }
 
-TEST_CASE ("Sessions of versions 0.1 and 0.2 keep their networks and rules, new ones take the present ones", "[plugin][models][state]")
+TEST_CASE ("Sessions of versions 0.1 to 0.3 keep their networks and rules, new ones take the present ones", "[plugin][models][state]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     ZygoteRepairProcessor p;
@@ -356,7 +356,7 @@ TEST_CASE ("Sessions of versions 0.1 and 0.2 keep their networks and rules, new 
     };
     CHECK (windowSays ("MODELS"));
 
-    for (const int saved : { 1, 2 })
+    for (const int saved : { 1, 2, 3 })
     {
         // What version 0.1 wrote: the same tree without the new parameter. Version 0.2 wrote it, and `Current` meant its own networks.
         auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (now.getData(), (int) now.getSize()));
@@ -377,7 +377,7 @@ TEST_CASE ("Sessions of versions 0.1 and 0.2 keep their networks and rules, new 
         p.setStateInformation (again.getData(), (int) again.getSize());
         CHECK (p.wantedVersion() == saved);
         // A session of version 0.2 that already used the networks of 0.1 goes on with them.
-        if (saved == 2)
+        if (saved > 1)
         {
             for (auto child : tree)
                 if (child.getProperty ("id").toString() == id)
@@ -430,7 +430,8 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
         for (const auto& e : store.entries())
         {
             bool there = false;
-            for (const auto& set : store.networks (e.place == Place::Classic ? ModelStore::kVersion01 : ModelStore::kCurrent))
+            // The large network of Mouth De-Click is there for sessions of 0.2 and 0.3 only.
+            for (const auto& set : store.networks (e.place == Place::Classic ? ModelStore::kVersion01 : (e.task == "mouth" ? ModelStore::kVersion03 : ModelStore::kCurrent)))
                 there = there || std::find (set.begin(), set.end(), e.weights) != set.end();
             INFO (e.task << ", " << zygote::models::nameOf (e.place));
             CHECK (there);
@@ -476,12 +477,17 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
             CHECK (std::find (inside.begin(), inside.end(), sum) != inside.end());
         }
 
-        // The large network of Mouth De-Click works beside the small one, and its latency says so.
-        ZygoteRepairProcessor p;
-        p.setPlayConfigDetails (2, 2, 48000.0, 512);
-        setParam (p, Param::MouthOn, 1);
-        p.prepareToPlay (48000.0, 512);
-        CHECK (p.getLatencySamples() == 1536);
+        CHECK (today[(std::size_t) ModuleId::MouthDeClick][1] == nullptr);
+        // In sessions of version 0.3 the large network of Mouth De-Click works beside the small one, and its latency says so. The present way needs a quarter less.
+        for (const auto& [version, latency] : { std::pair { 3, 1536 }, std::pair { 0, 1137 } })
+        {
+            ZygoteRepairProcessor p;
+            p.setPlayConfigDetails (2, 2, 48000.0, 512);
+            setParam (p, Param::MouthOn, 1);
+            setParam (p, Param::Networks, version);
+            p.prepareToPlay (48000.0, 512);
+            CHECK (p.getLatencySamples() == latency);
+        }
     }
     ModelStore::setFolderOverride ({});
 }

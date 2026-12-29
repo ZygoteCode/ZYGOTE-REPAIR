@@ -470,7 +470,7 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
                 detect (channels, p);
             }
             // The slow look needs two seconds. Until it has found something, and while a frequency that was given is still a round number, a quick one.
-            if (p.choice (Param::Networks) == 0 && ++sinceLook >= kQuick / 6)
+            if (p.version() >= 3 && ++sinceLook >= kQuick / 6)
             {
                 sinceLook = 0;
                 if (received >= kQuick && (! found || (! quickly && age < 1.0 && provisional == 0)))
@@ -485,7 +485,7 @@ void DeHum::process (float* const* x, int channels, int n, const ModuleContext& 
         }
         if (! found)
         {
-            if (p.choice (Param::Networks) != 0 || p.choice (Param::HumMode) == 3)
+            if (p.version() < 3 || p.choice (Param::HumMode) == 3)
                 continue;
             if (! listening)
                 startListening();
@@ -846,7 +846,7 @@ void DeHum::estimate (int channels, const ParamSet& p) noexcept
     // And a memory five times as long, as soon as there is something in it (sessions of earlier versions keep their sound).
     const double patience = ZR_TUNED (humLong, 5.0) * memory;
     const int most = counted (patience);
-    const bool patient = p.choice (Param::Networks) == 0 && readings * t > 1.5 * memory && most > 8;
+    const bool patient = p.version() >= 3 && readings * t > 1.5 * memory && most > 8;
     if (patient)
         aged (slowly, most, patience);
 
@@ -1095,7 +1095,7 @@ void DeHum::detect (int channels, const ParamSet& p) noexcept
         const bool comb = bestLines >= 2 && best > ZR_TUNED (humPresent, 10.0);
         const bool present = comb || bestTop > ZR_TUNED (humSingle, 16.0);
         bool mixed = true;
-        if (comb && mode == 0 && p.choice (Param::Networks) == 0)
+        if (comb && mode == 0 && p.version() >= 3)
         {
             const auto level = [&] (int h) { return average[(std::size_t) std::lround (h * bestHz / binHz)]; };
             Family family;
@@ -1166,7 +1166,7 @@ void DeHum::detect (int channels, const ParamSet& p) noexcept
         return;
     }
     // Averaged spectra cannot tell a note that wanders around its place from a line that stands still. Whoever has listened to the phases can.
-    if (now.present && ! now.comb && ! found && listening && p.choice (Param::Networks) == 0)
+    if (now.present && ! now.comb && ! found && listening && p.version() >= 3)
         now.present = now.comb = keepsPhase (now.hz, channels);
     const auto [bestHz, bestTop, comb, present] = now;
     // A single line, or a comb that may be a note, must also stand still: hum does, to a few hundredths of a hertz; no voice does.

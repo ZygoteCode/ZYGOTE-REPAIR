@@ -943,7 +943,7 @@ void DeClip::process (float* const* x, int channels, int n, const ModuleContext&
     const auto& p = *context.params;
     if (rounded)
         return straighten (x, channels, n, context);
-    settling = method == kNeural && p.choice (Param::Networks) == 0 && ZR_TUNED (clipSettle, 1.0) > 0.5;
+    settling = method == kNeural && p.version() >= 3 && ZR_TUNED (clipSettle, 1.0) > 0.5;
     automatic = p.on (Param::ClipAuto);
     manual = (float) dbToGain (p.get (Param::ClipThreshold));
     const double severity = p.unit (Param::ClipSeverity);

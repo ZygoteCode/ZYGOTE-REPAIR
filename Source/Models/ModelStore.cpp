@@ -1,5 +1,7 @@
 #include "Models/ModelStore.h"
 
+#include <limits>
+
 #if __has_include(<ZygoteRepairModels.h>)
  #include <ZygoteRepairModels.h>
  #define ZYGOTE_HAS_MODELS 1
@@ -154,8 +156,8 @@ void ModelStore::refresh()
                 else if (e.isReady() && e.task == t.name && e.place == place)
                 {
                     e.installed = true;
-                    if (chosen.isReady() && chosen.generation <= 2 && e.generation > 2)
-                        before.push_back (chosen); // sessions of version 0.2, and De-Plosive, still need it
+                    if (chosen.isReady() && chosen.generation < e.generation)
+                        before.push_back (chosen); // sessions of its version, and De-Plosive, still need it
                     chosen = std::move (e);
                 }
                 else
@@ -173,24 +175,28 @@ void ModelStore::refresh()
 
 repair::NetworkSet ModelStore::setOf (const juce::String& task, int version) const
 {
+    // The generation of a network is the version it came with: 2 those of 0.2, 3 those of 0.3. A session has the newest one its version knew, and what came later has to go also where that
+    // version had no network of its own.
+    const int newest = version == kCurrent ? std::numeric_limits<int>::max() : version;
     repair::NetworkSet set;
+    std::array<int, std::tuple_size_v<repair::NetworkSet>> of {};
     std::shared_ptr<const repair::NetworkModel> old;
-    for (const auto& e : list)
-        if (e.task == task)
-            (e.place == Place::Classic ? old : set[(std::size_t) e.place]) = e.weights;
+    for (const auto* some : { &list, &before })
+        for (const auto& e : *some)
+            if (e.task == task && e.isReady())
+            {
+                const auto k = (std::size_t) e.place;
+                if (e.place == Place::Classic)
+                    old = old == nullptr ? e.weights : old;
+                else if (e.generation <= newest && e.generation > of[k])
+                {
+                    set[k] = e.weights;
+                    of[k] = e.generation;
+                }
+            }
     // The network of version 0.1 served every quality from the place of Balanced.
     if (version == kVersion01)
         return { nullptr, old, nullptr, nullptr };
-    if (version == kVersion02)
-    {
-        // What came later has to go, also where that version had no network of its own.
-        for (auto& w : set)
-            if (w != nullptr && w->generation > 2)
-                w = nullptr;
-        for (const auto& e : before)
-            if (e.task == task && e.place != Place::Classic)
-                set[(std::size_t) e.place] = e.weights;
-    }
     // A quality without a network of its own keeps the one of version 0.1.
     for (const auto q : { Place::Live, Place::Balanced })
         if (set[(std::size_t) q] == nullptr)
@@ -207,8 +213,11 @@ std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (int ve
                 n[(std::size_t) m] = setOf (t.name, version);
     // De-Plosive keeps the networks that version 0.2 had for wind. Those that came after them take steady noise out as well: right against wind, but during a burst it leaves a hole
     // in the noise. (Voices with noise and plosives, De-Noise behind it: a model of listeners votes 4.10 with them, 4.06 with the new ones.)
-    if (version == kCurrent)
+    if (version == kCurrent || version == kVersion03)
         n[(std::size_t) ModuleId::DePlosive] = setOf ("wind", kVersion02);
+    // Since version 0.4 Mouth De-Click finds whole smacks by itself (SmackFinder.h).
+    if (version == kCurrent)
+        n[(std::size_t) ModuleId::MouthDeClick] = {};
     if (version != kVersion01)
         n[(std::size_t) ModuleId::DeReverb][repair::kForMusic] = setOf ("music", version)[(std::size_t) Place::Balanced];
     return n;

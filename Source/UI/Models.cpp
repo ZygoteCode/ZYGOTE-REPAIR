@@ -2,6 +2,7 @@
 
 #include "DSP/Modules/BreathModel.h"
 #include "DSP/Modules/MouthModel.h"
+#include "DSP/Modules/MouthSmack.h"
 #include "DSP/Modules/MouthWhere.h"
 #include "Parameters/ParameterHelp.h"
 #include "Parameters/ParameterLayout.h"
@@ -30,11 +31,16 @@ constexpr int weightsIn (const Arrays&... a)
 namespace breath = repair::breathmodel;
 namespace mouth = repair::mouthmodel;
 namespace where = repair::mouthwhere;
+namespace smack = repair::mouthsmack;
 constexpr int kBreathLive = weightsIn (breath::kNowFrame, breath::kNowFrameBias, breath::kNowJoin, breath::kNowJoinBias, breath::kNowLast, breath::kNowLastBias),
               kBreath = weightsIn (breath::kAheadFrame, breath::kAheadFrameBias, breath::kAheadJoin, breath::kAheadJoinBias, breath::kAheadLast, breath::kAheadLastBias),
               kMouth = weightsIn (mouth::kFirst, mouth::kFirstBias, mouth::kSecond, mouth::kSecondBias, mouth::kLast, mouth::kLastBias),
               kWhereLive = weightsIn (where::kLive0, where::kLive0Bias, where::kLive1, where::kLive1Bias, where::kLive2, where::kLive2Bias, where::kLive3, where::kLive3Bias, where::kLive4, where::kLive4Bias, where::kLiveLast, where::kLiveLastBias),
-              kWhere = weightsIn (where::kWhere0, where::kWhere0Bias, where::kWhere1, where::kWhere1Bias, where::kWhere2, where::kWhere2Bias, where::kWhere3, where::kWhere3Bias, where::kWhere4, where::kWhere4Bias, where::kWhereLast, where::kWhereLastBias);
+              kWhere = weightsIn (where::kWhere0, where::kWhere0Bias, where::kWhere1, where::kWhere1Bias, where::kWhere2, where::kWhere2Bias, where::kWhere3, where::kWhere3Bias, where::kWhere4, where::kWhere4Bias, where::kWhereLast, where::kWhereLastBias),
+              kSmackLive = weightsIn (smack::kLive0, smack::kLive0Bias, smack::kLive1, smack::kLive1Bias, smack::kLive2, smack::kLive2Bias, smack::kLive3, smack::kLive3Bias, smack::kLive4, smack::kLive4Bias, smack::kLive5, smack::kLive5Bias,
+                                      smack::kLiveLast, smack::kLiveLastBias),
+              kSmack = weightsIn (smack::kFull0, smack::kFull0Bias, smack::kFull1, smack::kFull1Bias, smack::kFull2, smack::kFull2Bias, smack::kFull3, smack::kFull3Bias, smack::kFull4, smack::kFull4Bias, smack::kFull5, smack::kFull5Bias,
+                                  smack::kFullLast, smack::kFullLastBias);
 } // namespace
 
 ModelsView::ModelsView (models::ModelStore& s, juce::AudioProcessorValueTreeState& state)
@@ -85,7 +91,7 @@ void ModelsView::describe (Row& r, const models::Entry& e) const
     if (e.error.isNotEmpty())
         c.details << e.error << "\n";
     if (e.task == "mouth")
-        c.details << "Neural Repair asks it where clicks hang together or hide in the voice; one that stands alone is rebuilt from the samples around it. In sessions of version 0.2 it does all the work, and Live works without it.\n";
+        c.details << "For sessions of versions 0.2 and 0.3 only. Since version 0.4 a small network inside the module finds whole smacks of the lips, in Live as well.\n";
     if (r.task.isEmpty() && e.place == Place::Balanced)
         c.details << "The networks that version 0.2 had for wind. The present ones take steady noise out as well, and in the middle of a burst that would be a hole in the noise.\n";
     if (e.isReady())
@@ -143,11 +149,15 @@ void ModelsView::rebuild()
         rows.push_back (std::move (r));
     };
     add (ModuleId::DeBreath, "detector", kBreathLive, kBreath, false,
-         "Z-BreathNet v3, part of the module; Live has one that knows nothing of what comes next, the others hear 21 ms of it. Tells breaths from S sounds, from the consonants a word begins with and from noise. It only decides where; the reduction is done by the "
-         "module.\nTrained on voices of VCTK and TSP with breaths and other sounds of the Freesound part of DNS Challenge 5 (CC0), and on readers of LibriVox with the breaths of their own.");
+         "Z-BreathNet v4, part of the module; Live has one that knows nothing of what comes next, the others hear 21 ms of it. Tells breaths from S sounds, from the consonants a word begins with and from noise. It only decides where; the reduction is done by the "
+         "module.\nTrained on voices of VCTK and TSP with breaths and other sounds of the Freesound part of DNS Challenge 5 (CC0), on readers of LibriVox with the breaths of their own, and on people whose breaths somebody marked by hand: 48 people "
+         "who talk to each other (HCRC Map Task Corpus) and singers (VocalSet), both CC BY 4.0.");
     add (ModuleId::MouthDeClick, "finder", kWhereLive, kWhere, false,
          "Z-WhereNet v1, part of the module, used by Neural Repair; Live has one that looks 5 ms ahead instead of 9. Says every 0.67 ms where a click is. What the voice was like there is computed from the samples around it.\nTrained on the voices of the "
          "other networks with computed clicks and sharp pieces of recorded sounds; releases of consonants and creaking voices were its counter-examples.");
+    add (ModuleId::MouthDeClick, "smacks", kSmackLive, kSmack, false,
+         "Z-SmackNet v1, part of the module, used by Neural Repair; Live has one that looks 5 ms ahead instead of 16. Says every 2.7 ms whether the lips smack, and until when. As long as they do, every band goes down to the level of the room.\nTrained on 6 200 "
+         "smacks of 48 people who talk to each other, two thirds of them marked by hand (HCRC Map Task Corpus, CC BY 4.0).");
     add (ModuleId::MouthDeClick, "detector", kMouth, kMouth, true,
          "Z-MouthNet v1, part of the module, used by the engine Neural, the same for every quality. Tells tongue and lip clicks from consonants. It only decides where; the module makes them quieter.\nTrained on voices of VCTK and TSP with synthetic mouth clicks and "
          "short pieces of Freesound recordings (CC0).");
@@ -247,7 +257,7 @@ void ModelsView::paint (juce::Graphics& g)
         for (int p = 0; p < kPlaces; ++p)
         {
             const auto& c = r.cells[(std::size_t) p];
-            const bool newer = shownVersion == models::ModelStore::kVersion02 && c.generation > 2; // a session of version 0.2 has the one it was made with
+            const bool newer = shownVersion >= models::ModelStore::kVersion02 && c.generation > shownVersion; // a session of version 0.2 or 0.3 has the one it was made with
             const bool used = r.compiled ? r.always || shownVersion == models::ModelStore::kCurrent : ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
             g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
@@ -256,7 +266,7 @@ void ModelsView::paint (juce::Graphics& g)
     juce::AttributedString words;
     words.setLineSpacing (2.0f);
     if (shownVersion != models::ModelStore::kCurrent)
-        words.append ("The networks and rules of version " + juce::String (shownVersion == models::ModelStore::kVersion01 ? "0.1" : "0.2") + " are in use: this session was saved with that version, or somebody chose them. Set SOUND OF to Current to use the present ones.\n", font (12.0f, true), colours::warning);
+        words.append ("The networks and rules of version 0." + juce::String (shownVersion) + " are in use: this session was saved with that version, or somebody chose them. Set SOUND OF to Current to use the present ones.\n", font (12.0f, true), colours::warning);
     if (! rows.empty())
         words.append (chosen().details, font (12.0f), colours::textSecondary);
     words.draw (g, details.toFloat());

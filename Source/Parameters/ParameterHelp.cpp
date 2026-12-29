@@ -32,7 +32,7 @@ constexpr Entry kHelp[] = {
     { Param::CeilingOn, "Peak limiter at the output: rebuilt peaks can exceed the original level." },
     { Param::Ceiling, "Highest output level when the ceiling is on." },
     { Param::Content, "What is being repaired. The networks know voices: with Music or Mixed the signal processing works in their place, except in De-Reverb, which has a network for instruments. Voice allows faster noise tracking. With Music and Mixed held notes count neither as noise nor as reverberation. De-Wind, De-Plosive and De-Breath listen for a voice: they take a kick drum for wind." },
-    { Param::Networks, "Current: what this version can do. Version 0.2 and Version 0.1: the networks and the rules of those versions, for sessions that have to sound exactly as they did. Sessions saved with them keep them until you switch." },
+    { Param::Networks, "Current: what this version can do. Version 0.3, 0.2 and 0.1: the networks and the rules of those versions, for sessions that have to sound exactly as they did. Sessions saved with them keep them until you switch." },
 
     // ---- De-Clip
     { Param::ClipShape, "Flat Peaks: cut off at one level (converters, digital overload). Rounded Peaks: pressed together by tape, tubes or a soft limiter; the curve is undone without latency." },
@@ -151,7 +151,7 @@ constexpr Entry kHelp[] = {
     { Param::ReverbArtifact, "Smoother gains: less watery, slightly more room." },
 
     // ---- Mouth De-Click
-    { Param::MouthEngine, "Neural Repair: a small network finds the clicks. One that stands alone is rebuilt from the voice around it; those that hang together or hide in the voice go to a large network. 32 ms; in Live 14 ms, without the large one. Neural: the clicks are only made quieter, some ms of latency. DSP: rules on level and duration, no network." },
+    { Param::MouthEngine, "Neural Repair: two small networks. One finds clicks, whose samples are rebuilt from the voice around them; the other one whole smacks of the lips, which go down to the level of the room. 24 ms, in Live 14. Neural: the clicks are only made quieter, some ms of latency. DSP: rules on level and duration, no network." },
     { Param::MouthSensitivity, "How weak a smack of the lips or the tongue may be to be found." },
     { Param::MouthClicks, "How weak the shortest clicks may be to be found." },
     { Param::MouthSize, "Longest event that is treated." },

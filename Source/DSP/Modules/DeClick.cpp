@@ -99,8 +99,8 @@ ImpulseSettings DeClick::fastSettings (const ParamSet& p, Quality q, double rate
     s.transient = (float) p.unit (Param::ClickTransient) * (mode == 1 ? 0.7f : 1.0f);
     s.periodic = (float) p.unit (Param::ClickTransient) * (mode == 2 ? 0.7f : 1.0f);
     s.consonants = true;
-    s.standOut = p.choice (Param::Networks) != 0 ? 0.0f : (float) (2.0 * p.unit (Param::ClickTransient) * (mode == 0 ? 1.0 : 0.6)); // an old record is full of long clicks
-    s.silence = p.choice (Param::Networks) == 0;
+    s.standOut = p.version() < 3 ? 0.0f : (float) (2.0 * p.unit (Param::ClickTransient) * (mode == 0 ? 1.0 : 0.6)); // an old record is full of long clicks
+    s.silence = p.version() >= 3;
     s.link = (float) p.unit (Param::ClickLink);
     s.reduction = (float) p.unit (Param::ClickReduction);
     s.widen = (float) p.unit (Param::ClickWidth) * (mode == 1 ? 0.5f : 1.0f);
@@ -282,7 +282,7 @@ ImpulseSettings DeCrackle::settings (const ParamSet& p, Quality q, double rate) 
     s.maxGap = std::max (3, (int) std::lround ((mode == 0 ? 0.0009 : 0.0007) * rate));
     s.after = (int) (0.001 * rate);
     s.threshold = thresholdFor (p.unit (Param::CrackleSensitivity), 0.0, mode == 0 ? 5.0f : (mode == 1 ? 5.8f : 6.0f));
-    const bool today = p.choice (Param::Networks) == 0; // sessions of earlier versions keep their sound
+    const bool today = p.version() >= 3; // sessions of earlier versions keep their sound
     s.edge = today ? (float) ZR_TUNED (crackleEdge, 2.4) : 1.9f;
     s.density = (float) (0.02 + 0.4 * density * density);
     // Dense crackle raises the residual scale itself: the detector goes lower as the density control rises.

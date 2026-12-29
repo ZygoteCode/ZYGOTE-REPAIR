@@ -486,7 +486,7 @@ void RepairEngine::buildPlan() noexcept
 
 void RepairEngine::configureModules() noexcept
 {
-    analyzer.setEarlier (params.choice (Param::Networks) != 0);
+    analyzer.setEarlier (params.version() < 3);
     tele.active.fill (false);
     for (auto* chain : { &plan.before, &plan.laneA, &plan.laneB, &plan.after })
         for (int i = 0; i < chain->count; ++i)

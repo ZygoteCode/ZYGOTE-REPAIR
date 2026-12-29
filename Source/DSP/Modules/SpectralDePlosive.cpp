@@ -425,7 +425,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     }
     // Noise that it takes out all the time is no burst, however it wavers: in voices with noise and without a single plosive it used to act for 60 % of the time. (Sessions of
     // earlier versions keep their sound.)
-    const bool careful = p.choice (Param::Networks) == 0;
+    const bool careful = p.version() >= 3;
     const float now = (float) powerToDb (gone);
     const double step = layout.hopSeconds(), clear = 6.0 - 12.0 * (p.unit (Param::PlosiveSensitivity) - 0.5) + p.get (Param::PlosiveDetection);
     if (careful && now > -110.0f)
@@ -462,7 +462,7 @@ void SpectralDePlosive::processNetwork (SpectralFrame& frame) noexcept
     const int longest = std::max (3, (int) std::lround (2.0 * p.get (Param::PlosiveDuration) * 0.001 / step));
     holdOff = std::max (0, holdOff - 1);
     // After something that went on and was no burst it takes a clearer one. (Nothing at all was heard then, and the first plosive after the rumble of a room stayed.)
-    if (event == 0 && (holdOff == 0 || p.choice (Param::Networks) == 0) && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f && stands)
+    if (event == 0 && (holdOff == 0 || p.version() >= 3) && now - quietest > margin + 2.0 + (holdOff > 0 ? ZR_TUNED (psAgain, 6.0) : 0.0) && now > voice.speechLevelDb - 24.0 && now > -95.0f && stands)
     {
         event = 1;
         strongest = now;

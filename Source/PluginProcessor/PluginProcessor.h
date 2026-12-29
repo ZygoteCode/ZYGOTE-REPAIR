@@ -72,7 +72,7 @@ public:
 
     /** The networks, shared by all instances. Message thread only. */
     models::ModelStore& getModels() noexcept { return *models; }
-    /** Whose networks and rules are in use (Param::Networks): a session saved with version 0.1 or 0.2 sounds as it did. */
+    /** Whose networks and rules are in use (Param::Networks): a session saved with version 0.1, 0.2 or 0.3 sounds as it did. */
     [[nodiscard]] int wantedVersion() const noexcept { return (int) (networksWanted->load (std::memory_order_relaxed) + 0.5f); }
 
     [[nodiscard]] double getEngineSampleRate() const noexcept { return engine.sampleRate(); }

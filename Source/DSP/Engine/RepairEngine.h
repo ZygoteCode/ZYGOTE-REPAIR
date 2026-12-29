@@ -169,7 +169,7 @@ private:
     [[nodiscard]] SpectralLayout layoutFor (Quality q) const noexcept { return layoutFor (q, asBefore()); }
     [[nodiscard]] SpectralLayout layoutFor (Quality q, bool classic) const noexcept;
     /** A session of version 0.1: its networks, and at 44.1 kHz its transform. */
-    [[nodiscard]] bool asBefore() const noexcept { return params.choice (Param::Networks) == 1; }
+    [[nodiscard]] bool asBefore() const noexcept { return params.version() == 1; }
     /** Where the window and the transform of a quality are. */
     [[nodiscard]] std::size_t windowOf (int quality) const noexcept { return (std::size_t) (quality + (asBefore() ? 3 : 0)); }
     [[nodiscard]] bool worksOnSpectra (ModuleId m) const noexcept;

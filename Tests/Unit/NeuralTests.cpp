@@ -1420,7 +1420,7 @@ TEST_CASE ("Mouth De-Click: what the network is not sure of stays bit for bit, a
     CHECK (std::abs (xy / xx - (0.5 + 0.5 * 0.01)) < 0.01);
 }
 
-TEST_CASE ("Mouth De-Click: clicks that hang together go to the network, as far as Reduction lets them, and are seen", "[neural][engine][mouth]")
+TEST_CASE ("Mouth De-Click in sessions of version 0.3: clicks that hang together go to the network, as far as Reduction lets them, and are seen", "[neural][engine][mouth]")
 {
     const double fs = 48000.0;
     const int n = 144000, from = (int) (fs * (0.32 * 5 + 0.22 + 0.03)), length = (int) (0.048 * fs); // in a pause of voice()
@@ -1438,7 +1438,7 @@ TEST_CASE ("Mouth De-Click: clicks that hang together go to the network, as far 
         return 10.0 * std::log10 (e / length);
     };
     const auto run = [&] (double reduction, int& seen) {
-        const auto p = with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, reduction } });
+        const auto p = with ({ { Param::MouthOn, 1 }, { Param::MouthEngine, 2 }, { Param::MouthReduction, reduction }, { Param::Networks, 3 } });
         RepairEngine e;
         e.setParameters (p);
         e.prepare (fs, 512);

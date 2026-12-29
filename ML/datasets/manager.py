@@ -264,7 +264,7 @@ def fetch_more_vctk(entry, sentences, workers=4, block=12_000_000):
     print("vctk: complete", flush=True)
 
 
-def fetch(name, sentences):
+def fetch(name, sentences, count=None):
     e = REGISTRY[name]
     if e["use"] == "excluded":
         sys.exit(f"{name} is excluded: {e['reason']}")
@@ -273,6 +273,10 @@ def fetch(name, sentences):
         return
     if e["kind"] == "zip-subset":
         (fetch_vctk if sentences <= 60 else fetch_more_vctk)(e, sentences)
+        return
+    if e["kind"] == "third":
+        import third
+        third.fetch(sys.modules[__name__], name, count)
         return
     if e["kind"] == "more":
         import more
@@ -327,6 +331,7 @@ if __name__ == "__main__":
     ap.add_argument("command", choices=["list", "fetch", "index"])
     ap.add_argument("names", nargs="*")
     ap.add_argument("--sentences", type=int, default=60)
+    ap.add_argument("--count", type=int, help="how many pieces of hcrc, outdoor, fma")
     a = ap.parse_args()
     DATA.mkdir(exist_ok=True)
     if a.command == "list":
@@ -334,6 +339,6 @@ if __name__ == "__main__":
             print(f"{n:16s} {e['use']:9s} {e.get('bytes', 0)/1e9:6.2f} GB  {e['licence']}")
     elif a.command == "fetch":
         for n in a.names:
-            fetch(n, a.sentences)
+            fetch(n, a.sentences, a.count)
     else:
         index()

@@ -1,5 +1,6 @@
 #include "Support/AllocationCounter.h"
 #include "DSP/Impulse/ImpulseRepair.h"
+#include "DSP/Modules/SmackFinder.h"
 #include "Support/EngineHelpers.h"
 #include "Support/Signals.h"
 #include "Support/ZydaGolden.h"
@@ -231,6 +232,86 @@ TEST_CASE ("De-Breath: the tail of a word in a room is not the tone of the room"
     INFO (before << " -> " << after << " dB, with the rule of version 0.1 " << old << " dB");
     CHECK (after < before - 7.0);
     CHECK (old > before - 5.0); // sessions of that version keep their sound
+}
+
+TEST_CASE ("The finder of smacks answers like the network that was trained", "[mouth][smack]")
+{
+    // Levels out of a generator that every language has; the answers are those of ML/zygote_ml/smack.py (PyTorch).
+    struct Row
+    {
+        bool live;
+        std::array<float, 6> expected;
+    };
+    for (const auto& row : { Row { true, { -7.3125f, -6.1263f, -9.2243f, -7.1772f, -7.1189f, -11.914f } }, Row { false, { -4.1107f, -5.4033f, -7.5192f, -7.4611f, -6.23f, -7.1145f } } })
+    {
+        zygote::repair::SmackFinder finder;
+        finder.use (row.live);
+        finder.reset();
+        std::uint64_t seed = 12345;
+        int step = 0;
+        size_t at = 0;
+        for (int f = 0; f < 800; ++f)
+        {
+            std::array<float, 12> levels;
+            for (auto& l : levels)
+            {
+                seed = (1103515245ull * seed + 12345ull) % (1ull << 31);
+                l = (float) (-90.0 + 30.0 * ((double) seed / (double) (1ull << 31)) + ((f / 40) % 5 == 2 ? 30.0 : 0.0));
+            }
+            if (! finder.push (levels.data(), 32.0 / 48000.0))
+                continue;
+            // The answer belongs to the step ahead() steps before the newest one, and so does that of the other network.
+            for (const int k : { 60, 85, 110, 135, 160, 199 })
+                if (step == k)
+                {
+                    INFO ("step " << k << (row.live ? ", Live" : ", Balanced and Studio"));
+                    CHECK (std::abs (finder.answer() - row.expected[at]) < 0.02f);
+                    ++at;
+                }
+            ++step;
+        }
+        CHECK (step == 200);
+    }
+}
+
+TEST_CASE ("Mouth De-Click takes a whole smack down to the room, and nothing of the words", "[mouth][smack]")
+{
+    // Lips that open: two spikes, noise for 60 ms between them. Too long and too loose to be rebuilt sample by sample. (Noise from a formula is not what the network has learned from: it
+    // is asked to suspect everything. What is tested here is where the sound goes, not whether it is found; that is measured on people, see ML/zygote_ml/smack.py.)
+    const double fs = 48000.0;
+    const int n = samples (8.0, fs), quiet = samples (0.7, fs);
+    auto x = voice (n, fs);
+    const auto room = gaussian (n, 9, 1.0e-4f), noise = gaussian (n, 4, 1.0f);
+    std::vector<double> places { 3.0, 5.0, 7.0 };
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / fs;
+        for (const double p : places)
+            if (t > p - 0.35 && t < p + 0.35)
+                x[(size_t) i] = 0.0f;
+        x[(size_t) i] += room[(size_t) i];
+    }
+    const auto clean = x;
+    for (const double p : places)
+        for (int i = 0; i < samples (0.065, fs); ++i)
+        {
+            const double t = i / fs;
+            const double envelope = std::exp (-t / 0.0015) + 0.12 * std::sin (kPi * t / 0.065) + (t > 0.045 ? 0.8 * std::exp (-(t - 0.045) / 0.002) : 0.0);
+            x[(size_t) (samples (p, fs) + i)] += (float) (0.03 * envelope * noise[(size_t) (samples (p, fs) + i)]);
+        }
+    for (int quality = 0; quality < 3; ++quality)
+    {
+        const auto out = render (with ({ { Param::MouthOn, 1 }, { Param::Quality, quality }, { Param::MouthSensitivity, 100 } }), x, x, fs);
+        const auto old = render (with ({ { Param::MouthOn, 1 }, { Param::Quality, quality }, { Param::MouthSensitivity, 100 }, { Param::Networks, 3 } }), x, x, fs);
+        for (const double p : places)
+        {
+            const int a = samples (p - 0.001, fs), b = samples (p + 0.066, fs);
+            INFO ("quality " << quality << ", at " << p << " s: " << rmsDb (x, a, b) << " -> " << rmsDb (out.left, a, b) << " dB, the room " << rmsDb (clean, a, b) << ", version 0.3 " << rmsDb (old.left, a, b));
+            CHECK (rmsDb (out.left, a, b) < rmsDb (clean, a, b) + 6.0);
+            CHECK (rmsDb (out.left, a, b) > rmsDb (clean, a, b) - 4.0); // no hole either
+        }
+        CHECK (snrDb (clean, out.left, quiet, samples (2.6, fs)) > 35.0);
+    }
 }
 
 TEST_CASE ("What is laid in the place of a click is never louder than what was there", "[mouth][given]")

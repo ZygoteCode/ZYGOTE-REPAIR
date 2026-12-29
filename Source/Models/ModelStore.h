@@ -35,7 +35,7 @@ struct Entry
 };
 
 /** The networks of the plug-in (ZAME): built into the binary, and optionally newer versions from files. Read once per process and
-    shared by all instances. Every task has a network for each quality; those of versions 0.1 and 0.2 are there as well, so that sessions saved with
+    shared by all instances. Every task has a network for each quality; those of versions 0.1 to 0.3 are there as well, so that sessions saved with
     them sound the same. A model is used only after its hash, its structure and its own test frames have been checked;
     a refused file never replaces a working model, and the built-in version can be restored at any time.
 
@@ -46,11 +46,11 @@ public:
     ModelStore();
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return list; }
-    /** What version 0.2 had where there is something newer now. */
+    /** What earlier versions had where there is something newer now. */
     [[nodiscard]] const std::vector<Entry>& earlier() const noexcept { return before; }
-    /** Weights for every module that has a network. version: a value of Param::Networks (0 those of today, 1 and 2 those of versions 0.1 and 0.2). */
+    /** Weights for every module that has a network. version: a value of Param::Networks (0 those of today, 1 to 3 those of versions 0.1 to 0.3). */
     [[nodiscard]] std::array<repair::NetworkSet, repair::kNumModules> networks (int version) const;
-    static constexpr int kCurrent = 0, kVersion01 = 1, kVersion02 = 2;
+    static constexpr int kCurrent = 0, kVersion01 = 1, kVersion02 = 2, kVersion03 = 3;
 
     /** Checks a file and, if it is sound, uses it from now on instead of the built-in version of the same task and place. */
     juce::Result install (const juce::File& file);

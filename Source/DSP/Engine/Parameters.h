@@ -131,6 +131,10 @@ struct ParamSet
     float& operator[] (Param p) noexcept { return values[(std::size_t) p]; }
     [[nodiscard]] bool on (Param p) const noexcept { return values[(std::size_t) p] >= 0.5f; }
     [[nodiscard]] int choice (Param p) const noexcept { return (int) (values[(std::size_t) p] + 0.5f); }
+    /** Whose networks and rules are wanted (Param::Networks), as a number that grows: 1 to 3 for versions 0.1 to 0.3, kNow for this one. What came with version 0.3 asks for
+        version() >= 3, what is new for version() >= 4: so a session of an earlier version keeps its sound. */
+    static constexpr int kNow = 4;
+    [[nodiscard]] int version() const noexcept;
     /** Percentages as 0..1. */
     [[nodiscard]] double unit (Param p) const noexcept { return (double) values[(std::size_t) p] * 0.01; }
     [[nodiscard]] double get (Param p) const noexcept { return (double) values[(std::size_t) p]; }
