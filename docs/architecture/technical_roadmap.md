@@ -63,11 +63,15 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 
 ## Dopo la 0.3.0
 
-1. **Ascolto**, su registrazioni vere: decide l'ordine di tutto ciò che segue.
-2. **Mouth De-Click con bocche vere**: il [progetto](../research/rumori_di_bocca.md) dice dati, rete, giudice e minuti; i primi passi non chiedono la scheda.
-3. **De-Wind e De-Reverb**: più addestramento in Studio, e in Live un'altra strada per il vento.
-4. **De-Bleed**: capire perché la ricetta nuova ha perso (20 e 12 minuti: tempo o idea?).
-5. Un giudice che conosca il canto e il sussurro: NISQA e UTMOS conoscono il parlato.
-6. Prove nelle DAW più usate, e il carico di Studio con più reti insieme.
-7. Volume dopo De-Reverb: se compensarlo, e come dirlo a chi ascolta.
-8. Musica: la rete di De-Reverb per gli strumenti è ancora quella della 0.2.
+Il piano, con i dati da prendere e le prove che decidono, è in [verso_la_0.4.0](../research/verso_la_0.4.0.md) (29 dicembre 2026). In ordine di quanto manca:
+
+1. **Ascolto**, su registrazioni rovinate dal vero: può cambiare tutto l'ordine che segue.
+2. **De-Reverb**: stanze più varie, sorteggiate per ambiente, più minuti (migliorava ancora all'ultimo), volume compensato.
+3. **De-Wind**: vento registrato, oggi 84 minuti in tutto; in Live un'altra strada.
+4. **De-Bleed**: la rete deve sentire anche il side-chain. È la causa trovata, non i minuti.
+5. **Mouth De-Click con bocche vere**: il [progetto](../research/rumori_di_bocca.md) dice dati, rete, giudice e minuti; i primi passi non chiedono la scheda.
+6. **De-Noise**: niente altri minuti con la ricetta di oggi; prima si misura quanto perde delle voci urlate.
+7. Senza scheda: De-Click insieme a Mouth De-Click, il motore nuovo di De-Ess, l'assistente sui rumori di bocca.
+8. Un giudice che conosca il canto e il sussurro: NISQA e UTMOS conoscono il parlato.
+9. Prove nelle DAW più usate, e il carico di Studio con più reti insieme.
+10. Musica: la rete di De-Reverb per gli strumenti è ancora quella della 0.2.
