@@ -34,6 +34,7 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 | M25 | versione 0.2.0 | fatto |
 | M26 | reti di Studio per De-Noise e De-Reverb, due risposte per frame; versione 0.2.1 | fatto: [addestramento](../machine_learning/training_strategy.md), [inferenza](neural_inference.md) |
 | M27 | niente resti sotto la voce: dieci reti nuove con un'altra perdita, preset scelti dal voto stimato di chi ascolta, difetti trovati nelle catene; versione 0.3.0 | fatto: [addestramento](../machine_learning/training_strategy.md), [preset](../validation/preset_results.md) |
+| M28 | persone vere e riprese vere: schiocchi e respiri segnati da altri, riprese tagliate e passate da un gate, De-Bleed che sente la side-chain, stanze e vento nuovi; versione 0.4.0 | codice fatto; reti da addestrare: [addestramento](../machine_learning/training_strategy.md), [studio](../research/verso_la_0.4.0.md) |
 
 ## Decisioni prese e perché
 

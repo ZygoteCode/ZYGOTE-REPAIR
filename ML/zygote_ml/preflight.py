@@ -115,33 +115,44 @@ def learned(t, steps=60):
 
 
 def held(t):
-    """The condition on the voice: what the network of the release before loses has to be a sensible number, and a network that loses more has to pay more."""
-    allowed = [20 * float(v) for v in t.allowed]
-    good = all(math.isfinite(v) and 0 <= v < 12 for v in allowed)
-    price, running = t.price.clone(), t.running.clone()
-    t.running = torch.stack([t.allowed * torch.tensor([2.0, 2.0, 0.5, 0.5], device=t.dev), torch.ones(4, device=t.dev)])
+    """The condition on the voice: the shares that the network of the release before loses have to be sensible numbers, and where more is lost the price has to rise, where less is lost to fall."""
+    allowed = [100 * float(v) for v in t.allowed]
+    good = all(math.isfinite(v) and 0 <= v < 60 for v in allowed)
+    before = t.price, t.push, t.running, t.quick
+    price, sign = t.price.clone(), torch.tensor([2.0, 2.0, 0.5, 0.5] * (len(allowed) // 4), device=t.dev)
+    places = torch.full_like(t.allowed, 100 * t.ENOUGH)
+    t.running = t.quick = torch.stack([torch.zeros_like(places), places, places * t.allowed.clamp(min=0.002) * sign])
     t.bargain()
-    moves = (t.price > price).tolist() == [True, True, False, False]
-    t.price, t.running = price, running
-    check("the voice has a price", good and moves, f"allowed to be lost: {' '.join(f'{v:.2f}' for v in allowed)} dB below 400 Hz, 1, 2.5 kHz and above")
+    moves = (t.price > price).tolist() == (sign > 1).tolist() and bool((t.push >= t.price).all()) and float(t.price.max()) <= 8
+    t.price, t.push, t.running, t.quick = before
+    check("the voice has a price", good and moves, f"allowed to be lost: {t.eight(100 * t.allowed)} %")
 
 
 def criticised(t):
     """The critic comes in after more than half of the time: what does not fit into the card then ends a night in the middle of it."""
-    since, alone = t.a.since, t.a.alone
+    kept, steps, begun = (t.a.since, t.a.alone), 12, 0.0
     t.a.since, t.a.alone, values = 0.0, 2, []
-    scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
-    torch.cuda.reset_peak_memory_stats()
-    steps, since = 12, 0.0
-    for k in range(steps):
-        since = time.time() if k == steps // 2 else since
-        scene.at, scene.state = k % scene.rounds, None
-        l = t.loss(t.net, scene)
-        size = float(t.steps(l))
-        values.append(float(l))
-    t.a.since, t.a.alone, t.heard = since, alone, 0
+    while len(values) < steps:
+        try:
+            if not values:
+                scene = Scene(t.train_mix, t.chain, t.a.batch, t.delay, t.a.pace, t.a.frames, 0, **t.inputs)
+                torch.cuda.reset_peak_memory_stats()
+            begun = time.time() if len(values) == steps // 2 else begun
+            scene.at, scene.state = len(values) % scene.rounds, None
+            l = t.loss(t.net, scene)
+            size = float(t.steps(l))
+            values.append(float(l))
+            continue
+        except torch.OutOfMemoryError:  # the training does the same (train.py, run)
+            if t.a.batch <= 2:
+                raise
+        t.a.batch, values, l, scene, t.tally = t.a.batch - 1, [], None, None, None
+        for o in t.opts:
+            o.zero_grad(set_to_none=True)
+        torch.cuda.empty_cache()
+    (t.a.since, t.a.alone), t.heard, since = kept, 0, begun
     check("the critic fits in and gives slopes", all(map(math.isfinite, values)) and math.isfinite(size) and float(t.apart) > 0,
-          f"loss {values[0]:.3f} -> {values[-1]:.3f}, sees a difference of {float(t.apart):.2f}, {1000 * (time.time() - since) / (steps - steps // 2):.0f} ms per step, {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB "
+          f"{t.a.batch} scenes, loss {values[0]:.3f} -> {values[-1]:.3f}, sees a difference of {float(t.apart):.2f}, {1000 * (time.time() - since) / (steps - steps // 2):.0f} ms per step, {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB "
           f"({torch.cuda.max_memory_reserved() / 2 ** 30:.1f} held)")
 
 

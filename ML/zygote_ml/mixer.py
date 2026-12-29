@@ -609,8 +609,13 @@ class Mixer:
         more error, for as long as the take was (2026-12-29). Near silence itself never reaches a network (Features.h). A side-chain does not know about the fader."""
         b, n = signals[0].shape
         t, begin, fade = torch.arange(n, device=self.device)[None], self.u(0.06, 0.45, b, 1) * n, self.u(0.003, 0.1, b, 1) * FS
+        up = ((t - begin) / fade).clamp(0, 1)
+        if self.task in ("noise", "wind", "bleed"):
+            # And one in eight keeps everybody waiting: for up to seven seconds there is nothing but the defect. After a minute of that De-Noise of 0.3 erred by 1.2 dB more, by 5 in one take of six.
+            silent = signals[1] * (1 - up) * self.chance(0.125, b)
+            signals = (signals[0] - silent, signals[1] - silent, *signals[2:])
         low = 10 ** (-self.u(20, 65, b, 1) / 20 * self.chance(0.2, b))
-        g = low + (1 - low) * ((t - begin) / fade).clamp(0, 1)
+        g = low + (1 - low) * up
         return tuple(x if self.task == "bleed" and k == 2 else x * g for k, x in enumerate(signals))
 
     def make_noise(self, b, n):

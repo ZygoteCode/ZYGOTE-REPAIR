@@ -21,8 +21,27 @@ La struttura e la perdita restano quelle della 0.3. Cambia **che cosa le reti ha
 | De-Reverb | le stanze misurate erano estratte risposta per risposta: 156 su 370 da una scala e da un corridoio, 8 da bagni e cucine | si estrae la stanza, poi la risposta; 66 stanze invece di 36; una scena su due invece di una su tre |
 | De-Wind | 84 minuti di vento registrato, saputi a memoria | 4,4 ore, quasi tutte da telefoni portati all'aperto; sette scene su dieci invece di cinque |
 | De-Bleed | la rete non aveva mai visto ciò che lascia un filtro, né sentito la side-chain | coppie fatte dal motore vero, due guide in ingresso ([dsp_formulation 8](../mathematics/dsp_formulation.md)) |
-| tutte | il prezzo delle risate e dei colpi di tosse saliva fino a 20 per un solo suono perso, perché sono pochi, e lì restava: De-Noise aveva smesso di migliorare al minuto 40 di 60 | ogni classe parte da 4 000 posti in cui si è perso quanto è concesso, e nessun prezzo supera 8 |
+| De-Noise, De-Wind | il limite sulla voce persa era un numero che nessuna rete può tenere (sotto) | limiti che si possono tenere |
 | tutte | nessuna voce che urla, nessuna canzone | 1,8 ore di urla e growl, 3,2 ore di canzoni senza la base |
+
+**Dove la notte della 0.3 è andata sprecata.** Errore di convalida (senza il critico e senza il prezzo della voce) all'inizio, nel punto migliore e alla fine:
+
+| Rete, 28 dicembre 2026 | inizio | migliore | fine |
+|---|---|---|---|
+| De-Reverb Balanced, 60 min | 0,564 | 0,508, ultimo minuto | 0,508 |
+| De-Reverb Live, 25 min | 0,606 | 0,510, min 24 | 0,511 |
+| De-Noise Balanced, 60 min | 1,939 | 1,912, min 40 | **2,017** |
+| De-Noise Studio, 40 min | 2,021 | 1,913, min 24 | **1,992** |
+| De-Wind Balanced, 30 min | 0,852 | 0,827, min 4 | **0,848** |
+| De-Wind Studio, 60 min | 0,817 | 0,795, min 32 | **0,804** |
+| De-Wind Live, 30 min | 1,117 | 1,039, min 16 | **1,067** |
+
+De-Reverb è l'unico compito in cui il limite sulla voce persa non è mai stato raggiunto, e l'unico che ha imparato fino alla fine. Negli altri il limite era ciò che perdeva la rete della 0.2.1 (o l'80 %), senza un decimo in più: sopra i 2,5 kHz di De-Wind lo 0,22 % dei posti, dove 0,12 e 0,29 sono due misure della stessa cosa; per le risate un numero che dipende da poche clip (la stessa rete: 2,9 % su un
+insieme di scene, 1,1 % su un altro). Il prezzo saliva a 8, a 14, a 20 per quel decimo di punto, il critico tirava dall'altra parte, e tutto il resto pagava. Ora il limite è ciò che perde la rete da battere, più mezzo punto per le parole e due per le risate; per queste nessuna delle quattro regioni vale meno di una volta e mezza la loro media, e il loro prezzo si ferma a 3 (`train.py`, `fair`).
+Quindi De-Noise **non era arrivato in fondo**, come diceva lo [studio](../research/verso_la_0.4.0.md): era tenuto fermo.
+
+**Quanto vale una notte.** La prova breve di De-Reverb da cui partì la 0.3 (10 minuti) e la rete dopo altri 60, sulle stesse registrazioni: 3,32 → 3,43 in 24 stanze, 2,73 → 2,84 in 24 difficili, 2,64 → 2,83 nelle nove mai sentite da nessuna rete. Dieci minuti dalla rete della 0.3 perdono 0,04 di voto anche se l'errore scende: ciò che il critico aveva pulito va ripreso, e quello entra solo a
+metà del tempo. Una prova breve dice se una rete impara, non quanto suonerà bene.
 
 **De-Reverb non impara a memoria.** Errore sulle scene già viste 0,45 / 0,41, su scene nuove 0,45 / 0,32, su voci e stanze di validazione 0,36: altre ore dello stesso materiale non servono, tempo e stanze diverse sì.
 
@@ -43,11 +62,30 @@ La struttura e la perdita restano quelle della 0.3. Cambia **che cosa le reti ha
 
 La terza riga insegna più delle altre: bastava guardarla prima. Le prime due prove non servivano.
 
-@TRIALS@
+Quando il filtro dietro la side-chain non impara più dai silenzi e non si fida di sé troppo presto ([dsp_formulation 8](../mathematics/dsp_formulation.md)) la stessa rete, senza altri minuti, prende 3,491 (0.3: 3,472) con mezza voce persa in meno.
+
+| Prova del 29 dicembre 2026 | Minuti | Telefoni all'aperto (24) | Raffiche (24) | Vento registrato e calcolato (24) |
+|---|---|---|---|---|
+| 0.3 | | 2,522 | 3,245 | 3,988 |
+| De-Wind, dati nuovi, limite della 0.3 | 8 | 2,726 | 3,162 | 3,882 |
+| **De-Wind, lo stesso con limiti che si possono tenere** | 8 | **2,811** | 3,228 | 3,989 |
+
+Con i limiti nuovi la rete li usa tutti: perde 0,2–0,5 dB di voce più della 0.3 dove il vento era già tolto. Nella notte il limite è quindi ciò che perde la rete *della 0.3*, non quella della 0.2.
+
+De-Reverb, 9 minuti con le stanze nuove: errore di convalida 0,552 → 0,544, voto 3,03 → 2,99 su 72 registrazioni. *Keep Level* non sposta il voto (3,032 senza, 3,030 con).
+
+**Un minuto di solo rumore prima della voce** costa a De-Noise 1,2 dB di errore nella media e 5 in una ripresa su sei; otto minuti di parlato davanti niente. Le scene di addestramento non erano mai così: ora una su otto fa aspettare la voce fino a sette secondi, e una su cinque comincia dietro qualcosa di molto più basso.
 
 ## Il piano
 
-`python -m zygote_ml.night balanced4 live4 studio4`: otto reti, 450 minuti. `noise4`, facoltativo, aggiunge De-Noise in Balanced e Studio: 80 minuti.
+`python -m zygote_ml.night balanced4 live4 studio4`: otto reti, 450 minuti. `noise4` aggiunge De-Noise in tutte e tre le qualità: 110 minuti.
+
+| | Balanced | Live | Studio | Somma |
+|---|---|---|---|---|
+| De-Reverb | 110 | 60 | 70 | 240 |
+| De-Wind | 45 | 45 | 45 | 135 |
+| De-Bleed | 45 | 30 | quella di Balanced | 75 |
+| De-Noise | 40 | 30 | 40 | 110 |
 
 @RESULTS@
 

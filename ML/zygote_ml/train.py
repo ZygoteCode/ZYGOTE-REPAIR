@@ -213,6 +213,7 @@ def optimisers(net, a, device):
 
 class Trainer:
     ENOUGH = 4000.0  # places heard (losses.Kept) that make a share worth believing: bargain()
+    DEAREST = torch.tensor([8.0] * 4 + [3.0] * 4)  # highest price of every class
 
     def __init__(self, a):
         self.a = a
@@ -224,7 +225,7 @@ class Trainer:
             if room < a.memory:
                 print(f"{room:.1f} GB of the card are free: no more than that is taken", flush=True)
             if room < 5.2 and a.batch >= 5:
-                a.batch -= 1  # 1520 steps in eight minutes instead of 940: when the memory is just enough, it is cleared and asked for again all the time
+                a.batch -= 2 if room < 4.4 and a.batch >= 7 else 1  # 1520 steps in eight minutes instead of 940: when the memory is just enough, it is cleared and asked for again all the time
                 print(f"{a.batch} scenes at a time", flush=True)
             torch.cuda.set_per_process_memory_fraction(min(1.0, min(a.memory, room) * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory))
         torch.set_num_threads(2)
@@ -278,7 +279,7 @@ class Trainer:
             if state.exists() and not a.fresh and "hold" in s:
                 self.allowed, self.limit, self.price, self.running = (v.to(self.dev) for v in s["hold"])
             else:
-                self.allowed, self.limit = (a.of * self.reference(a.hold, split) + a.slack / 100 for split in ("train", "valid"))
+                self.allowed, self.limit = (self.fair(a.of * torch.stack([self.reference(r, split) for r in a.hold.split("+")]).amax(0) + a.slack / 100) for split in ("train", "valid"))
             print("voice that may be gone, %:", self.eight(100 * self.allowed), f"({f'{100 * a.of:.0f} % of ' if a.of != 1 else ''}{a.hold}{f' and {a.slack:g} % more' if a.slack else ''}); of voices never heard:", self.eight(100 * self.limit), flush=True)
         (self.dir / "config.json").write_text(json.dumps({"task": a.task, "net": self.net.config, "live": a.live, "parameters": nets.count(self.net), "operations": nets.operations(self.net),
                                                           "arguments": vars(a), "data": self.train_mix.sources()}, indent=1))
@@ -313,6 +314,18 @@ class Trainer:
         return sums[2] / sums[1].clamp(min=1)
 
     @staticmethod
+    def fair(v):
+        """A limit that can be kept. Until 0.3 it was the share the reference had lost, and nothing beyond it: 0.22 % of the places above 2.5 kHz in De-Wind, where 0.12 and 0.29 % are the same thing twice. The
+        price fought for that tenth of a percent all night long, against the critic and everything else; validation, at the beginning, at its best and at the end of the runs of 0.3: De-Reverb, where no
+        limit was reached, 0.564, 0.508, 0.508; De-Wind 0.852, 0.827 (minute 4 of 30), 0.848; De-Noise 1.939, 1.912 (minute 40 of 60), 2.017. So half a percent more may go of words. What is lost of
+        laughs and coughs hangs on a handful of them (the same network 2.9 % on one set of scenes, 1.1 % on another): there none of the four regions is held to less than one and a half times their mean,
+        and two percent more may go."""
+        v = v.clone()
+        v[:4] += 0.005
+        v[4:] = v[4:].clamp(min=1.5 * float(v[4:].mean())) + 0.02
+        return v
+
+    @staticmethod
     def eight(v):
         """Four regions of words and, where the scenes tell them apart, four of laughs and coughs."""
         t = [f"{x:.2f}" for x in v.tolist()]
@@ -327,12 +340,12 @@ class Trainer:
         proportional part beside the integral one; Stooke, Achiam, Abbeel 2020). It rises faster than it falls: the condition is a limit, not a goal.
         What counts is in how many places something was heard. Laughs and coughs are one place in fifty: a single long one that was lost sent their price to its end, 20, and there it
         stayed for the rest of the night (De-Noise of 0.3 stopped getting better at minute 40 of 60). So every class begins with ENOUGH places in which exactly as much was lost as is allowed: a few
-        places say little against them. And no price goes beyond 8."""
+        places say little against them. No price goes beyond 8, that of laughs and coughs not beyond 3: the losses know them as well."""
         if self.allowed is None:
             return
         limit = self.allowed.clamp(min=0.002)
         slow, quick = ((t[2] + n * limit) / (t[1] + n) / limit - 1 for t, n in ((self.running, self.ENOUGH), (self.quick, self.ENOUGH / 2)))
-        self.price = (self.price * torch.exp(0.15 * slow.clamp(-0.5, 1))).clamp(0.2, 8.0)
+        self.price = torch.minimum((self.price * torch.exp(0.15 * slow.clamp(-0.5, 1))).clamp(min=0.2), self.DEAREST.to(self.price))
         self.push = self.price * (1 + 2 * quick.clamp(0, 1))
 
     def weights(self):
@@ -529,10 +542,13 @@ class Trainer:
                 short += 1
                 if short > 60:
                     raise
+                if short % 3 == 0 and a.batch > 2:  # not for a moment, then: the critic has come in, or somebody has opened a program that stays
+                    a.batch -= 1
+                    print(f"{a.batch} scenes at a time from now on", flush=True)
             if l is None:  # out here the step that failed holds no memory any more; its scenes are given up
                 for o in self.opts:
                     o.zero_grad(set_to_none=True)
-                self.groups = [None] * GROUPS
+                self.groups, self.tally = [None] * GROUPS, None  # the tally holds the whole step that did not fit, and the next one would find the card half full
                 torch.cuda.empty_cache()
                 print(f"{time.strftime('%H:%M:%S')} no memory at step {self.step}: a moment's rest", flush=True)
                 time.sleep(5)
@@ -612,7 +628,7 @@ def arguments():
     p.add_argument("--event", type=float, default=0.0, help="weight of what is left of every moment with a defect (mouth)")
     p.add_argument("--holes", type=float, default=0.0, help="weight of what should be heard and is missing, in bels")
     p.add_argument("--flutter", type=float, default=0.0, help="weight of levels that jump where those of the voice do not, in bels")
-    p.add_argument("--hold", default="", help="a run whose loss of voice must not be exceeded, in any of four regions of frequency; `input`: that of the recording as it came")
+    p.add_argument("--hold", default="", help="a run whose loss of voice must not be exceeded, in any of four regions of frequency; `input`: that of the recording as it came; run+run: what either of them loses")
     p.add_argument("--of", type=float, default=1.0, help="with --hold: the share of that loss that may be lost")
     p.add_argument("--slack", type=float, default=0.0, help="with --hold: %% of the voice that may be gone beyond that")
     p.add_argument("--heights", type=int, default=0, help="1: the network also hears how far every low bin stands above its own floor")

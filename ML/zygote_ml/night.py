@@ -86,22 +86,24 @@ PLAN.update({
                 # Under wind the lows of a voice are a guess, and 64 ms of what comes help more there than anywhere else.
                 ("wind-grid-s3", "wind", [*S3, *ALONE, "--fine", "1", "--hold", "wind-grid-b", "--tag=-s3"], 60, "wind-grid-ps", "wind-grid-b")],
 })
-# Version 0.4. Three tasks where 0.3 stayed far behind the clean voice in the votes: rooms (2.8 of 4.0), bleed (3.5 of 4.1), gusts (3.3 of 4.1). What was missing was not another loss but
-# what they had heard: 66 measured rooms instead of 36, each as often as the others; four hours of recorded wind instead of one and a half; for De-Bleed what the filter behind the
-# side-chain leaves, with the side-chain and what was taken out as guides; and takes that begin behind something quieter. They begin where those of 0.3 ended.
+# Version 0.4. Tasks where 0.3 stayed far behind the clean voice in the votes: rooms (2.8 of 4.0), bleed (3.5 of 4.1), gusts (3.3 of 4.1; 2.5 at telephones outdoors). What was missing was not
+# another loss but what they had heard: 66 measured rooms instead of 36, each as often as the others; four hours of recorded wind instead of one and a half; for De-Bleed what the filter behind the
+# side-chain leaves, with the side-chain and what was taken out as guides; takes that begin behind something quieter; and a limit on lost voice that can be kept (train.py, fair): what the network in the plug-in
+# loses. What the trials learned is not thrown away: t4, u4 and w4 had eight or nine minutes each. De-Wind and De-Bleed come first, because they changed most: whoever watches sees early whether all is well.
 PLAN.update({
-    "balanced4": [("reverb-grid-b4", "reverb", [*B3, "--hold", "reverb-grid-b", "--tag=-b4"], 110, "reverb-grid-b3", "reverb-grid-b3"),
-                  ("wind-grid-b4", "wind", [*B3, *ALONE, "--hold", "wind-grid-b", "--tag=-b4"], 45, "wind-grid-b3", "wind-grid-b3"),
-                  ("bleed-grid-b4", "bleed", [*B3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-b", "--of", "0.3", "--tag=-b4"], 45, "bleed-grid-b", "bleed-grid-b")],
-    "live4": [("reverb-grid-live4", "reverb", [*L3, "--batch", "5", "--hold", "reverb-grid-live", "--tag=4"], 60, "reverb-grid-live3", "reverb-grid-live3"),
-              ("wind-grid-live4", "wind", [*L3, *ALONE, "--hold", "wind-grid-live", "--tag=4"], 45, "wind-grid-live3", "wind-grid-live3"),
+    "balanced4": [("wind-grid-b4", "wind", [*B3, *ALONE, "--hold", "wind-grid-b3", "--tag=-b4"], 45, "wind-grid-u4", "wind-grid-b3"),
+                  ("bleed-grid-b4", "bleed", [*B3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-b", "--of", "0.3", "--tag=-b4"], 45, "bleed-grid-w4", "bleed-grid-b"),
+                  ("reverb-grid-b4", "reverb", [*B3, "--hold", "reverb-grid-b3", "--tag=-b4"], 110, "reverb-grid-t4", "reverb-grid-b3")],
+    "live4": [("reverb-grid-live4", "reverb", [*L3, "--batch", "5", "--hold", "reverb-grid-live3", "--tag=4"], 60, "reverb-grid-live3", "reverb-grid-live3"),
+              ("wind-grid-live4", "wind", [*L3, *ALONE, "--hold", "wind-grid-live", "--tag=4"], 45, "wind-grid-live3", "wind-grid-live"),
               ("bleed-grid-live4", "bleed", [*L3, *ALONE, "--parts", "0.5", "--hold", "bleed-grid-live", "--of", "0.3", "--tag=4"], 30, "bleed-grid-live", "bleed-grid-live")],
-    "studio4": [("reverb-grid-s4", "reverb", [*S3, "--fine", "1", "--hold", "reverb-grid-s2", "--tag=-s4"], 70, "reverb-grid-s3", "reverb-grid-s3"),
-                ("wind-grid-s4", "wind", [*S3, *ALONE, "--fine", "1", "--hold", "wind-grid-b", "--tag=-s4"], 45, "wind-grid-s3", "wind-grid-s3")],
-    # Only if there is time: De-Noise was the closest to the clean voice already (3.78 and 3.86 of 4.07). New are the singers, the songs from next door, the rooms, and a price for laughs that
-    # cannot run away.
-    "noise4": [("noise-grid-b4", "noise", [*B3, *ALONE, "--hold", "noise-grid-b", "--of", "0.8", "--tag=-b4"], 40, "noise-grid-b3", "noise-grid-b3"),
-               ("noise-grid-s4", "noise", [*S3, *ALONE, "--fine", "1", "--hold", "noise-grid-s2", "--of", "0.8", "--tag=-s4"], 40, "noise-grid-s3", "noise-grid-s3")],
+    "studio4": [("reverb-grid-s4", "reverb", [*S3, "--fine", "1", "--hold", "reverb-grid-s3", "--tag=-s4"], 70, "reverb-grid-s3", "reverb-grid-s3"),
+                ("wind-grid-s4", "wind", [*S3, *ALONE, "--fine", "1", "--hold", "wind-grid-s3", "--tag=-s4"], 45, "wind-grid-s3", "wind-grid-s3")],
+    # De-Noise was the closest to the clean voice already (3.78 and 3.86 of 4.07), but not because nothing was left to learn: in the night of 0.3 the limit on lost voice was 80 % of what 0.2.1 lost, the
+    # price of it went to 8, and after minute 40 of 60 the network got worse. New are also the singers, the songs from next door, the rooms and the takes behind something quieter.
+    "noise4": [("noise-grid-b4", "noise", [*B3, *ALONE, "--hold", "noise-grid-b3", "--tag=-b4"], 40, "noise-grid-b3", "noise-grid-b3"),
+               ("noise-grid-s4", "noise", [*S3, *ALONE, "--fine", "1", "--hold", "noise-grid-s3", "--tag=-s4"], 40, "noise-grid-s3", "noise-grid-s3"),
+               ("noise-grid-live4", "noise", [*L3, *ALONE, "--hold", "noise-grid-live3", "--tag=4"], 30, "noise-grid-live3", "noise-grid-live3")],
 })
 # The small network that says where a click of the mouth is: (name, command, minutes). It is judged beside the one in the plug-in and takes its place, in the header as well, only if
 # it is better. (The one for breaths needs no card: python -m zygote_ml.breath train.)

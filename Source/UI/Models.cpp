@@ -263,7 +263,8 @@ void ModelsView::paint (juce::Graphics& g)
         {
             const auto& c = r.cells[(std::size_t) p];
             const bool newer = shownVersion >= models::ModelStore::kVersion02 && c.generation > shownVersion; // a session of version 0.2 or 0.3 has the one it was made with
-            const bool used = r.compiled ? r.always || shownVersion == models::ModelStore::kCurrent : ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer);
+            const bool idle = r.task == "mouth" && shownVersion == models::ModelStore::kCurrent; // two small networks do its work since version 0.4
+            const bool used = ! idle && (r.compiled ? r.always || shownVersion == models::ModelStore::kCurrent : ((p == (int) Place::Classic) == (shownVersion == models::ModelStore::kVersion01) && ! newer));
             g.setColour (! c.ready ? colours::warning : (used && c.there ? colours::textPrimary : colours::textMuted));
             g.drawFittedText (c.text.isNotEmpty() ? c.text : juce::String ("-"), cellArea (i, p).withTrimmedRight (12), juce::Justification::centredLeft, 1, 0.8f);
         }

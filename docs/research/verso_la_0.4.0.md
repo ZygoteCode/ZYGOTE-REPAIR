@@ -15,6 +15,7 @@ Studio, 29 dicembre 2026, mattina. Sono stati letti i risultati della 0.3.0, i r
 | De-Click e Mouth De-Click insieme | con i nuovi rilevatori la catena toglie quanto Mouth De-Click da solo; una regola in più peggiorava |
 | De-Ess 0.6 | fatto; uguale al plug-in fratello entro 3·10⁻⁶ |
 | De-Noise: quanto perde delle urla | quasi niente (0,6–1,7 dB a 12 dB di rumore): non era un buco |
+| De-Noise: "la ricetta è arrivata in fondo" | **sbagliato**: era tenuta ferma da un limite che nessuna rete poteva tenere ([addestramento](../machine_learning/training_strategy.md)). Rientra nel piano |
 | Vento della Nuova Zelanda, registratori di Černobyl' e del Baltico | lasciati: 4,4 ore vengono da telefoni all'aperto (DCASE 2018) e dal Wind Noise Database |
 | De-Breath su respiri veri | non era nello studio: il modulo ne abbassava la metà, ora tre su quattro |
 

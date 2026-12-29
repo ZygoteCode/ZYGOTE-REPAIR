@@ -505,7 +505,7 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
             ZygoteRepairProcessor p;
             p.setPlayConfigDetails (2, 2, 48000.0, 512);
             setParam (p, Param::MouthOn, 1);
-            setParam (p, Param::Networks, version);
+            setParam (p, Param::Networks, (float) version);
             p.prepareToPlay (48000.0, 512);
             CHECK (p.getLatencySamples() == latency);
         }
