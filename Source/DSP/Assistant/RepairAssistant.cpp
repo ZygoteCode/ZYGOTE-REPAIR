@@ -600,9 +600,9 @@ float RepairAssistant::severityOf (ModuleId m, const DefectReading& r) noexcept
         case ModuleId::DeNoise: return grade (-r.value, -50.0f, -40.0f, -28.0f, -16.0f);
         // How long the room rings, and how much of the sound is tail.
         case ModuleId::DeReverb: return grade (std::log2 (std::max (r.value, 0.05f) / 0.32f) + (r.removedDb + 19.0f) / 6.0f, 0.5f, 0.8f, 1.3f, 2.3f);
-        // Everybody has some: 20 a minute, times their strength, in studio voices and in people who talk to each other (nine of ten stay below 50); 120 where they disturb. The old detector
-        // took the edges of the voice for clicks as well.
-        case ModuleId::MouthDeClick: return r.heard ? grade (r.perMinute * r.strength, 25.0f, 45.0f, 90.0f, 160.0f) : grade (r.perMinute * r.strength, 130.0f, 170.0f, 270.0f, 400.0f);
+        // Everybody has some: times their strength, people who talk to each other make 20 a minute (nine of ten stay below 40), readers at home 45; where they disturb it is more than 100. The old
+        // detector took the edges of the voice for clicks as well.
+        case ModuleId::MouthDeClick: return r.heard ? grade (r.perMinute * r.strength, 45.0f, 72.0f, 112.0f, 180.0f) : grade (r.perMinute * r.strength, 130.0f, 170.0f, 270.0f, 400.0f);
         case ModuleId::DeBreath: return r.perMinute > 3.0f && r.strength > 0.5f ? grade (r.eventDb, -38.0f, -30.0f, -22.0f, -14.0f) : 0.0f;
         case ModuleId::DeEss: return grade (r.value, 5.0f, 6.5f, 8.5f, 11.0f);
         default: break;

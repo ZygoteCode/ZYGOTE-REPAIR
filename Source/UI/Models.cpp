@@ -8,6 +8,8 @@
 #include "Parameters/ParameterHelp.h"
 #include "Parameters/ParameterLayout.h"
 
+#include <algorithm>
+
 namespace zygote::ui
 {
 using models::Place;
@@ -93,8 +95,9 @@ void ModelsView::describe (Row& r, const models::Entry& e) const
         c.details << e.error << "\n";
     if (e.task == "mouth")
         c.details << "For sessions of versions 0.2 and 0.3 only. Since version 0.4 a small network inside the module finds whole smacks of the lips, in Live as well.\n";
-    if (r.task.isEmpty() && e.place == Place::Balanced)
-        c.details << "The networks that version 0.2 had for wind. The present ones take steady noise out as well, and in the middle of a burst that would be a hole in the noise.\n";
+    if (r.task.isEmpty() && e.place != Place::Classic)
+        c.details << (e.task == "bleed" ? "What version 0.2 had. The present networks hear the side-chain, and without one they are no better than this: Neural alone uses it, Reference + Neural the present ones.\n"
+                                        : "What version 0.2 had for wind. The present networks take steady noise out as well, and in the middle of a burst that would be a hole in the noise.\n");
     if (e.isReady())
         c.details << (e.benchmark.isNotEmpty() ? "Measured: " + e.benchmark + "\n" : juce::String()) << "Trained on " << e.data << (e.rooms.isNotEmpty() ? "; rooms: " + e.rooms : juce::String()) << ".\nLicence: " << e.licence << "\nHash "
                   << e.hash << ". Checked when loaded: hash, structure, and test frames that must give the results of the training environment.";
@@ -104,14 +107,17 @@ void ModelsView::rebuild()
 {
     seen = store.generation();
     rows.clear();
-    // De-Plosive has a row of its own below De-Wind: what version 0.2 had for wind.
-    const auto plosive = [this] {
+    // Two modules keep networks of version 0.2 for something (ModelStore::networks): De-Plosive has a row of its own below De-Wind, and De-Bleed without a side-chain one below De-Bleed.
+    const auto kept = [this] (juce::String task) { // a copy: the row it comes from may move
+        const auto m = task == "wind" ? ModuleId::DePlosive : ModuleId::DeBleed;
         Row r;
-        r.name = repair::moduleName (ModuleId::DePlosive);
-        r.colour = colourOf (ModuleId::DePlosive);
+        r.name = juce::String (repair::moduleName (m)) + (task == "wind" ? "" : ", alone");
+        r.colour = colourOf (m);
+        // A file of the user for De-Bleed works in both.
+        const auto replaced = [this, &task] (Place at) { return task == "bleed" && std::any_of (store.entries().begin(), store.entries().end(), [&] (const auto& e) { return e.task == task && e.place == at && e.installed; }); };
         for (const auto* some : { &store.entries(), &store.earlier() })
             for (const auto& e : *some)
-                if (e.task == "wind" && e.isReady() && e.generation <= 2 && ! r.cells[(std::size_t) e.place].there)
+                if (e.task == task && e.isReady() && (e.generation == 2 || (e.generation < 2 && task == "wind")) && ! r.cells[(std::size_t) e.place].there && ! replaced (e.place))
                     describe (r, e);
         rows.push_back (std::move (r));
     };
@@ -119,8 +125,8 @@ void ModelsView::rebuild()
     {
         if (rows.empty() || rows.back().task != e.task)
         {
-            if (! rows.empty() && rows.back().task == "wind")
-                plosive();
+            if (! rows.empty() && (rows.back().task == "wind" || rows.back().task == "bleed"))
+                kept (rows.back().task);
             Row r;
             r.task = e.task;
             r.name = repair::moduleName (moduleOfTask (e.task));

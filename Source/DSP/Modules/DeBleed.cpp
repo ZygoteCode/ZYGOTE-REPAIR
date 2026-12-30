@@ -47,6 +47,7 @@ void DeBleed::prepare (double, int maxBinsIn)
 
 void DeBleed::configure (const ParamSet& p, const SpectralLayout& l) noexcept
 {
+    stage.setWithoutReference (p.choice (Param::BleedModel) == 3);
     stage.configure (l);
     const bool changed = l.size != layout.size || l.hop != layout.hop || l.latency != layout.latency || bins != l.bins;
     layout = l;

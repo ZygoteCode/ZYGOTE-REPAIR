@@ -431,12 +431,12 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
     ModelStore::setFolderOverride (juce::File::createTempFile ("zyrepair-models")); // nothing is installed there
     {
         const ModelStore store;
-        // Nothing is read before a session asks, and then only what it needs: the present networks, and the two of version 0.2 that De-Plosive keeps.
+        // Nothing is read before a session asks, and then only what it needs: the present networks, and those of version 0.2 that De-Plosive and De-Bleed keep.
         CHECK (store.inMemory() == 0);
         const auto today = store.networks (ModelStore::kCurrent);
         const int now = store.inMemory();
         CHECK (now == (int) std::count_if (store.entries().begin(), store.entries().end(), [] (const auto& e) { return e.place != Place::Classic && e.task != "mouth"; })
-                          + (int) std::count_if (store.earlier().begin(), store.earlier().end(), [] (const auto& e) { return e.task == "wind" && e.generation == 2; }));
+                          + (int) std::count_if (store.earlier().begin(), store.earlier().end(), [] (const auto& e) { return (e.task == "wind" || e.task == "bleed") && e.generation == 2; }));
         {
             const auto once = store.networks (ModelStore::kCurrent); // a second instance shares them
             CHECK (once == today);
@@ -470,6 +470,20 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
         // De-Plosive keeps what 0.2 had for wind, De-Wind has its successors where there are some.
         CHECK (today[(std::size_t) ModuleId::DePlosive] == store.networks (ModelStore::kVersion02)[(std::size_t) ModuleId::DePlosive]);
         CHECK (today[(std::size_t) ModuleId::DePlosive][1] != nullptr);
+        // De-Bleed has two more, for work without a side-chain, and the plan of the engine does not ask which of them works: they are equally late.
+        for (const std::size_t k : { 0, 1 })
+        {
+            const auto &with = today[(std::size_t) ModuleId::DeBleed][k], &without = today[(std::size_t) ModuleId::DeBleed][zygote::repair::kWithoutReference + k];
+            REQUIRE (with != nullptr);
+            REQUIRE (without != nullptr);
+            CHECK (with->hasGuide());
+            CHECK (! without->hasGuide());
+            CHECK (without == store.networks (ModelStore::kVersion02)[(std::size_t) ModuleId::DeBleed][k]);
+            CHECK (without->delay (k == 0) == with->delay (k == 0));
+            CHECK (without->live == with->live);
+            for (const int version : { ModelStore::kVersion01, ModelStore::kVersion02, ModelStore::kVersion03 })
+                CHECK (store.networks (version)[(std::size_t) ModuleId::DeBleed][zygote::repair::kWithoutReference + k] == nullptr);
+        }
 
         // What version 0.2.1 had in Live, Balanced and Studio, and for music: neither more nor less.
         struct Had
@@ -555,14 +569,21 @@ TEST_CASE ("How long the networks take to open", "[.][load]")
     decltype (store->networks (0)) today;
     const double present = ms ([&] { today = store->networks (ModelStore::kCurrent); });
     const int needed = store->inMemory();
-    std::vector<std::shared_ptr<const zygote::repair::NetworkModel>> all;
     today = {};
-    const double everything = ms ([&] { // what every plug-in did when it opened, until version 0.3
+    // What the first plug-in of a host did when it opened, until version 0.3: read all it had, one after the other. All of those files are still there.
+    std::vector<std::shared_ptr<const zygote::repair::NetworkModel>> had;
+    std::size_t bytes = 0;
+    const double before = ms ([&] {
         for (const auto* some : { &store->entries(), &store->earlier() })
             for (const auto& e : *some)
-                all.push_back (store->weightsOf (e));
+                if (e.generation <= 3)
+                {
+                    had.push_back (store->weightsOf (e));
+                    bytes += (std::size_t) e.bytes;
+                }
     });
-    WARN ("heads of " << all.size() << " networks: " << heads << " ms; the " << needed << " of today: " << present << " ms; all of them, one after the other: " << everything << " ms");
+    WARN ("heads of " << store->entries().size() + store->earlier().size() << " networks: " << heads << " ms; the " << needed << " of today: " << present << " ms; the " << had.size() << " of version 0.3 (" << (double) bytes / 1048576.0
+                      << " MB), one after the other: " << before << " ms");
     ModelStore::setFolderOverride ({});
 }
 

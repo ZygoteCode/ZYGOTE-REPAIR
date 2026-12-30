@@ -14,10 +14,10 @@ namespace zygote::repair
 inline constexpr int kMaxChannels = 2;
 
 struct NetworkModel;
-/** The networks of one module: one place for each quality (Live, Balanced, Studio), then the one for music. All others were trained on voices
-    and take anything else away. */
-using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 4>;
-inline constexpr std::size_t kForMusic = 3;
+/** The networks of one module: one place for each quality (Live, Balanced, Studio), then the one for music, then two that De-Bleed uses when it works without a side-chain (in Live, and in the
+    other qualities). All but the one for music were trained on voices and take anything else away. */
+using NetworkSet = std::array<std::shared_ptr<const NetworkModel>, 6>;
+inline constexpr std::size_t kForMusic = 3, kWithoutReference = 4;
 
 /** Shared state handed to every module. Pointers stay valid for the duration of the call. */
 struct ModuleContext

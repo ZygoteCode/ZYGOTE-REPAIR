@@ -34,7 +34,7 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 | M25 | versione 0.2.0 | fatto |
 | M26 | reti di Studio per De-Noise e De-Reverb, due risposte per frame; versione 0.2.1 | fatto: [addestramento](../machine_learning/training_strategy.md), [inferenza](neural_inference.md) |
 | M27 | niente resti sotto la voce: dieci reti nuove con un'altra perdita, preset scelti dal voto stimato di chi ascolta, difetti trovati nelle catene; versione 0.3.0 | fatto: [addestramento](../machine_learning/training_strategy.md), [preset](../validation/preset_results.md) |
-| M28 | persone vere e riprese vere: schiocchi e respiri segnati da altri, riprese tagliate e passate da un gate, De-Bleed che sente la side-chain, stanze e vento nuovi; versione 0.4.0 | codice fatto; reti da addestrare: [addestramento](../machine_learning/training_strategy.md), [studio](../research/verso_la_0.4.0.md) |
+| M28 | persone vere e riprese vere: schiocchi e respiri segnati da altri, riprese tagliate e passate da un gate, De-Bleed che sente la side-chain, stanze e vento nuovi; versione 0.4.0 | fatto: [addestramento](../machine_learning/training_strategy.md), [studio](../research/verso_la_0.4.0.md), [misure](../validation/module_results.md) |
 
 ## Decisioni prese e perché
 
@@ -46,33 +46,30 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 
 ## Problemi noti
 
-- Nessuna prova d'ascolto con un gruppo di persone e nessuna prova in una DAW reale finora. Il materiale per l'ascolto cieco è pronto ([listening_tests](../validation/listening_tests.md)).
-- **Studio** ha reti proprie per De-Noise, De-Reverb e, dalla 0.3, De-Wind. Costano 85 ms la prima e 64 ogni altra: per il missaggio, non per parlare. Dalla 0.3 rispondono una volta per frame invece di due; il carico non è stato rimisurato.
-- **La voce persa è calata poco.** De-Noise in Balanced da 1,61 a 1,53 dB nel confronto (rumore da leggero a più forte della voce), da 0,85 a 0,61 con un rumore medio; in Live sale da 2,12 a 2,29. Ciò che è migliorato molto è il fondo. Dei due giudici solo NISQA lo premia, UTMOS resta fermo.
-- **De-Wind**: nelle raffiche forti 3,25 di voto in Balanced (0.2.1: 3,20) e 3,41 in Studio; in Live resta la rete della 0.2.
-- **De-Reverb** in una stanza spoglia arriva a 2,8, la voce asciutta sta a 4,0. Il volume scende con la stanza, fino a 5 dB, e niente lo compensa.
-- **Mouth De-Click** ha imparato da schiocchi calcolati, e quelli veri sono un'altra cosa: [studio](../research/rumori_di_bocca.md).
-- **De-Bleed** è quello della 0.2.1: le due reti nuove hanno perso.
-- Un sussurro su otto si allontana dalla voce pulita di 3 dB più che con la 0.2.1; in media ne va perso quanto prima (circa 0,6 dB, in Studio da 0,3 a 0,4).
-- Di una risata o di una tosse che sta da sola De-Noise perde il 2-3 % (misura rifatta il 27 dicembre 2026 su 32 clip pulite; la prima, "metà", contava anche rumori veri).
-- De-Clip, tagli pesanti (6 dB): sull'intelligibilità un concorrente resta avanti. De-Noise e De-Wind: davanti c'è un modello molto più grande che lavora fuori linea sulla scheda video; per De-Noise in Studio di poco.
-- Mouth De-Click nelle stanze aiuta (PESQ +0,15), ma la metà che all'asciutto.
-- De-Click scambia di rado un colpo di voce fortissimo per un click.
-- Le esplosive sono state misurate solo con turbolenza sintetica di due tipi; il vento anche con registrazioni vere.
-- Senza side-chain De-Bleed non distingue due voci alla stessa distanza, e in una registrazione su quattro con una seconda voce vicina non toglie quasi niente: dove la 0.1 toglieva da 1 a 3 dB, ma consumava anche le voci nelle stanze. In media le due sono pari.
+- Nessuna prova d'ascolto con un gruppo di persone e nessuna prova in una DAW reale finora. Il materiale per l'ascolto cieco è pronto ([listening_tests](../validation/listening_tests.md)). I voti di questi documenti sono stime di due modelli.
+- **De-Reverb resta il punto più debole.** In una stanza spoglia arriva a 2,9 di voto, la voce asciutta sta a 3,8. Con le stanze nuove e quasi due ore di addestramento è salito di 0,04 in *Balanced*, 0,06 in *Studio* e 0,09 in *Live*: a questa rete, più minuti e più stanze non bastano più. Da provare sono una rete più grande e più futuro.
+- **De-Wind** nelle raffiche forti arriva a 3,34 in Balanced (0.3: 3,25); un modello fuori linea molto più grande sta mezzo punto sopra. In Live le raffiche forti restano com'erano (2,74), e il vento dei telefoni, di cui ora se ne va quasi il doppio, costa 0,11 dB di voce in più.
+- **Mouth De-Click**: uno schiocco vero su cinque non si trova o non scende di 10 dB. Sotto una parola non si toglie niente: né noi né i dati segnati a mano dicono dove sta lo schiocco e dove la voce. Di rado scambia per uno schiocco il soffio di una T alla fine di una parola, e lo assottiglia.
+- **De-Breath in Live** abbassa metà dei respiri: 5 ms non bastano per distinguerne uno da una h.
+- **Una band che rientra in una stanza**, con De-Bleed e De-Reverb insieme: voto 2,76 su 16 scene, la 0.3 stava a 2,88. In cambio si perde metà della voce di allora (0,45 dB invece di 0,86) e le parole si capiscono uguale.
+- **De-Bleed senza side-chain** è fermo alla rete della 0.2. Quella nuova ha imparato con le guide; per farla migliore anche senza serve un addestramento suo.
+- **De-Bleed dietro un gate** conosce la strada del suono solo dalle parole: 9 dB invece di 27. Senza side-chain non distingue due voci alla stessa distanza. Se nella side-chain c'è anche la voce, 10 dB sotto la musica, il rientro cala di 9 dB invece di 27.
+- **Studio** costa 85 ms la prima rete e 64 ogni altra: per il missaggio, non per parlare. Il carico delle versioni 0.3 e 0.4 non è stato rimisurato.
+- Di una risata o di una tosse che sta da sola De-Noise perde il 2-3 %. Un sussurro su otto si allontana dalla voce pulita di 3 dB più che con la 0.2.1.
+- De-Clip, tagli pesanti (6 dB): sull'intelligibilità un concorrente resta avanti. De-Click scambia di rado un colpo di voce fortissimo per un click.
+- Le esplosive sono state misurate solo con turbolenza calcolata, di due tipi.
 - Togliere una stanza alla musica rende poco (+0,4 dB, PESQ +0,22), e solo in Balanced e Studio. In musica con cassa De-Wind e De-Plosive non vanno usati.
+- I due giudici conoscono il parlato, non il canto né il sussurro.
 
-## Dopo la 0.3.0
+## Dopo la 0.4.0
 
-Il piano, con i dati da prendere e le prove che decidono, è in [verso_la_0.4.0](../research/verso_la_0.4.0.md) (29 dicembre 2026). In ordine di quanto manca:
+In ordine di quanto può rendere, dalle misure di questa versione:
 
 1. **Ascolto**, su registrazioni rovinate dal vero: può cambiare tutto l'ordine che segue.
-2. **De-Reverb**: stanze più varie, sorteggiate per ambiente, più minuti (migliorava ancora all'ultimo), volume compensato.
-3. **De-Wind**: vento registrato, oggi 84 minuti in tutto; in Live un'altra strada.
-4. **De-Bleed**: la rete deve sentire anche il side-chain. È la causa trovata, non i minuti.
-5. **Mouth De-Click con bocche vere**: il [progetto](../research/rumori_di_bocca.md) dice dati, rete, giudice e minuti; i primi passi non chiedono la scheda.
-6. **De-Noise**: niente altri minuti con la ricetta di oggi; prima si misura quanto perde delle voci urlate.
-7. Senza scheda: De-Click insieme a Mouth De-Click, il motore nuovo di De-Ess, l'assistente sui rumori di bocca.
-8. Un giudice che conosca il canto e il sussurro: NISQA e UTMOS conoscono il parlato.
-9. Prove nelle DAW più usate, e il carico di Studio con più reti insieme.
-10. Musica: la rete di De-Reverb per gli strumenti è ancora quella della 0.2.
+2. **Reti più grandi per De-Reverb e De-Wind**, in una qualità che serve solo a esportare: circa un secondo di futuro, dieci volte i calcoli, sempre sul processore. È la sola strada rimasta verso i modelli fuori linea: con le reti di oggi la notte della 0.4 ha reso da 0 (De-Noise) a 0,2 punti (De-Bleed, De-Wind).
+3. **De-Reverb**: un bersaglio che tiene le prime riflessioni quando la voce è lontana (non provato: cambia il significato di *Amount*).
+4. **Esami con difetti veri**: di stanze, rumori e vento abbiamo registrazioni, di riprese rovinate dal vero con la loro versione buona nessuna.
+5. **Schiocchi sotto le parole**: servono registrazioni con due microfoni, o uno schiocco posato su una voce pulita.
+6. Prove nelle DAW più usate, e il carico di Studio con più reti insieme.
+7. Un giudice che conosca il canto.
+8. Musica: la rete di De-Reverb per gli strumenti è ancora quella della 0.2.

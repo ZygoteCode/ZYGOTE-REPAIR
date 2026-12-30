@@ -81,13 +81,18 @@ static std::shared_ptr<const NetworkModel> loadNetwork (const std::string& file)
     return known[file] = m;
 }
 
-/** "file": the place of its quality; "-file": works in Live as well; "*file": for music. */
+/** "file": the place of its quality; "-file": works in Live as well; "*file": for music; "~file": for De-Bleed without a side-chain. */
 static int takePlace (std::string& file)
 {
-    const int place = file.rfind ('*', 0) == 0 ? (int) kForMusic : (file.rfind ('-', 0) == 0 ? (int) Quality::Live : -1);
+    const int place = file.rfind ('*', 0) == 0 ? (int) kForMusic : (file.rfind ('~', 0) == 0 ? (int) kWithoutReference : (file.rfind ('-', 0) == 0 ? (int) Quality::Live : -1));
     if (place >= 0)
         file.erase (0, 1);
     return place;
+}
+/** The place of a network when it is known what it is. */
+static int placeOf (int asked, const NetworkModel& weights)
+{
+    return asked < 0 ? weights.quality() : (asked == (int) kWithoutReference && weights.quality() != 0 ? asked + 1 : asked);
 }
 
 static int runAssistant (const std::string& file, const tools::AudioData& audio, const tools::AudioData* reference, const ParamSet& base,
@@ -109,7 +114,7 @@ static int runAssistant (const std::string& file, const tools::AudioData& audio,
             return 1; // never quietly without it
         for (int m = 0; m < kNumModules; ++m)
             if (name == moduleName ((ModuleId) m))
-                assistant.networks[(std::size_t) m][(std::size_t) (place < 0 ? weights->quality() : place)] = weights;
+                assistant.networks[(std::size_t) m][(std::size_t) placeOf (place, *weights)] = weights;
     }
     const double start = threadSeconds();
     const auto r = assistant.run (x, channels, audio.numSamples(), audio.sampleRate, s[0] != nullptr ? s : nullptr, base);
@@ -249,7 +254,7 @@ static int runJob (const std::vector<std::string>& args)
             return 1;
         for (int m = 0; m < kNumModules; ++m)
             if (name == moduleName ((ModuleId) m))
-                engine.setNetwork ((ModuleId) m, weights, place);
+                engine.setNetwork ((ModuleId) m, weights, placeOf (place, *weights));
     }
     std::vector<float> silence ((std::size_t) block, 0.0f);
 

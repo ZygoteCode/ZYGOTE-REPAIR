@@ -3,6 +3,113 @@
 All notable changes to ZYGOTE REPAIR. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-30
+
+Version 0.3 had been measured on defects made by a computer. This one was measured on real ones: lip smacks and breaths that other people had marked by hand, gusts at the microphones of telephones, singers beside their own guitar, forty-three more
+rooms. Two modules that had looked finished turned out to miss most of what they were made for, and a third did nothing at all on a track that had been edited.
+
+What listeners would say, estimated: the mean of two published models that learned from listening tests (NISQA 2.0 and UTMOS; they only judge here and are no part of the plug-in). Voices, noises, wind and rooms no network has ever heard, factory settings:
+
+| Vote from 1 to 5 | Recordings | As recorded | 0.3.0 *Balanced* | *Live* | *Balanced* | *Studio* | Clean voice |
+|---|---|---|---|---|---|---|---|
+| De-Noise | 48 | 2.52 | 3.66 | 3.42 | **3.67** | 3.74 | 3.99 |
+| De-Reverb, measured rooms | 72 | 2.25 | 2.99 | 2.58 | **3.03** | 3.15 | 3.77 |
+| De-Reverb, nine rooms no network has ever heard | 24 | 1.93 | 2.83 | 2.38 | **2.90** | 3.00 | 3.77 |
+| De-Wind, recorded and computed wind | 48 | 2.64 | 3.62 | 3.26 | **3.67** | 3.74 | 4.09 |
+| De-Wind, telephones outdoors | 24 | 1.87 | 2.52 | 2.37 | **2.96** | 3.14 | 4.07 |
+| De-Bleed with a side-chain | 24 | 2.38 | 3.47 | 3.21 | **3.64** | 3.64 | 4.07 |
+| De-Clip | 24 | 2.53 | 3.96 | 3.88 | **3.96** | 3.96 | 4.07 |
+| De-Plosive | 24 | 3.52 | 4.05 | 3.95 | **4.05** | 4.05 | 4.07 |
+
+### On real people
+
+Two detectors were trained on 48 people who talk to each other (HCRC Map Task Corpus) and measured on others.
+
+| | 0.3.0 | *Balanced* | *Live* |
+|---|---|---|---|
+| **Mouth De-Click**: 557 lip smacks, lowered by 10 dB or more | 27 % | **79 %** | 74 % (0.3: 2 %) |
+| words touched, per minute | 97 | **19** | 20 |
+| **De-Breath**: 109 breaths, lowered by 6 dB or more | 51 % | **74 %** | 49 % (0.3: 29 %) |
+| what is left of a breath over the room (23 dB before) | 15 dB | **9 dB** | 15 dB (0.3: 19) |
+| beginnings of words lowered by 6 dB | 8.6 % | **5.1 %** | 3.9 % (0.3: 7.5) |
+
+### Edited takes
+
+Every test so far had used recordings that begin with the voice and never stop. Tracks are not like that: there is silence in front, pieces are cut out, a gate has closed the pauses. What was wrong with that is fixed:
+
+- **De-Bleed took nothing out any more** once the recording had been silent while the side-chain played on. The filter had learned that nothing arrives, with the certainty of silence, and needed minutes to forget it. Six scenes, what is left of the bleed behind ten seconds of silence, behind a cut, behind a gate:
+  0.0 dB, 0.0 dB and 0.0 dB in 0.3; now −27, −25 and −9 dB, and −27 dB where nothing was cut.
+- De-Bleed does not believe its filter before it has heard enough. In the first half second it explained everything, the voice as well: the error of 24 whole recordings is 1.7 dB lower, and a voice beside which nothing leaks is touched 19 dB less.
+- **Quiet noise in front of a take** (a silent track is never quite silent: the dither of its file lies at −96 dBFS) was taken for the tone of the room. For all of the take that followed De-Wind then erred by up to 6 dB more, De-Noise by up to 5. A take now begins where it begins: what was learned from the faint noise in front of it is forgotten. Behind louder noise the new networks have learned what to do.
+- De-Breath takes silence between the words for what it is: 60 % instead of 51 % of the breaths in a gated track go down by 10 dB.
+- A long pause of the side-chain does not make De-Bleed forget the way of the sound. Two microphones in one file may be cut and gated each for itself.
+- **A voice on one side of a stereo track lost 6 dB in De-Bleed** without its network (*Reference*, *Learned Profile*, *Blind Gate*): the empty side closed its gain, and the closed gain counted half. A side with nothing in it has no say any more.
+- **Behind a gate Mouth De-Click finds the smacks, too**: 72 of 100 instead of 27 go down by 10 dB in a gated take (*Live* 63 instead of 2), to silence, because there is no room around them.
+
+### Repair
+
+- **Mouth De-Click** finds whole smacks. A click lasts a millisecond and can be rebuilt; a real smack lasts 74 ms, has two or three bursts and runs into the breath behind it. A second small network says when the lips smack and until when, and as long as they do every band goes down to
+  the level the room has when nobody makes a sound, no further. The large network leaves the module, and 8 ms of latency with it: 24 ms instead of 32. *Live* has the same detector now.
+- **De-Breath** has learned from people whose breaths somebody marked by hand. It knows that breathing out may be nearly as loud as the voice, and it measures a breath above 300 Hz, where it is heard: the rumble of a room can be as strong as a breath that stands 20 dB over all the rest, and then nothing
+  seemed to be there to take away. *Studio* leaves 4 dB over the room.
+- **De-Bleed**: the network works directly on what the filter behind the side-chain leaves, and hears two things more: how loud the side-chain is, and what the filter has taken out. The gain between the two is gone; it cost half of the voice that was lost. *Leakage Reduction* is 40 dB from the factory, which means everything. Without a side-chain
+  (*Neural*) the module keeps the network of 0.2: the present one was made to hear the side-chain, and without it understands less of a voice (88 recordings: ESTOI 0.867 against 0.882).
+- **De-Reverb** has a new control, *Keep Level*, on from the factory: without its room a voice two metres away comes out 5 dB quieter, and now it stays as loud as it came. (In *Dual Mono* each of two microphones for itself.)
+- **De-Ess** has the engine of ZYGOTE DEESS 0.6 with a new control, *Detector*. *Neural* knows within milliseconds how loud the whole S will be, so its beginning is treated like the rest, without more latency. *Studio* hears every S to its end (0.17 s). *Classic* is what there was.
+
+### Networks
+
+Eleven of them are new, trained in one night on one RTX 2060. Recordings neither the old nor the new network has ever heard, 0.3.0 → 0.4.0:
+
+| | Recordings | *Live* | *Balanced* | *Studio* | Voice that could be heard and is gone, *Balanced* |
+|---|---|---|---|---|---|
+| **De-Bleed**, side-chain | 24 | 3.02 → **3.21** | 3.47 → **3.64** | as *Balanced* | 0.38 → **0.13 dB** |
+| **De-Wind** | 72 | 2.83 → **2.96** | 3.25 → **3.43** | 3.40 → **3.54** | 0.21 → 0.28 dB |
+| **De-Reverb** | 96 | 2.44 → **2.53** | 2.95 → **2.99** | 3.06 → **3.11** | 0.90 → **0.84 dB** |
+| **De-Noise** | 48 | 3.42 → 3.42 | 3.66 → 3.67 | 3.74 → 3.74 | 0.45 → **0.43 dB** |
+
+Whoever chooses among candidates by an exam looks a little better in it than he is. So 24 more recordings of each kind were made after the choice and used once, and they say the same: *Balanced*, De-Bleed 3.37 → 3.57, De-Wind 2.64 → 2.99, De-Reverb 2.83 → 2.86, De-Noise 3.47 → 3.46.
+
+- **De-Bleed** on real bleed: 18 singers beside their own guitar, its pick-up in the side-chain: 2.48 as recorded, 3.17 with 0.3, 3.37 now (*Live* 2.93 → 3.12).
+- **De-Wind** has heard wind at the microphones of telephones. There 0.3 took out little of it (left: -8 dB, now -14 dB in *Balanced*; -5.6 and -10.4 dB in *Live*), and the votes went from 2.52 to 2.96 and from 2.08 to 2.37. In *Live* the price is 0.11 dB more of the voice, and strong gusts are no better there than before.
+- **De-Noise** has not become better, only a little more careful with the voice (*Live*: 0.96 → 0.82 dB). It had the same data as before, and has learned what is in them.
+- **Half old, half new.** A network that goes on from the weights of an earlier one learns what is new and gives away a little of what it knew. The mean of both weights keeps both, and it is still one network with the same load. For each of them the share was chosen by a rule that had been written down before
+  the figures were seen: the best vote among those that take no more of the voice that could be heard, leave the words as easy to understand and make more recordings better than worse. Three did not pass it and were chosen by hand - De-Wind in *Live* and *Balanced*, De-Noise in *Live* -
+  for reasons that are [written down](docs/machine_learning/training_strategy.md) (in Italian).
+- **Together they take less of the voice.** De-Wind, De-Plosive and De-Noise in one chain used to hear the same recording, and the smaller answer counted, bin by bin: wherever one of them had taken voice for noise it was gone. Now the next one hears what the one before has left. Seven kinds of recordings with wind and noise,
+  both modules on: 0.33 dB of the voice that could be heard goes instead of 0.54, the words stay as easy to understand (ESTOI 0.905 and 0.903), and so do the votes (3.80 and 3.82).
+
+### Assistant
+
+- Counts smacks and clicks of the mouth with the detectors of today, and one that is in both channels of a stereo file once. Everybody smacks a little: it proposes to take them out only where there are clearly more than people make who talk to each other (3 of 20 clean voices).
+
+### Opening
+
+- The plug-in reads its networks when a session needs them, not when it opens. More than half of the files inside are for sessions of earlier versions; until 0.3 the first instance in a host read and checked all of them before it opened, and they stayed in memory as long as
+  there was one. On a Ryzen 5 3600 that took 0.59 s; now it takes 0.12 s, and 18 networks are in memory instead of 27.
+
+### Sessions and presets
+
+- Sessions saved with 0.3 open with the networks and rules of 0.3, sample for sample (*SOUND OF 0.3* on the MODELS tab). Those of 0.1 and 0.2 stay what they are.
+- Presets of earlier versions mean what they meant: where they say nothing about the new controls, those stand as they worked then.
+- 379 factory presets for 134 situations. All were measured again on the recordings they had been checked with, and 47 have other settings now. Against those of 0.3: 73 better by more than 0.05, 11 worse, *Room Microphone Bleed* most of all; 0.27 dB less of the voice is lost in the mean.
+  Eight are gone because they were no better than the ones beside them, six of them *Strong* ones of De-Bleed: with *Leakage Reduction* at its end there is nothing stronger.
+
+### Data
+
+- New, all under licences that allow it ([registry](docs/datasets/dataset_registry.md)): people who talk (HCRC Map Task Corpus), 27 singers who scream and growl (EMVD), 65 songs without their band (URSing), 1000 songs of the Free Music Archive as bleed, 4.4 hours of recorded wind instead of 1.4, 43 more measured rooms.
+- Rooms are drawn by the room, not by the response: until 0.3 a stairway and a corridor were 156 of 370, and all baths and kitchens together 8.
+- Nine whole rooms, 193 recordings of wind, eight people and eleven singers were kept out of every training, for the figures above.
+
+### Not better yet
+
+- One real smack in five is not found, or not lowered by 10 dB, and what the mouth does under a word stays. Now and then the breath of a T at the end of a word is taken for a smack. In *Live* half of the breaths stay: 5 ms are not enough to tell one from an h.
+- Behind a gate De-Bleed knows the way of the bleed from the words alone: 9 dB instead of 27.
+- The side-chain should hold the band alone. With the singer in it, 10 dB below the band, 9 dB of the bleed go instead of 27; as loud as the band, none. The voice itself stays.
+- Far from the microphone in a bare room, and in strong gusts, a voice becomes clear, not natural.
+- A band that leaks into a microphone in a room, with De-Bleed and De-Reverb together: the vote is 2.76 where 0.3 had 2.88 (16 scenes). Half as much of the voice is lost (0.45 dB instead of 0.86), and more of the band stays.
+- No panel has listened to it yet. The votes are estimates of two models that learned from listening tests.
+
 ## [0.3.0] - 2026-12-28
 
 Whoever listened to the examples of 0.2 heard what its tables had not shown: a rest of the defect under the voice, and a voice that had suffered. The tables were right about what they measured and wrong about what matters.

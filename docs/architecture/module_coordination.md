@@ -59,7 +59,8 @@ Regole scritte nel codice per le coppie K:
 - **Wind / Noise.** De-Wind segue la retta dello spettro e la sua pendenza; De-Noise il minimo su secondi. La raffica è troppo
   veloce per il secondo.
 - **Wind / Plosive / Noise, con le reti.** Ogni rete conosce anche i difetti delle altre due. Dalla 0.4 lavorano in fila: la seconda sente ciò che la prima ha lasciato, e ciò che è già pulito lo fa passare. Fino alla 0.3 sentivano
-  la stessa registrazione e contava la risposta più bassa: due errori invece di uno, e quasi il doppio della voce perso ([misure](neural_inference.md)). De-Plosive dopo De-Wind non fa niente: i colpi li ha già tolti lui.
+  la stessa registrazione e contava la risposta più bassa: due errori invece di uno, e quasi il doppio della voce perso ([misure](neural_inference.md)). De-Plosive dopo De-Wind non fa niente: i colpi li ha già tolti lui. De-Wind viene prima di De-Noise:
+  otto insiemi, 160 registrazioni, voto 3,86 contro 3,81 nell'ordine inverso, voce persa 0,32 dB contro 0,50. Solo dove di vento non ce n'è è meglio il contrario (3,71 e 3,81): De-Wind acceso su un rumore senza vento toglie ciò che De-Noise toglierebbe meglio.
 
 ## Cosa si controlla
 

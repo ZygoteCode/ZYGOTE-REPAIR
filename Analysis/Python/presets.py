@@ -353,6 +353,8 @@ def figures(p, versions, spoken, r, came, reports):
         e, pq, es, lost, vote = (float(np.nanmean(q[:, k])) if np.isfinite(q[:, k]).any() else float("nan") for k in range(5))
         judged = spoken and np.isfinite(vote)
         helps = (e > 0.2 or pq > 0.03 or (judged and vote > 0.05)) and es > -0.06 and not (judged and vote < -0.05) and (suffix in ("", " - Gentle", " - Low Latency") or worth(q, spoken) > best - 0.6)
+        if p["modules"] == ["mouth"] and judged:  # readers smack their lips, too, and those smacks go as well: the distance from their clean recording grows, and says nothing
+            helps = es > -0.06 and vote > -0.05
         if suffix == " - Best Quality" and p["modules"] != ["clip"]:
             helps = helps and worth(q, spoken) > best
         same = suffix and (all(s.get(k) == base.get(k) for k in set(s) | set(base)) or np.allclose(q, r[0], atol=1e-3, equal_nan=True))  # other numbers, the same sound
@@ -456,8 +458,9 @@ def join():
                 continue
             rows.append(q)
             heard = f"estimated vote of listeners {q['vote'][0]:.1f} before, {q['vote'][1]:.1f} after (of 5), " if q.get("vote") else f"quality (PESQ) {q['pesq']:+.2f}, "
+            heard += "smacks of the readers themselves gone as well" if q["modules"] == ["Mouth De-Click"] else f"{abs(q['error']):.1f} dB {'closer to' if q['error'] >= 0 else 'further from'} the clean voice"
             presets.append({"schema": "zygote-repair-preset", "schemaVersion": 3, "name": q["name"], "category": q["category"], "description": q["description"], "intendedSource": q["situation"],
-                            "expectedBehavior": f"On four recordings of this kind that were not used to find the settings: {heard}{abs(q['error']):.1f} dB {'closer to' if q['error'] >= 0 else 'further from'} the clean voice. Latency {q['latencyMs']:.0f} ms at 48 kHz.",
+                            "expectedBehavior": f"On four recordings of this kind that were not used to find the settings: {heard}. Latency {q['latencyMs']:.0f} ms at 48 kHz.",
                             "limitations": q["limitations"], "author": "ZYGOTE REPAIR", "version": "1.0.0", "parameters": q["parameters"]})
     (OUT / "factory.json").write_text(json.dumps({"schema": "zygote-repair-bundle", "schemaVersion": 1, "presets": presets}, indent=1), encoding="utf-8")
     d = ["# Preset di fabbrica: misure", "", f"{len(presets)} preset. Per ogni situazione le impostazioni sono cercate su quattro registrazioni e misurate su altre quattro, con voci, rumori e stanze diversi",

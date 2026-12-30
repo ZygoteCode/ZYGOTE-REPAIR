@@ -42,6 +42,8 @@ public:
     [[nodiscard]] bool ready() const noexcept { return used != nullptr; }
     void configure (const SpectralLayout& l) noexcept;
     void reset() noexcept;
+    /** From the next configure() on the networks for work without a side-chain are used, where there are some. Their delay is that of the others: nobody has to plan again. */
+    void setWithoutReference (bool yes) noexcept { withoutReference = yes; }
 
     /** Frames of the layout between the newest frame and the one process() gives back. */
     [[nodiscard]] int delayFrames (Quality q, bool music) const noexcept { return model (q, music) == nullptr ? 0 : model (q, music)->delay (q == Quality::Live); }
@@ -93,6 +95,8 @@ private:
     {
         if (music)
             return q != Quality::Live && nets[kForMusic][0].ready() ? (int) kForMusic : -1;
+        if (const std::size_t own = kWithoutReference + (q == Quality::Live ? 0 : 1); withoutReference && nets[own][0].ready())
+            return (int) own;
         if (nets[(std::size_t) q][0].ready())
             return (int) q;
         const auto* balanced = nets[1][0].get();
@@ -126,7 +130,7 @@ private:
     Pair shifted; // the network of Studio once more, for the other way to pair the frames
     Pair *used = nullptr, *again = nullptr;
     int maxBins = 0, at = 0, delay = 0, spacing = 1;
-    bool apart = false, listening = false;
+    bool apart = false, listening = false, withoutReference = false;
     bool twins = true; // both channels have been the same so far (one voice on a stereo track): one network answers for both
     std::array<bool, kMaxChannels> answered { false, false };
     std::array<std::vector<float>, kMaxChannels> pastRe, pastIm, secondRe, secondIm;

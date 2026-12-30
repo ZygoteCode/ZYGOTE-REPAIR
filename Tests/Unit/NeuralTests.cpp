@@ -991,6 +991,30 @@ TEST_CASE ("De-Bleed: a network of version 0.4 works on what the filter leaves, 
         // Without a side-chain, or with Neural alone, it works on the microphone.
         CHECK (snrDb (mix, run (4, false, 0, mix), from, n) > 60.0);
         CHECK (snrDb (mix, run (3, true, 0, mix), from, n) > 60.0);
+        // Where there is a network for work without a side-chain, Neural uses that one, and Reference + Neural does not.
+        const auto pass = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, 0, quality == 0 ? 1 : 2, false)), half = std::make_shared<NetworkModel> (*pass);
+        for (auto& part : half->grid.low)
+            for (auto& v : part.b)
+                v *= 0.5f;
+        std::fill (half->grid.level.begin(), half->grid.level.end(), 0.0f);
+        NetworkSet both;
+        both[(size_t) quality] = pass;
+        both[kWithoutReference + (size_t) quality] = half;
+        auto lowered = mix;
+        for (auto& v : lowered)
+            v *= 0.5f;
+        RepairEngine e;
+        auto p = with ({ { Param::BleedOn, 1 }, { Param::BleedModel, 4 }, { Param::BleedLeakage, 40 }, { Param::Quality, quality } });
+        e.setParameters (p);
+        e.prepare (fs, 512);
+        e.setNetworks (ModuleId::DeBleed, both);
+        CHECK (snrDb (mix, render (p, mix, mix, fs, 512, &e).left, from, n) > 60.0);
+        const int late = e.latency();
+        p.set (Param::BleedModel, 3);
+        CHECK (snrDb (lowered, render (p, mix, mix, fs, 512, &e).left, from, n) > 39.0); // 40 dB of Leakage Reduction leave a hundredth, with a network of this kind
+        CHECK (e.latency() == late);
+        p.set (Param::BleedModel, 4);
+        CHECK (snrDb (mix, render (p, mix, mix, fs, 512, &e).left, from, n) > 60.0);
     }
 }
 

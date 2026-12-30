@@ -279,6 +279,13 @@ std::array<repair::NetworkSet, repair::kNumModules> ModelStore::networks (int ve
         // in the noise. (Voices with noise and plosives, De-Noise behind it: a model of listeners votes 4.10 with them, 4.06 with the new ones.)
         if (version == kCurrent || version == kVersion03)
             n[(std::size_t) ModuleId::DePlosive] = choose ("wind", kVersion02);
+        // De-Bleed without a side-chain keeps those of version 0.2, too. Its present ones hear the side-chain and what the filter has taken out, and are far better with both; without them they are
+        // not. (88 recordings with another voice, drums, a band, a guitar or a speaker: ESTOI 0.882 with the old one and 0.867 with the new one, votes 3.36 and 3.32; in Live, with drums, 3.15 and 2.75.)
+        if (version == kCurrent)
+            if (auto& bleed = n[(std::size_t) ModuleId::DeBleed]; true)
+                for (const std::size_t k : { 0, 1 })
+                    if (const auto* old = choose ("bleed", kVersion02)[k]; bleed[k] != nullptr && ! bleed[k]->installed && old != bleed[k]) // a file of the user works everywhere
+                        bleed[repair::kWithoutReference + k] = old;
         if (version != kVersion01)
             n[(std::size_t) ModuleId::DeReverb][repair::kForMusic] = choose ("music", version)[(std::size_t) Place::Balanced];
         for (std::size_t m = 0; m < n.size(); ++m)

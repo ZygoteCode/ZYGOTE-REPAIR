@@ -89,17 +89,81 @@ De-Reverb, 9 minuti con le stanze nuove: errore di convalida 0,552 → 0,544, vo
 | De-Bleed | 45 | 30 | quella di Balanced | 75 |
 | De-Noise | 40 | 30 | 40 | 110 |
 
+## Metà vecchia, metà nuova
+
+Una rete che riparte dai pesi di un'altra finisce nella stessa valle, e la retta fra le due ci resta dentro ([Wortsman et al. 2022](https://arxiv.org/abs/2109.01903), *Robust fine-tuning of zero-shot models*). Alla fine della notte una rete ha imparato il nuovo e ha ceduto un poco di ciò che la vecchia sapeva; ciò che sanno tutte e due sta in mezzo, e gli errori che
+fa una sola delle due lì si dimezzano. `python -m zygote_ml.between vecchia nuova quota` mescola i pesi: resta una rete sola, con lo stesso carico. Registrazioni mai sentite, dentro il motore vero (`voce che si sentiva`: dB persi dove la voce stava sopra il difetto):
+
+| De-Wind, Balanced, 72 registrazioni | voto | meglio, peggio della 0.3 | voce che si sentiva, persa | ESTOI | PESQ |
+|---|---|---|---|---|---|
+| 0.3 | 3,252 | | 0,22 dB | 0,853 | 2,25 |
+| 30 % della nuova | 3,380 | 23, 0 | 0,26 dB | 0,864 | 2,33 |
+| **50 %** | **3,431** | **28, 1** | **0,28 dB** | **0,867** | **2,36** |
+| 70 % | 3,445 | 30, 1 | 0,31 dB | 0,868 | 2,37 |
+| 100 % | 3,446 | 31, 2 | 0,36 dB | 0,866 | 2,37 |
+
+| De-Reverb, Balanced, 96 registrazioni | voto | meglio, peggio della 0.3 | voce che si sentiva, persa | ESTOI | PESQ |
+|---|---|---|---|---|---|
+| 0.3 | 2,950 | | 0,90 dB | 0,858 | 2,61 |
+| **50 %** | **2,994** | **28, 4** | **0,84 dB** | **0,864** | **2,66** |
+| 100 % | 2,972 | 26, 16 | 0,84 dB | 0,863 | 2,65 |
+
+**La regola con cui si sceglie** è stata scritta prima di vedere questi numeri: fra le quote 50, 70, 85 e 100 % entra quella con il voto migliore, purché non tolga più voce di quella che si sentiva (0,05 dB di margine), lasci le parole altrettanto comprensibili (ESTOI, 0,002) e PESQ altrettanto alto (0,02), e sia migliore in più registrazioni di
+quante ne peggiora. De-Wind in Balanced non passa da solo: al 50 % toglie 0,07 dB più della 0.3. Guardato insieme per insieme: 0,02 e 0,03 dove la 0.3 toglieva già il vento, 0,17 sui telefoni all'aperto, dove la 0.3 lasciava quasi tutto il vento (−8 dB; ora −14) e con esso la voce. Le parole si capiscono di più in tutti e tre. Entra al 50 %, la più prudente
+delle quattro. La quota è stata scelta sulle stesse registrazioni delle tabelle: con quattro candidate su decine di registrazioni il vantaggio di chi sceglie è piccolo, ma c'è.
+
 ## Che cosa è uscito
 
-**De-Wind, Balanced** (45 minuti, stato scelto: minuto 34). Voti sulle registrazioni mai sentite:
+Undici reti in 560 minuti, dalle 20:55 del 29 alle 06:54 del 30 dicembre 2026. Tutte dentro il motore, ognuna contro la rete che aveva la 0.3, su registrazioni che nessuna delle due ha mai sentito:
 
-| | 0.3 | 0.4 | meglio, peggio di 24 | voce persa, 0.3 → 0.4 |
-|---|---|---|---|---|
-| telefoni all'aperto | 2,522 | **3,018** | 21, 0 | 2,1 → 4,0 dB (la 0.3 lasciava quasi tutto il vento: −8 dB, ora −15) |
-| raffiche | 3,245 | **3,334** | 9, 1 | 2,9 → 3,4 dB |
-| vento registrato e calcolato | 3,988 | 3,986 | 1, 1 | 0,9 → 1,0 dB |
+| Rete | minuti | registrazioni | quota presa | voto 0.3 → 0.4 | meglio, peggio | voce che si sentiva, persa | ESTOI | PESQ |
+|---|---|---|---|---|---|---|---|---|
+| De-Bleed *Live* | 30 | 24 | 100 % | 3,02 → **3,21** | 18, 2 | 0,60 → 0,30 dB | 0,881 → 0,908 | 2,32 → 2,48 |
+| De-Bleed *Balanced* | 45 | 24 | 100 % | 3,47 → **3,64** | 15, 2 | 0,38 → 0,13 dB | 0,938 → 0,958 | 3,03 → 3,20 |
+| De-Wind *Live* | 45 | 72 | 50 % (a mano) | 2,83 → **2,96** | 36, 17 | 0,53 → 0,64 dB | 0,810 → 0,822 | 2,18 → 2,02 |
+| De-Wind *Balanced* | 45 | 72 | 50 % (a mano) | 3,25 → **3,43** | 28, 1 | 0,21 → 0,28 dB | 0,853 → 0,867 | 2,25 → 2,36 |
+| De-Wind *Studio* | 45 | 72 | 85 % | 3,40 → **3,54** | 28, 8 | 0,26 → 0,21 dB | 0,866 → 0,877 | 2,35 → 2,42 |
+| De-Reverb *Live* | 60 | 96 | 85 % | 2,44 → **2,53** | 40, 7 | 1,20 → 1,13 dB | 0,796 → 0,804 | 2,15 → 2,22 |
+| De-Reverb *Balanced* | 110 | 96 | 50 % | 2,95 → **2,99** | 28, 4 | 0,90 → 0,84 dB | 0,858 → 0,863 | 2,61 → 2,66 |
+| De-Reverb *Studio* | 70 | 96 | 70 % | 3,06 → **3,11** | 29, 7 | 0,82 → 0,73 dB | 0,864 → 0,872 | 2,65 → 2,70 |
+| De-Noise *Live* | 30 | 48 | 30 % (a mano) | 3,42 → **3,42** | 3, 6 | 0,96 → 0,82 dB | 0,894 → 0,897 | 2,34 → 2,35 |
+| De-Noise *Balanced* | 40 | 48 | 30 % | 3,66 → **3,67** | 4, 3 | 0,45 → 0,43 dB | 0,921 → 0,922 | 2,73 → 2,72 |
+| De-Noise *Studio* | 40 | 48 | 30 % | 3,74 → **3,74** | 2, 1 | 0,32 → 0,29 dB | 0,924 → 0,927 | 2,77 → 2,78 |
 
-@RESULTS@
+**Dove i dati erano nuovi c'è guadagno, dove erano gli stessi no.** De-Bleed ha imparato da canzoni e chitarre vere e sente due cose in più; De-Wind da vento registrato con i telefoni; De-Reverb da quarantatré stanze in più. De-Noise ha ripassato ciò che sapeva: stesso voto, un poco meno voce persa. Altri minuti con gli stessi dati e la stessa
+grandezza non serviranno.
+
+**Tre scelte a mano**, con il motivo scritto nel file della scelta:
+
+- *De-Wind, Balanced* (50 %): 0,07 dB di voce in più invece dei 0,05 permessi. Detto sopra.
+- *De-Wind, Live* (50 %): nessuna quota passa la regola. La rete della 0.3, che era quella della 0.2, lasciava metà del vento nelle registrazioni dei telefoni (−5,6 dB; ora −10,4). Voto +0,13 (intervallo al 95 % da +0,05 a +0,21), parole più comprensibili; ma 0,11 dB di voce in più e PESQ −0,16. Un limite a 30 o 24 dB alla riduzione restituisce
+  PESQ e non la voce, e lascia sentire il vento.
+- *De-Noise, Live* (30 %): il voto è lo stesso (−0,001, da −0,03 a +0,03) e la regola lo vuole non più basso; ma si perde il 15 % di voce in meno, in 92 registrazioni su 100.
+
+**Rientri veri.** Diciotto cantanti accanto alla propria chitarra (LM-SSD, solo per giudicare), il pick-up nella side-chain: voto 2,48 com'erano, 3,17 con la 0.3, **3,37** con la 0.4; in Live 2,93 → **3,12**. Meglio di com'era in 18 riprese su 18 (Live 17). Con la 0.3 qui valeva di più fare a meno della side-chain (3,33); ora non più.
+
+**Senza side-chain De-Bleed tiene la rete della 0.2.** Quella nuova sente la side-chain e ciò che il filtro ha tolto; tre scene di addestramento su dieci non avevano né l'una né l'altro, e l'esame della scelta non le guardava. Le ha guardate la misura dei preset: *Guitar Behind Voice* da 3,11 a 2,60. Allora
+88 registrazioni (24 con un'altra voce, 16 ciascuna con batteria, band, chitarra, cassa), solo il microfono, dalla rete vecchia alla nuova: voto 3,36 → 3,32, ESTOI 0,882 → 0,867, PESQ 2,42 → 2,14; in Live 2,75 → 2,65, con la batteria 3,15 → 2,75 (peggio in 16 casi su 16). Con la side-chain, sulle stesse scene, la nuova vince quasi
+ovunque (batteria 3,96 → 4,19, cassa 3,80 → 3,89, chitarra 3,89 → 3,90, band 3,96 → 3,92) e perde un terzo della voce di prima. Ognuna lavora dove è migliore: *Neural* usa quella della 0.2, *Reference + Neural* la nuova. Lezione: una rete si esamina in ogni modo in cui il plug-in la usa.
+
+**Che cosa non è servito**, provato sulle stesse registrazioni:
+
+- un po' di De-Noise dentro De-Wind, e il contrario (le due reti hanno la stessa antenata): al 15 % niente, dal 30 % in su peggio;
+- tre reti invece di due per De-Reverb (2,983 contro 2,994);
+- la media fra le due ultime reti di De-Clip (3,961 contro 3,958), che stanotte non si è addestrato.
+
+### Il secondo esame
+
+Chi sceglie fra cinque candidate su un esame ne esce un po' più bravo di quanto è. Perciò 24 registrazioni nuove per modulo, fatte dopo la scelta e usate una volta sola: altre voci, altri rumori, altri tratti di vento (quello dei telefoni compreso), altri punti delle stanze, tutti fuori da ogni addestramento.
+
+| 24 registrazioni nuove ciascuno | com'è | 0.3 → 0.4 *Live* | *Balanced* | *Studio* | meglio, peggio | voce pulita |
+|---|---|---|---|---|---|---|
+| De-Noise | 2,51 | 3,23 → **3,24** | 3,47 → **3,46** | 3,53 → **3,53** | 1/0, 1/2, 0/2 | 3,88 |
+| De-Wind | 2,18 | 2,33 → **2,57** | 2,64 → **2,99** | 2,88 → **3,27** | 17/6, 17/0, 20/1 | 4,09 |
+| De-Reverb | 2,06 | 2,23 → **2,35** | 2,83 → **2,86** | 2,91 → **2,95** | 16/2, 5/1, 7/2 | 3,52 |
+| De-Bleed | 2,23 | 2,87 → **3,10** | 3,37 → **3,57** | 3,37 → **3,57** | 15/2, 14/2, 14/2 | 3,98 |
+
+I guadagni restano quelli del primo esame, e De-Noise resta fermo. *Meglio, peggio*: registrazioni che cambiano di più di un decimo di voto, nell'ordine Live, Balanced, Studio.
 
 # Le reti della 0.3
 

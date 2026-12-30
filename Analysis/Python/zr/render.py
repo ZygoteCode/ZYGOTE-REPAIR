@@ -137,6 +137,8 @@ def networks(classic: bool = False) -> dict:
             files += ["-" + str(old)] if own and "live" not in own else []
         if module == "De-Reverb" and music.exists() and not classic:
             files.append("*" + str(music))
+        if module == "De-Bleed" and not classic:  # without a side-chain it keeps those of version 0.2
+            files += ["~" + str(f) for q in ("live", "balanced") if (f := folder / f"bleed-{q}-0.2.zrn").exists()]
         if files:
             out[module] = files
     return out

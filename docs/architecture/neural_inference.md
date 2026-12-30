@@ -58,6 +58,22 @@ dieci millisecondi, con peso P₂² / (10 P₁² + P₂²) alla risposta di De-W
 De-Plosive dopo De-Wind lascia passare: la rete del vento conosce anche i colpi, e li ha già tolti. Da solo passa a De-Noise il suo risultato e basta: fuori da un colpo la registrazione è intatta. Vale solo se il primo modulo dà la sua risposta intera (Mix al 100 %, guadagni a zero, non in Mid/Side), e solo per le reti della 0.2. Difetti di
 specie diversa restano in fila, perché rendono di più: stanza e poi rumore +3,9 contro +3,6 dB, rientri e poi rumore +12,3 contro +10,2.
 
+**Dalla 0.4 di nuovo in fila [misurato].** Con le reti della 0.2 contava la risposta più bassa, e il giudice era PESQ. Ma la più bassa di due conta anche dove una sola delle due ha preso la voce per rumore: gli errori si sommano. Le reti di oggi chiudono i guadagni piccoli e non lasciano tracce che la seconda possa scambiare per
+qualcosa: ciò che ricevono già pulito lo fanno passare. Sette insiemi (raffiche registrate, telefoni all'aperto, solo rumore, vento e rumore, strada, vento con rumori all'aperto, vento forte in una stanza tranquilla; 152 registrazioni), De-Wind e De-Noise accesi insieme in Balanced, media degli insiemi:
+
+| | voto | ESTOI | PESQ | voce che si sentiva, persa | sparita | rumore, salti, colore |
+|---|---|---|---|---|---|---|
+| insieme, la più bassa (0.3) | 3,813 | 0,901 | 2,43 | 0,59 dB | 2,2 % | 4,27, 4,31, 4,06 |
+| **in fila** | 3,800 | **0,905** | 2,37 | **0,33 dB** | **1,2 %** | **4,33, 4,37, 4,12** |
+| la media delle due | 3,776 | 0,906 | 2,50 | 0,38 dB | 1,3 % | 4,24, 4,29, 4,06 |
+| la più bassa, ma la media dove una sente chiaramente la voce | 3,788 | 0,904 | 2,45 | 0,41 dB | 1,4 % | 4,27, 4,31, 4,06 |
+| la più alta | 3,704 | 0,905 | 2,46 | 0,28 dB | 0,9 % | 4,20, 4,22, 4,02 |
+
+Nel vento vero in fila è meglio anche nei voti (+0,02, +0,01, +0,05); dove di vento non ce n'è affatto è peggio (3,79 → 3,70), perché la rete del vento, che parla per prima, dei rumori ne conosce meno. Le sessioni della 0.2 e della 0.3 tengono la regola di allora. Provato anche: lasciare a De-Noise i colpi d'aria quando lavora dopo
+De-Plosive. I voti salgono di 0,02-0,05, ma si perdono da 0,03 a 0,18 dB di voce in più e le parole si capiscono meno: De-Plosive resta al lavoro.
+
+La tabella ha deciso la regola, con le reti di quel momento. Con quelle definitive, stessi insiemi, da insieme a in fila: voto 3,82 → 3,80, ESTOI 0,903 → 0,905, voce persa **0,54 → 0,33 dB**, sparita 1,9 → 1,1 %; in Live 3,50 → 3,50, ESTOI 0,867 → 0,870, 1,02 → 0,91 dB, 3,7 → 3,3 %.
+
 ## Le reti della 0.3 (file ZRN3)
 
 Stessa struttura, altre regole attorno. Il motore le riconosce dalla versione del file; quelle della 0.1 e della 0.2 rispondono come prima, bit per bit.
@@ -88,6 +104,7 @@ Stessa struttura e stesse regole della 0.3; il file ha un numero in più, la gui
   entrano. La prima versione metteva anche il microfono originale fra le cose da cui prendere, come in De-Reverb e De-Clip: ogni centesimo che la rete ne prendeva riportava dentro la rientranza che il filtro aveva tolto.
 - **Fra il filtro e la rete non c'è più alcun guadagno.** Quello della 0.3 costava metà della voce persa (1,03 dB contro 0,50 a parità di voto).
 - **La rete decide da sola quando non rientra niente**: lo sente dalle guide. Le reti precedenti contavano solo dove il filtro toglieva qualcosa, e quella prudenza valeva un decimo di voto. Senza side-chain, in *Reference + Neural*, passa tutto com'è.
+- **Senza side-chain lavora un'altra rete.** Chi sente due guide e le trova mute capisce la voce un po' meno della rete che non ne ha mai avute ([misure](../machine_learning/training_strategy.md)). *Neural* usa perciò quella della 0.2, in due posti suoi (`NetworkSet`, 4 e 5), e *Reference + Neural* la nuova. Il ritardo è lo stesso.
 - **Una ripresa comincia quando comincia.** Il pavimento di una rete segue in giù subito e risale di 1,5 dB al secondo. Davanti a una ripresa la traccia è muta, ma quasi mai del tutto: il dither del suo file sta a −96 dBFS, il modello di un preamplificatore soffia a −85. Quel fruscio passava per la stanza, e per 40 secondi la ripresa stava "altissima sopra il pavimento":
   vento e rumore passavano per voce. Errore di De-Wind in *Balanced* dopo otto secondi di dither −10,8 dB invece di −17,5. Ora, finché tutto ciò che si è sentito è fioco (−74 dBFS di rumore bianco) e arriva qualcosa 20 dB più forte di quanto c'era un attimo prima, pavimento, volume e memoria della rete ripartono come all'inizio di una registrazione (`Beginning`): −17,5 dB, come senza
   fruscio, da −96 a −80 dBFS. Una soglia fissa non andrebbe: ci sono registrazioni intere così basse. Dentro la ripresa valgono le regole di prima (silenzio digitale; 25 dB sotto il pavimento è un gate), e un gate su un fondo che nessun livello sa più esprimere lo è per quanto dura. Per i rumori fra −75 e −60 dBFS non c'è regola che valga: li imparano le reti nuove (`mixer.py`,
@@ -127,6 +144,10 @@ I prodotti fra una matrice e tutte le parti insieme (`spread`) tengono in regist
 La riga del silenzio vale mezzo decibel: senza, dopo ogni silenzio il pavimento di rumore restava per molti secondi quello degli zeri, e ogni riproduzione comincia da un silenzio.
 
 Il caricamento avviene nel thread dei messaggi, prima dell'uso: il callback vede un modello completo o nessuno.
+
+**All'apertura solo le intestazioni (dalla 0.4).** Nel plug-in ci sono anche le reti delle versioni precedenti: più di metà dei file, che servono solo alle sessioni fatte allora. Fino alla 0.3 la prima istanza in un programma le leggeva e le controllava tutte prima di aprirsi, e restavano in memoria finché ce n'era una. Ora all'apertura legge di ogni rete la descrizione. I pesi si
+leggono, e si controllano (somma, struttura, frame di prova), quando una sessione li chiede: una volta per tutte le istanze, su quattro thread, mentre l'audio continua. Quando nessuno li usa più si restituisce la memoria. Misurato sul computer su cui è nato (Ryzen 5 3600): le 38 intestazioni in 4 ms, le 18 reti di oggi
+in 0,12 s; le 27 della 0.3 una dopo l'altra, come allora, in 0,59 s. In memoria restano 18 reti invece di 27.
 
 ## Sessioni delle versioni precedenti
 

@@ -652,11 +652,13 @@ schiocchi, 281 schiocchi: calano di 10 dB 72 su 100 invece di 33 (Live 63 invece
 
 *Il click breve* (fino a 10 ms) si ricostruisce come prima. Quello che è più lungo, ma che la prima rete riconosce e la seconda no, segue la via degli schiocchi. La rete grande della 0.2 esce dal modulo, e con lei 8 ms: 24 ms, in Live 14.
 
-| 183 schiocchi di 16 persone mai sentite, 11 minuti | calano di 6 dB | di 10 dB | cambiamento mediano | parole toccate al minuto |
+| 557 schiocchi di 16 persone mai sentite, 33 minuti | calano di 6 dB | di 10 dB | cambiamento mediano | parole toccate al minuto |
 |---|---|---|---|---|
-| 0.3 | 34 % | 21 % | 2,3 dB | 107 |
-| **0.4** | **79 %** | **74 %** | **23,3 dB** | **19** |
-| **0.4, Live** (0.3: 2 % di 10 dB) | **72 %** | **66 %** | 20,0 dB | 21 |
+| 0.3 | 38 % | 27 % | 3,2 dB | 97 |
+| **0.4** | **83 %** | **79 %** | **24,7 dB** | **19** |
+| **0.4, Live** (0.3: 2 % di 10 dB) | **78 %** | **74 %** | 24,3 dB | 20 |
+
+Nelle registrazioni di chi legge ad alta voce toglie anche gli schiocchi del lettore: contro la "voce pulita" sembra un errore, e per questo qui l'errore non decide. Un errore vero c'è: di rado il soffio di una T alla fine di una parola passa per uno schiocco e si assottiglia.
 
 Sui 638 schiocchi calcolati delle scene fisse nelle pause va come prima (93 % contro 94 %), da 10 a 20 dB sopra la voce meglio (84 % contro 77), in Live molto meglio (nelle pause 94 % contro 66).
 

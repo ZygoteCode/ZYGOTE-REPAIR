@@ -10,7 +10,8 @@ modules use their signal processing alone. `ZYGOTE_MODELS_DIR` (CMake) takes the
 | `music-balanced` | De-Reverb with *Content: Music* | the same for instruments |
 | `wind-live`, `wind-balanced`, `wind-studio` | De-Wind | voice out of wind and the noise around it |
 | `wind-live-0.2`, `wind-balanced-0.2` | De-Plosive | voice out of bursts of breath; the noise around them stays |
-| `bleed-live`, `bleed-balanced` | De-Bleed | voice out of another source, from what the filter behind the side-chain has left; it hears the side-chain, and what the filter took out, as well |
+| `bleed-live`, `bleed-balanced` | De-Bleed with a side-chain | voice out of another source, from what the filter behind the side-chain has left; it hears the side-chain, and what the filter took out, as well |
+| `bleed-live-0.2`, `bleed-balanced-0.2` | De-Bleed without a side-chain (*Neural*) | the voice in front out of what sounds behind it |
 | `clip-live`, `clip-balanced` | De-Clip | what was cut off or bent, from the clipped recording and from the autoregressive solution |
 | `mouth-balanced` | Mouth De-Click, sessions of 0.2 and 0.3 | voice without the sounds of tongue and lips, where clicks hang together or hide in the voice; since 0.4 two small networks inside the module do the work |
 | `*-0.2`, `*-0.3` | the same modules | what that version had and a later one has replaced, for sessions that were made with it |
