@@ -63,6 +63,8 @@ coprirne i difetti. Una rete entra solo dove le misure mostrano che serve.
 
 ## Dopo la 0.4.0
 
+**Il piano della 0.5.0 è scritto:** [Verso la 0.5.0: Studio MAX](../research/verso_la_0.5.0.md), 30 dicembre 2026. Le misure di quel giorno cambiano due punti di questo elenco: un secondo di futuro non serve, ne basta un quarto; e il bersaglio di De-Reverb va reso più asciutto, non meno (con la coda di oggi il riferimento stesso prende mezzo voto in meno della voce asciutta). Aspetta le decisioni del proprietario.
+
 In ordine di quanto può rendere, dalle misure di questa versione:
 
 1. **Ascolto**, su registrazioni rovinate dal vero: può cambiare tutto l'ordine che segue.
