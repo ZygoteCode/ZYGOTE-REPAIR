@@ -47,6 +47,24 @@ rientro + riverbero, rientro + rumore, catena completa. Una combinazione non dev
 nota, coda nota, percorso noto. Dice se il limite è nella stima o nel metodo. Esempio: De-Bleed con 8 prese poteva al massimo
 −5…−9 dB, da cui la scelta di 24.
 
+## Come si sceglie una rete (dalla 0.3, completato nella 0.4)
+
+**Il voto.** Media di NISQA 2.0 e UTMOS, due modelli che hanno imparato da prove d'ascolto. Confrontano versioni; non addestrano niente e non stanno nel plug-in. Fra due registrazioni una differenza conta da 0,1 punti in su.
+
+**La voce che si sentiva.** La voce persa in media dice poco: una voce coperta dal difetto se ne va con lui, qualunque cosa si faccia. Conta quella che in quel punto e in quella banda si sentiva. Pezzi di 64 ms per 25 bande, risposta proiettata sulla voce vera; un pezzo conta da quando la voce è forte quanto il difetto, per intero
+da 6 dB sopra (la stessa pesatura del vincolo nell'[addestramento](../machine_learning/training_strategy.md)):
+
+- *voce che si sentiva, persa*: quanti dB le mancano in media;
+- *sparita*: la quota di quei pezzi a cui mancano più di 6 dB. È quella che si sente come un buco.
+
+**La regola**, scritta prima di vedere le cifre: entra la rete, o la miscela di pesi, con il voto migliore fra quelle che non tolgono più voce di quella che si sentiva (0,05 dB di margine), lasciano le parole altrettanto comprensibili (ESTOI, 0,002) e sono migliori in più registrazioni di quante ne peggiorano. Le eccezioni si dicono, con il motivo.
+
+**Due esami.** Il primo sceglie. Il secondo, fatto dopo e usato una volta sola, ha altre voci, altri rumori, altro vento, altri posti nelle stanze: dice se la scelta vale anche dove non è stata fatta.
+
+**Riprese tagliate.** Le registrazioni di prova cominciano con la voce e non si fermano mai. Le tracce no. Ogni modulo che impara qualcosa dalla registrazione si prova quindi anche con otto secondi di silenzio davanti, con il dither di una traccia muta, tagliata a metà, dietro un gate, e dopo un minuto del solo difetto.
+
+**Persone vere.** Schiocchi e respiri si misurano su registrazioni in cui li ha segnati a mano qualcun altro (HCRC Map Task Corpus), con parlanti che non hanno addestrato niente. Un difetto calcolato dice se il calcolo torna, non se il modulo serve.
+
 ## Taratura automatica
 
 `zr/optimise.py` tara insieme tutte le costanti di un modulo con CMA-ES su scene di taratura. L'obiettivo è scritto prima di

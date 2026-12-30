@@ -493,6 +493,10 @@ vera e una memoria di 10 s servono due minuti per dimenticarlo. Fino alla 0.3 il
 - dove il microfono ha 20 dB meno di quanto il percorso predice, per 20 s al più: è un gate, non un'altra strada;
 - dove la side-chain tace da più di 130 ms (50 dB sotto il suo massimo recente): altrimenti il percorso si dimentica, e quando torna si ricomincia da capo.
 
+**Due microfoni in un file** si tagliano e si passano da un gate ognuno per conto suo, quindi tutto questo si decide canale per canale. Ma i due filtri dividono la covarianza $\mathbf R$ della side-chain, che va avanti per tutti e due: fermare la sola correlazione $\mathbf r_c$ del canale assente lo lascerebbe con metà dei conti vecchi e metà nuovi. A un canale
+assente si racconta quindi ciò che già sa, $y_c:=\mathbf h_c^H\mathbf x$: così $\mathbf r_c$ segue $\mathbf R$ e $\mathbf h_c=\mathbf R^{-1}\mathbf r_c$ non cambia, comunque suoni la side-chain **[originale]**. La potenza non spiegata cresce nella stessa misura (si divide per la quota spiegata all'ultima soluzione): il silenzio non rende nessuno più sicuro di sé. Un canale che entra dopo l'altro fa
+ricominciare tutti e due, mezzo secondo invece dei dieci che servirebbero a dimenticare.
+
 E ciò che si è imparato dal fruscio di una traccia muta davanti alla ripresa si dimentica quando la ripresa comincia (fino a un attimo prima tutto sotto −60 dBFS, e ora 20 dB di più). Dopo dieci secondi di silenzio restano −26,7 dB del rientro (0,0 nella 0.3), dopo un taglio a metà −25,4, dietro un gate −8,9; senza tagli −26,9.
 
 **Nessuno si fida di un filtro prima del tempo (dalla 0.4).** Con tanti frame quante incognite un filtro spiega qualunque cosa, anche la voce; il test F, che divide per i gradi di libertà rimasti, lì non ne ha. La fiducia ora cresce da 0 a 1 fra $n$ e $1{,}5\,n$ frame indipendenti (24 incognite sotto i 3 kHz: fra 0,3 e 0,46 s dall'inizio). Su 24 registrazioni l'errore dell'intera
@@ -507,6 +511,9 @@ c'è altro.
 
 **Gate cieco.** Senza riferimento: ogni banda ricorda quanto è forte di solito la sorgente voluta. I colpi che somigliano a
 consonanti passano di proposito.
+
+**Un canale vuoto non vota (dalla 0.4).** Senza rete ogni canale ha il suo guadagno e, collegati, i due vanno a metà strada. Ma una voce registrata su un canale solo ha accanto un canale vuoto, il cui guadagno si chiude: fino alla 0.3 le toglieva 5,7 dB in tutti e tre i modelli senza rete. Ora un canale che sta 40 dB sotto l'altro prende
+il guadagno dell'altro e non gli dà il suo. (Gli altri undici moduli, controllati allo stesso modo in ogni motore e qualità, non avevano il difetto.)
 
 ## 9. De-Reverb
 
@@ -579,7 +586,7 @@ con una media di tre secondi, e restituisce
 
 $$ g=\operatorname{clip}\bigl(\sqrt{E/U},\;1,\;2{,}82\bigr), $$
 
-cioè da 0 a 9 dB, uguali su tutta la banda e su tutti i canali. Non abbassa mai. $g$ si muove in 0,4 s e segue medie lente: è un volume, non un compressore. Il prezzo è onesto e va detto: anche il fondo che resta sale di altrettanto.
+cioè da 0 a 9 dB, uguali su tutta la banda e su tutti i canali, perché l'immagine stereo resti com'è; con *Dual Mono*, due microfoni in un file, un volume ciascuno. Dove si ascolta la differenza (*Removed*, *Delta*) si misura ma non si restituisce: là dentro si vuole sentire la stanza, non la voce. Non abbassa mai. $g$ si muove in 0,4 s e segue medie lente: è un volume, non un compressore. Il prezzo è onesto e va detto: anche il fondo che resta sale di altrettanto.
 
 ## 10. Mouth De-Click
 
@@ -637,7 +644,11 @@ ha trovato accanto e che a guardarli erano veri (chi segnava ne ha saltati molti
 $$ L_b^\ast=\max\bigl(N_b+2{,}5\;\text{dB},\;\;P_b-200\,\tfrac{\text{dB}}{\text{s}}\,(t-t_0)\bigr), $$
 
 con $N_b$ il più quieto fra i tratti di 21 ms degli ultimi quattro secondi e $P_b$ il livello subito prima dell'inizio $t_0$: dopo una parola lo schiocco sta sulla sua coda, e la coda deve finire da sola. Sotto una voce che continua $P_b$ resta fermo. $N_b$ vuole medie a finestra netta: con una media esponenziale il livello non
-scendeva mai alla stanza nella pausa fra due parole, e in Live restava un residuo 24 dB sopra.
+scendeva mai alla stanza nella pausa fra due parole, e in Live restava un residuo 24 dB sopra. Il silenzio digitale non è una stanza: un taglio di 30 ms nel tono di fondo non deve far scavare un buco negli schiocchi dei quattro secondi dopo.
+
+*Dietro un gate* la stanza non c'è: il gate si apre per lo schiocco e si richiude, e ciò che si è sentito di più quieto può essere lo schiocco stesso. Se almeno metà dei 32 ms prima di $t_0$ è silenzio digitale, lo schiocco scende fino al silenzio. Anche la rete lì si perdeva: aveva imparato da registrazioni con un fondo, e nel
+silenzio tutte le bande stanno 80 dB sotto la voce, dove in addestramento non era mai stata. Ora sente sotto ogni cosa un fondo fermo, 35 dB sotto il momento più forte (tutte le bande insieme); nell'audio non arriva **[originale]**. Gli stessi 231 brani con il silenzio digitale fra le parole e attorno agli
+schiocchi, 281 schiocchi: calano di 10 dB 72 su 100 invece di 33 (Live 63 invece di 28), e nelle registrazioni com'erano 81 (80 senza il fondo).
 
 *Il click breve* (fino a 10 ms) si ricostruisce come prima. Quello che è più lungo, ma che la prima rete riconosce e la seconda no, segue la via degli schiocchi. La rete grande della 0.2 esce dal modulo, e con lei 8 ms: 24 ms, in Live 14.
 

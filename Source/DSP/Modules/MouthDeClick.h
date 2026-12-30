@@ -78,8 +78,9 @@ private:
         std::array<std::array<float, kBands + 1>, 2> block {}; // power of every band in the last 16 frames, and in those that come
         int blocks = -1;                                // how many of them without silence
         Beginning beginning;
-        std::array<std::array<float, kBands + 1>, 9> still {}; // lowest of them in every half second, dB, and in the one that runs
+        std::array<std::array<float, kBands + 1>, 9> still {}; // lowest of them in every half second, dB, and in the one that runs; 200: none
         std::array<float, kBands + 1> came {};          // level of every band before the smack began, dB
+        bool alone = false;                             // before it there was digital silence: a gate has opened for it
         std::int64_t since = -1;                        // frame in which it began
     };
     /** Lowers frame f to the room, as far as the opinions about it say; returns the depth in dB (<= 0). */

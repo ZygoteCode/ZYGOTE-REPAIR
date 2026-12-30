@@ -315,7 +315,7 @@ TEST_CASE ("The finder of smacks answers like the network that was trained", "[m
         bool live;
         std::array<float, 6> expected;
     };
-    for (const auto& row : { Row { true, { -7.3125f, -6.1263f, -9.2243f, -7.1772f, -7.1189f, -11.914f } }, Row { false, { -4.1107f, -5.4033f, -7.5192f, -7.4611f, -6.23f, -7.1145f } } })
+    for (const auto& row : { Row { true, { -7.4381f, -5.9128f, -9.7444f, -7.0787f, -6.952f, -11.731f } }, Row { false, { -5.1752f, -5.5471f, -7.996f, -6.9876f, -7.0815f, -7.5071f } } })
     {
         zygote::repair::SmackFinder finder;
         finder.use (row.live);
@@ -472,6 +472,49 @@ TEST_CASE ("Mouth De-Click removes clicks in the pauses and keeps the voice", "[
                 for (int i = samples (pause (8) + 0.075, fs), end = samples (pause (8) + 0.095, fs); i < end; ++i)
                     untouched = untouched && out.left[(size_t) i] == x[(size_t) i];
                 CHECK (untouched);
+            }
+        }
+    }
+}
+
+TEST_CASE ("Mouth De-Click: a cut in the tone of the room is not the room, and behind a gate silence is", "[mouth][smack][edited]")
+{
+    const double fs = 48000.0;
+    const int n = samples (8.0, fs), length = samples (0.065, fs);
+    const double at = 5.0;
+    const auto speech = voice (n, fs), room = gaussian (n, 9, 1.0e-3f), noise = gaussian (n, 4, 1.0f); // -60 dBFS: a hole in it can be heard
+    const auto make = [&] (bool gated) {
+        std::vector<float> x ((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / fs;
+            const bool pause = t > at - 0.6 && t < at + 0.6;
+            x[(size_t) i] = pause ? (gated ? 0.0f : room[(size_t) i]) : speech[(size_t) i] + room[(size_t) i];
+            if (! gated && t > at - 0.25 && t < at - 0.21) // two regions that do not touch
+                x[(size_t) i] = 0.0f;
+        }
+        return x;
+    };
+    for (const bool gated : { false, true })
+    {
+        const auto clean = make (gated);
+        auto x = clean;
+        for (int i = 0; i < length; ++i)
+        {
+            const double t = i / fs, envelope = std::exp (-t / 0.0015) + 0.12 * std::sin (kPi * t / 0.065) + (t > 0.045 ? 0.8 * std::exp (-(t - 0.045) / 0.002) : 0.0);
+            x[(size_t) (samples (at, fs) + i)] += (float) (0.06 * envelope * noise[(size_t) (samples (at, fs) + i)]);
+        }
+        for (int quality = 0; quality < 3; ++quality)
+        {
+            const auto out = render (with ({ { Param::MouthOn, 1 }, { Param::Quality, quality }, { Param::MouthSensitivity, 100 } }), x, x, fs);
+            const int a = samples (at + 0.003, fs), b = samples (at + 0.062, fs);
+            INFO ("quality " << quality << (gated ? ", behind a gate: " : ", a cut before it: ") << rmsDb (x, a, b) << " -> " << rmsDb (out.left, a, b) << " dB, the room " << rmsDb (clean, a, b));
+            if (gated)
+                CHECK (rmsDb (out.left, a, b) < rmsDb (x, a, b) - 20.0);
+            else
+            {
+                CHECK (rmsDb (out.left, a, b) < rmsDb (clean, a, b) + 6.0);
+                CHECK (rmsDb (out.left, a, b) > rmsDb (clean, a, b) - 4.0);
             }
         }
     }

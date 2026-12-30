@@ -90,6 +90,7 @@ void MouthDeClick::reset() noexcept
         for (auto& s : c.still)
             s.fill (200.0f);
         c.came.fill (-120.0f);
+        c.alone = false;
         c.since = -1;
     }
     half = inHalf = 0;
@@ -148,6 +149,8 @@ int MouthDeClick::configure (const ParamSet& p, Quality q, int) noexcept
             // A step is judged when ahead() more have come, and a frame is lowered when the step after its own has been judged.
             more = (int) ZR_TUNED (msMore, 0);
             lagging = SmackFinder::kPool * (channel[0].smack.ahead() + 2 + more) - 1;
+            // Where the samples wait longer than that anyway (Studio), so does the lowering: only then the attack of a long click has not gone out yet when it turns out to be one.
+            lagging = std::max (lagging, (latency - size) / hop);
             wait = std::max (0, lagging * hop + size - latency);
             latency += wait;
         }
@@ -219,11 +222,11 @@ void MouthDeClick::listen (Channel& c) noexcept
     float whole = 0.0f;
     for (const float v : c.block[1])
         whole += v;
-    // Digital silence is no room, nor is the faint noise of a silent track in front of the recording.
+    // Digital silence is no room as long as there is another one, nor is the faint noise of a silent track in front of the recording.
     if (c.beginning.push (whole / 16.0f))
         for (auto& s : c.still)
             s.fill (200.0f);
-    const bool sounds = whole > 1.0e-10f;
+    const bool sounds = whole > 4.0e-10f; // twice what the least level of every band, 1e-12, adds up to
     if (c.blocks > 0 && sounds)
         for (std::size_t b = 0; b <= kBands; ++b)
             c.still[(std::size_t) half][b] = std::min (c.still[(std::size_t) half][b], fastPowerToDb ((c.block[0][b] + c.block[1][b]) / 32.0f));
@@ -259,6 +262,11 @@ float MouthDeClick::quieten (int at, std::int64_t f, float open, float deepest, 
             std::nth_element (before.begin(), before.begin() + 8, before.end());
             c.came[(std::size_t) b] = before[8];
         }
+        // In a gated take the gate opens for the smack. What was heard of the room last may be the smack itself, and there is no room around it that a hole could be heard in.
+        int silent = 0;
+        for (int j = 0; j < 48; ++j)
+            silent += c.high[(std::size_t) (std::max<std::int64_t> (0, f - 4 - j) & (kFrames - 1))] < -105.0f ? 1 : 0;
+        c.alone = silent >= 24;
     }
     if (c.rebuilt[(std::size_t) (f & (kFrames - 1))])
         return 0.0f; // the samples of a click in it are new already
@@ -273,7 +281,7 @@ float MouthDeClick::quieten (int at, std::int64_t f, float open, float deepest, 
         float room = 200.0f;
         for (const auto& s : c.still)
             room = std::min (room, s[(std::size_t) b]);
-        const float target = std::max (room > 100.0f ? now[b] : room + (float) ZR_TUNED (msRoom, 2.5), c.came[(std::size_t) b] - fallen);
+        const float target = c.alone ? -120.0f : std::max (room > 100.0f ? now[b] : room + (float) ZR_TUNED (msRoom, 2.5), c.came[(std::size_t) b] - fallen);
         const float g = std::clamp (target - now[b], deepest, 0.0f) * open * strength;
         if (b < kBands)
         {

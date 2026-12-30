@@ -750,7 +750,7 @@ TEST_CASE ("The networks made for Studio pair the frames both ways, and the mean
     }
 }
 
-TEST_CASE ("Networks of one family hear the same recording, and the smaller answer counts", "[neural][engine][grid]")
+TEST_CASE ("Networks of one family work in a row; in sessions of 0.2 and 0.3 they hear the same recording, and the smaller answer counts", "[neural][engine][grid]")
 {
     const int n = 48000;
     const auto clean = voice (n, 48000.0);
@@ -795,16 +795,17 @@ TEST_CASE ("Networks of one family hear the same recording, and the smaller answ
             xx += x * x;
             yy += y * y;
         }
-        return Result { xy / xx, 10.0 * std::log10 ((yy - xy * xy / xx) / yy + 1.0e-20), engine.latency() };
+        return Result { xy / xx, 10.0 * std::log10 (std::max (0.0, (yy - xy * xy / xx) / yy) + 1.0e-20), engine.latency() };
     };
     const double windLeft = 0.01 + 0.99 * 0.5, noiseLeft = std::pow (10.0, -48.0 / 20.0) * 0.75 + 0.25;
-    for (const int round : { 0, 1, 2, 3 }) // the last one: De-Noise has a network of its own for Studio, which looks further ahead and answers twice
+    for (const int round : { 0, 1, 2, 3, 4, 5, 6, 7 }) // every fourth one: De-Noise has a network of its own for Studio, which looks further ahead and answers twice
     {
-        const int quality = std::min (round, 2), look = round == 3 ? 1 : 0;
-        INFO ("quality " << quality << ", look " << look);
+        const int quality = std::min (round % 4, 2), look = round % 4 == 3 ? 1 : 0;
+        const bool before = round >= 4; // a session of version 0.3
+        INFO ("quality " << quality << ", look " << look << (before ? ", version 0.3" : ""));
         const Networks both { { ModuleId::DeWind, lowering (quality, 0.5f) }, { ModuleId::DeNoise, lowering (quality, 0.25f, look) } };
         const auto chain = [&] (double windMix, double noiseOrder) {
-            return with ({ { Param::Quality, quality }, { Param::WindOn, 1 }, { Param::WindEngine, 1 }, { Param::WindReduction, 40 }, { commonParam (ModuleId::DeWind, Common::Mix), windMix }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 },
+            return with ({ { Param::Networks, before ? 3 : 0 }, { Param::Quality, quality }, { Param::WindOn, 1 }, { Param::WindEngine, 1 }, { Param::WindReduction, 40 }, { commonParam (ModuleId::DeWind, Common::Mix), windMix }, { Param::NoiseOn, 1 }, { Param::NoiseMode, 4 },
                            { Param::NoiseReduction, 48 }, { commonParam (ModuleId::DeNoise, Common::Order), noiseOrder } });
         };
         const int alone = quality == 0 ? 256 : 1024 + 512 + look * 1024, one = quality == 0 ? 0 : 512;
@@ -812,14 +813,14 @@ TEST_CASE ("Networks of one family hear the same recording, and the smaller answ
         CHECK (joined.latency == alone + one);
         CHECK (joined.rest < -50.0); // both answers belong to the same moment
         const double r = std::pow (noiseLeft / windLeft, 2.0), w = r * r / (10.0 + r * r); // De-Noise weighs ten times as much
-        CHECK (std::abs (joined.gain - (noiseLeft + w * (windLeft - noiseLeft))) < 0.004);
+        CHECK (std::abs (joined.gain - (before ? noiseLeft + w * (windLeft - noiseLeft) : windLeft * noiseLeft)) < 0.004);
         // The other way round the answer is the same.
         CHECK (std::abs (run (chain (100.0, 4.0), both).gain - joined.gain) < 0.004);
         // What is mixed with the recording is no answer: De-Noise hears it as it is, and lowers it further.
         const auto mixed = run (chain (90.0, 9.0), both);
         CHECK (std::abs (mixed.gain - (0.1 + 0.9 * windLeft) * noiseLeft) < 0.004);
         CHECK (mixed.latency == joined.latency);
-        // De-Plosive has nothing left to do after De-Wind, and hands on what De-Wind has heard.
+        // De-Plosive has nothing left to do after De-Wind, and hands on its answer, or what it has heard.
         Networks three = both;
         three.push_back ({ ModuleId::DePlosive, lowering (quality, 0.001f) });
         auto p = chain (100.0, 9.0);
@@ -959,13 +960,13 @@ TEST_CASE ("De-Bleed: a network of version 0.4 works on what the filter leaves, 
     std::fill (edited.begin() + 48000 * 5, edited.begin() + 48000 * 8, 0.0f);
     for (const int quality : { 0, 1 })
     {
-        const auto run = [&] (int model, bool side, int networks, const std::vector<float>& x) {
+        const auto run = [&] (int model, bool side, int networks, const std::vector<float>& x, int leakage = 40) {
             auto m = std::make_shared<NetworkModel> (*passingNetwork (quality == 0, 0, quality == 0 ? 1 : 2, false));
             m->generation = 4;
             m->grid.guide = 1;
             m->grid.channels = 5;
             RepairEngine e;
-            const auto p = with ({ { Param::BleedOn, 1 }, { Param::BleedModel, model }, { Param::BleedLeakage, 40 }, { Param::Quality, quality }, { Param::Networks, networks } });
+            const auto p = with ({ { Param::BleedOn, 1 }, { Param::BleedModel, model }, { Param::BleedLeakage, leakage }, { Param::Quality, quality }, { Param::Networks, networks } });
             e.setParameters (p);
             e.prepare (fs, 512);
             e.setNetwork (ModuleId::DeBleed, m);
@@ -978,6 +979,8 @@ TEST_CASE ("De-Bleed: a network of version 0.4 works on what the filter leaves, 
         const double enough = came + (quality == 0 ? 8.0 : 12.0); // the short frames of Live see less of the path
         CHECK (filtered > enough);
         CHECK (now != then);
+        // Leakage Reduction limits what the network takes, not what the filter knows: it has always been so.
+        CHECK (snrDb (now, run (4, true, 0, mix, 14), from, n) > 60.0);
         // Silence in the recording is no path through which nothing arrives: what was known before a cut is known behind it. Version 0.3 took out nothing more from the first one on.
         const auto after = run (4, true, 0, edited), blind = run (4, true, 3, edited);
         const double ahead = snrDb (clean, after, 48000 * 3, 48000 * 5), behind = snrDb (clean, after, 48000 * 8 + 4800, 48000 * 9), then2 = snrDb (clean, blind, 48000 * 8 + 4800, 48000 * 9);

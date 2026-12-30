@@ -108,7 +108,7 @@ def pack(name, count=48, to=None):
     benchmark = measured.read_text(encoding="utf-8").strip() if measured.exists() else ""
     d = json.dumps({"id": f"Z-{task.capitalize()}Net-{s.get('generation', 3)}{'L' if live else ('S' if net.look else 'B')}", "task": task, "version": s.get("generation", 3), "live": live, "architecture": net.config, "parameters": nets.count(net), "sampleRate": FS, "step": HOP,
                     "precision": "float16", "data": run["data"], "rooms": ROOMS, "steps": s["step"], "minutes": round(s["spent"] / 60, 1), "validation": round(s["best"], 5),
-                    "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
+                    "licence": "AGPL-3.0, trained by the ZYGOTE REPAIR project", **({"mixed": s["mixed"]} if "mixed" in s else {}), **({"benchmark": benchmark} if benchmark else {})}, separators=(",", ":")).encode()
     out = bytearray((b"ZRN4" if s.get("generation", 3) >= 4 else b"ZRN3") + struct.pack("<i", len(d)) + d + struct.pack("<i", len(task)) + task.encode() + whole(live) + body(net, s.get("generation", 3)))
     weights = len(out)
     # Result t of the network is for the moment in which frame t + pace - 1 has come. The first frames of a stream have no answer yet.

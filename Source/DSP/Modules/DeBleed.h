@@ -65,10 +65,17 @@ private:
     double norm = 1.0;
     FramePredictor path;
     float refDifference = 0.0f, refSum = 0.0f;
-    // Frames behind a silence that say nothing yet, and in a row: silent ones, ones with far less in them than the path predicts, ones in which the side-chain pauses. Its loudest frame of late.
-    int cut = 0, mute = 0, closed = 0, still = 0;
-    float loudest = 0.0f, loudestHere = 0.0f; // of the side-chain and of the recording
-    Beginning beginning { 1.0e-6f };          // -60 dBFS: a take may begin with the faint tone of its own room, and bleed that is weaker than that is not missed
+    /** What somebody has done to one channel of the recording. Two microphones in one file are cut and gated apart. */
+    struct Edits
+    {
+        int cut = 0, mute = 0, closed = 0; // frames behind a silence that say nothing yet; in a row: silent ones, and ones with far less in them than the path predicts
+        float loudest = 0.0f;              // frame of late
+        bool begun = false;                // it has not been silent all the time
+        Beginning beginning { 1.0e-6f };   // -60 dBFS: a take may begin with the faint tone of its own room, and bleed that is weaker than that is not missed
+    };
+    std::array<Edits, kMaxChannels> edits;
+    int still = 0;        // frames in a row in which the side-chain pauses
+    float loudest = 0.0f; // its loudest frame of late
     bool learning = false;
     BandMap map;
     Profile learned;

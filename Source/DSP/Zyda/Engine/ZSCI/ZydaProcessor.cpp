@@ -179,7 +179,7 @@ void ZydaProcessor::prepare (double sampleRate, int maxBlockSize, int numChannel
             d->prepare (maxLook + maxFft);
         l.guardDelay.prepare (maxFft);
         for (auto* s : { &l.shapeS, &l.shapeSh, &l.shapeStage2, &l.shapeBroadband, &l.shapeReqS, &l.shapeReqSh })
-            s->prepare (fs, maxLook + maxFft, maxHold, maxShortLook + maxFft);
+            s->prepare (fs, maxLook + maxFft, maxHold, maxShortLook + maxFft, true);
         l.anticipation.prepare (fs, maxLook + maxFft);
         l.cutS.prepare (fs);
         l.cutSh.prepare (fs);

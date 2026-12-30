@@ -72,7 +72,7 @@ void ZygoteRepairProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     reader.read (current);
     engine.setParameters (current);
     engine.prepare (sampleRate, block);
-    giveNetworks();
+    giveNetworks (takeNetworks());
     {
         const std::scoped_lock guard (learnedLock);
         refreshLearned();
@@ -227,23 +227,32 @@ void ZygoteRepairProcessor::exchangeNetworks()
 {
     if (modelsSeen < 0 || (models->generation() == modelsSeen && versionGiven == wantedVersion()))
         return;
+    const auto networks = takeNetworks(); // those nobody has used yet are read here, while the audio still runs
     suspendProcessing (true);
     {
         const juce::ScopedLock guard (getCallbackLock());
-        giveNetworks();
+        giveNetworks (networks);
     }
     suspendProcessing (false);
 }
 
-void ZygoteRepairProcessor::giveNetworks()
+ZygoteRepairProcessor::Networks ZygoteRepairProcessor::takeNetworks() const
 {
-    versionGiven = wantedVersion();
-    const auto weights = models->networks (versionGiven);
+    Networks n;
+    n.seen = models->generation(); // before the lists are looked at: whatever changes meanwhile is a change
+    n.version = wantedVersion();
+    n.weights = models->networks (n.version);
+    return n;
+}
+
+void ZygoteRepairProcessor::giveNetworks (const Networks& n)
+{
+    versionGiven = n.version;
     for (int m = 0; m < repair::kNumModules; ++m)
-        engine.setNetworks ((repair::ModuleId) m, weights[(std::size_t) m]);
+        engine.setNetworks ((repair::ModuleId) m, n.weights[(std::size_t) m]);
     engine.applyNow(); // a module with a network may have another latency
     engineLatency.store (engine.latency(), std::memory_order_relaxed);
-    modelsSeen = models->generation();
+    modelsSeen = n.seen;
 }
 
 repair::ParamSet ZygoteRepairProcessor::readSettings() const

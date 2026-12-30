@@ -90,14 +90,16 @@ class GainShaper
 {
 public:
     /** maxRampSamples: longest ramp (0: as long as the lookahead). The moving average of the ramp is summed anew once per turn of
-        its memory, so its length decides the last bits of the result: it must not change with the longest lookahead. */
-    void prepare (double sampleRate, int maxLookaheadSamples, int maxHoldSamples, int maxRampSamples = 0)
+        its memory, so its length decides the last bits of the result: it must not change with the longest lookahead.
+        shares: it is only ever processed with the anticipation of its lane, and needs no memory for one of its own. (All of a lane is copied, on the audio thread, when two channels that were the
+        same part for the first time.) */
+    void prepare (double sampleRate, int maxLookaheadSamples, int maxHoldSamples, int maxRampSamples = 0, bool shares = false)
     {
         fs = sampleRate;
         hold.prepare (std::max (1, maxHoldSamples));
         ramp.prepare (std::max (1, maxRampSamples > 0 ? maxRampSamples : maxLookaheadSamples));
         levelDelay.prepare (std::max (1, maxLookaheadSamples));
-        own.prepare (sampleRate, maxLookaheadSamples);
+        own.prepare (sampleRate, shares ? 1 : maxLookaheadSamples);
         reset();
     }
 

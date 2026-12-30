@@ -324,7 +324,8 @@ void SpectralDePlosive::processFrame (SpectralFrame& frame) noexcept
     meter.activity.store (event > 0 ? 1.0f : 0.0f, std::memory_order_relaxed);
 }
 
-/** De-Wind has worked on this signal with its network at full strength: it knows bursts as well as wind. */
+/** De-Wind has worked on this signal with its network at full strength: it knows bursts as well as wind. (The network of De-Noise knows them, too. But leaving them to it costs 0.03 dB to 0.18 dB of the
+    voice that could be heard, and intelligibility: 60 recordings with bursts, with and without noise.) */
 static bool windHasTakenThem (const ParamSet& p) noexcept
 {
     const auto on = [&p] (ModuleId m, Common c) { return p.on (commonParam (m, c)); };

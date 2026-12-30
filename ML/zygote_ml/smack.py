@@ -105,6 +105,8 @@ USED = [0, 1, 2, 3, 4, 5, 6, 7, BANDS - 1]  # up to 9 kHz: the dialogues end at 
 INPUTS = 2 * len(USED)
 AHEAD = {"Live": 2, "Full": 6}  # steps between the newest one and the one that is judged: 5 and 16 ms. (64 ms found 82 of 100 instead of 80: not worth the latency.)
 RELEASE = 5.0  # dB per second at which the loudest moment is forgotten
+FAINT = 35.0  # dB below it, all bands together: the room that the network hears under everything. All dialogues have one; behind a gate there is none, and in silence it missed two smacks of three.
+# The networks in MouthSmack.h were trained before it was there; with it they find as many as before in the dialogues, and 63 of 100 instead of 33 in gated ones.
 
 
 class Smack(torch.nn.Module):
@@ -124,11 +126,12 @@ class Smack(torch.nn.Module):
 
 
 def heard(L):
-    """Levels in dB -> what the network hears: against the loudest moment of the last seconds."""
+    """Levels in dB -> what the network hears: against the loudest moment of the last seconds, with a faint room under everything."""
     whole = 10 * torch.log10((10 ** (L[:, :, [BANDS + b for b in USED]] / 10)).sum(2))
     t = torch.arange(whole.shape[1], device=L.device) * RELEASE * STEP / FS
-    loud = (torch.cummax(whole + t, 1).values - t).clamp(min=-90)
-    return ((L[:, :, USED + [BANDS + b for b in USED]] - loud[:, :, None]) / 20).clamp(-4, 1.5)
+    loud = (torch.cummax(whole + t, 1).values - t).clamp(min=-90)[:, :, None]
+    P = 10 ** (L[:, :, USED + [BANDS + b for b in USED]] / 10) + 10 ** ((loud - FAINT) / 10) / BANDS
+    return ((10 * torch.log10(P) - loud) / 20).clamp(-4, 1.5)
 
 
 class Lives:

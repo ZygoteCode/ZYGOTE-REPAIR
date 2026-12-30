@@ -9,16 +9,16 @@ modules use their signal processing alone. `ZYGOTE_MODELS_DIR` (CMake) takes the
 | `reverb-live`, `reverb-balanced`, `reverb-studio` | De-Reverb | direct sound out of a room, from the recording and from what the linear prediction made of it |
 | `music-balanced` | De-Reverb with *Content: Music* | the same for instruments |
 | `wind-live`, `wind-balanced`, `wind-studio` | De-Wind | voice out of wind and the noise around it |
-| `wind-live`, `wind-balanced-0.2` | De-Plosive | voice out of bursts of breath; the noise around them stays |
-| `bleed-live`, `bleed-balanced` | De-Bleed | voice out of another source |
+| `wind-live-0.2`, `wind-balanced-0.2` | De-Plosive | voice out of bursts of breath; the noise around them stays |
+| `bleed-live`, `bleed-balanced` | De-Bleed | voice out of another source, from what the filter behind the side-chain has left; it hears the side-chain, and what the filter took out, as well |
 | `clip-live`, `clip-balanced` | De-Clip | what was cut off or bent, from the clipped recording and from the autoregressive solution |
-| `mouth-balanced` | Mouth De-Click | voice without the sounds of tongue and lips, where clicks hang together or hide in the voice |
-| `*-0.2` | the same modules | what version 0.2 had and 0.3 has replaced, for sessions that were made with it |
+| `mouth-balanced` | Mouth De-Click, sessions of 0.2 and 0.3 | voice without the sounds of tongue and lips, where clicks hang together or hide in the voice; since 0.4 two small networks inside the module do the work |
+| `*-0.2`, `*-0.3` | the same modules | what that version had and a later one has replaced, for sessions that were made with it |
 | `noise`, `reverb`, `wind`, `bleed` | the same modules | the networks of version 0.1, for sessions that were made with them |
 
-A quality without a network of its own uses the one of Balanced. The first four letters of a file are its generation: `ZRN3` is new in 0.3; `bleed-*`, `wind-live`, `music-balanced` and `mouth-balanced` are those of 0.2,
-because what was trained after them did not beat them, or nothing was. All of them were trained from scratch by this project (`ML/`), on data whose
-licences allow it ([dataset registry](../docs/datasets/dataset_registry.md)); no weights of anyone else are used. Licence: AGPL-3.0, like the
+A quality without a network of its own uses the one of Balanced. The first four letters of a file are its generation: `ZRN4` is new in 0.4, `ZRN3` in 0.3; `music-balanced` is that of 0.2. The best network of a task stays until another one beats it on
+recordings neither of them has learned from. Where the description says `mixed`, the weights lie between those of the network of 0.3 and of the one that went on from there: one network, the same load, and it has kept more of what both of them knew
+([why](../docs/machine_learning/training_strategy.md), in Italian). All of them were trained from scratch by this project (`ML/`), on data whose licences allow it ([dataset registry](../docs/datasets/dataset_registry.md)); no weights of anyone else are used. Licence: AGPL-3.0, like the
 plug-in. Architecture, inputs and losses: [training strategy](../docs/machine_learning/training_strategy.md).
 
 A file holds a description (id, version, data, training time, measured result), the weights (16-bit floats; 8-bit integers in version 0.1), some

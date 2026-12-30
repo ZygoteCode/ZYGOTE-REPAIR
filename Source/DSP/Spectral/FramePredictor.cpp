@@ -20,7 +20,7 @@ void FramePredictor::prepare (int maxBinsIn, int maxFramesIn)
     {
         for (auto* v : { &o.filterRe, &o.filterIm, &o.crossRe, &o.crossIm })
             v->assign (n * kMaxUnknowns, 0.0f);
-        for (auto* v : { &o.total, &o.evidence, &o.trust })
+        for (auto* v : { &o.total, &o.evidence, &o.share, &o.trust })
             v->assign (n, 0.0f);
     }
     for (auto* h : { &historyRe, &historyIm })
@@ -55,11 +55,17 @@ void FramePredictor::configure (const SpectralLayout& l, const Settings& s) noex
 
 void FramePredictor::clearStatistics() noexcept
 {
-    std::fill (covarianceRe.begin(), covarianceRe.end(), 0.0f);
-    std::fill (covarianceIm.begin(), covarianceIm.end(), 0.0f);
+    // Only the bins in use: this also happens while the audio runs, and all of them are megabytes. Whoever changes the layout calls reset() behind configure().
+    const int n = std::min (bins, maxBins);
+    for (auto* v : { &covarianceRe, &covarianceIm })
+        std::fill_n (v->begin(), (std::ptrdiff_t) n * kTriangle, 0.0f);
     for (auto& o : state)
-        for (auto* v : { &o.filterRe, &o.filterIm, &o.crossRe, &o.crossIm, &o.total, &o.evidence, &o.trust })
-            std::fill (v->begin(), v->end(), 0.0f);
+    {
+        for (auto* v : { &o.filterRe, &o.filterIm, &o.crossRe, &o.crossIm })
+            std::fill_n (v->begin(), (std::ptrdiff_t) n * kMaxUnknowns, 0.0f);
+        for (auto* v : { &o.total, &o.evidence, &o.share, &o.trust })
+            std::fill_n (v->begin(), n, 0.0f);
+    }
     count = 0.0;
     solveAt = 0;
 }
@@ -125,7 +131,7 @@ void FramePredictor::predict (int output, float* re, float* im) const noexcept
     }
 }
 
-void FramePredictor::update (const float* const* re, const float* const* im, int outputs, const float* weight, float scale) noexcept
+void FramePredictor::update (const float* const* re, const float* const* im, int outputs, const float* weight, float scale, const std::array<bool, kMaxChannels>& absent) noexcept
 {
     if (phase != 0)
         return;
@@ -152,10 +158,20 @@ void FramePredictor::update (const float* const* re, const float* const* im, int
             for (int c = 0; c < outputs; ++c)
             {
                 auto& o = state[(std::size_t) c];
-                const float yr = re[c][k], yi = im[c][k];
+                float yr = re[c][k], yi = im[c][k];
                 float* pr = o.crossRe.data() + (std::ptrdiff_t) k * kMaxUnknowns;
                 float* pi = o.crossIm.data() + (std::ptrdiff_t) k * kMaxUnknowns;
-                o.total[(std::size_t) k] = a * o.total[(std::size_t) k] + g * (yr * yr + yi * yi);
+                if (absent[(std::size_t) c])
+                {
+                    const float* hr = o.filterRe.data() + (std::ptrdiff_t) k * kMaxUnknowns;
+                    const float* hi = o.filterIm.data() + (std::ptrdiff_t) k * kMaxUnknowns;
+                    yr = dot (hr, xr, n) - dot (hi, xi, n);
+                    yi = dot (hr, xi, n) + dot (hi, xr, n);
+                    // As much that the filter does not explain as there was: nobody becomes surer of it by silence.
+                    o.total[(std::size_t) k] = a * o.total[(std::size_t) k] + g * (yr * yr + yi * yi) / std::max (o.share[(std::size_t) k], 0.01f);
+                }
+                else
+                    o.total[(std::size_t) k] = a * o.total[(std::size_t) k] + g * (yr * yr + yi * yi);
                 for (int i = 0; i < n; ++i)
                 {
                     pr[i] = a * pr[i] + g * (xr[i] * yr + xi[i] * yi);
@@ -233,6 +249,7 @@ void FramePredictor::solve (int bin, int n, int outputs) noexcept
             std::fill (hr, hr + kMaxUnknowns, 0.0f);
             std::fill (hi, hi + kMaxUnknowns, 0.0f);
             o.evidence[(std::size_t) bin] = 1.0f;
+            o.share[(std::size_t) bin] = 0.0f;
             continue;
         }
         const float* pr = o.crossRe.data() + (std::ptrdiff_t) bin * kMaxUnknowns;
@@ -262,6 +279,7 @@ void FramePredictor::solve (int bin, int n, int outputs) noexcept
         }
         // Even unrelated signals explain a share of about unknowns / frames. F statistic of the regression: about 1 then.
         const float share = std::clamp (explained / (o.total[(std::size_t) bin] + 1.0e-20f), 0.0f, 0.9999f);
+        o.share[(std::size_t) bin] = share;
         o.evidence[(std::size_t) bin] = std::min (share / (1.0f - share) * std::max (frames - (float) n, 1.0f) / (float) n, 100.0f);
         std::copy (yr, yr + n, hr);
         std::copy (yi, yi + n, hi);

@@ -1,3 +1,4 @@
+#include "DSP/Analysis/VoiceAnalyzer.h"
 #include "DSP/Core/Ar.h"
 #include "DSP/Core/FastMath.h"
 #include "DSP/Core/Stft.h"
@@ -203,6 +204,27 @@ TEST_CASE ("Parameter table is consistent", "[core][parameters]")
     CHECK (findParam ("nothing") == Param::Count);
     for (int m = 0; m < kNumModules; ++m)
         CHECK (std::string (paramInfo (commonParam ((ModuleId) m, Common::Order)).name) == "Order");
+}
+
+TEST_CASE ("A recording begins with the first sound that is none of the faint ones in front of it", "[core][beginning]")
+{
+    // Frames of white noise at a level, one stretch after the other; in which frame the recording begins, -1 if it was there from the start.
+    const auto beginsAt = [] (std::initializer_list<std::pair<int, double>> stretches) {
+        Beginning b;
+        int t = 0;
+        for (const auto& [frames, dB] : stretches)
+            for (int i = 0; i < frames; ++i, ++t)
+                if (b.push (dB < -500.0 ? 0.0f : (float) std::pow (10.0, dB / 10.0)))
+                    return t;
+        return -1;
+    };
+    CHECK (beginsAt ({ { 200, -96.0 }, { 50, -30.0 } }) == 200);                    // the dither of a silent track
+    CHECK (beginsAt ({ { 200, -85.0 }, { 50, -30.0 } }) == 200);                    // the model of a preamplifier
+    CHECK (beginsAt ({ { 100, -109.0 }, { 200, -85.0 }, { 50, -30.0 } }) == 300);   // silence, then that model: it is as little a recording as before
+    CHECK (beginsAt ({ { 100, -1000.0 }, { 200, -85.0 }, { 50, -30.0 } }) == 300);
+    CHECK (beginsAt ({ { 200, -60.0 }, { 50, -20.0 } }) == -1);                     // a quiet room belongs to it
+    CHECK (beginsAt ({ { 100, -1000.0 }, { 50, -30.0 } }) == -1);                   // of digital zero nothing was learned
+    CHECK (beginsAt ({ { 200, -96.0 }, { 50, -30.0 }, { 400, -96.0 }, { 50, -30.0 } }) == 200); // and only once
 }
 
 TEST_CASE ("Sliding quantile equals the sorted window", "[core]")

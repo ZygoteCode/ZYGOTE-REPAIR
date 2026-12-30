@@ -83,7 +83,10 @@ def main():
     n = lambda v, f: "–" if not np.isfinite(v) else f % v
     d += ["| %s | %s | %+.1f (%+.1f) | %+.2f | %+.3f | %s | %s | %.0f | %.1f | %s |" % (q[0], q[1], q[2], q[3], q[4], q[5], n(q[6], "%.1f"), n(q[7], "%.1f"), q[8], q[9], "%.2f → %.2f" % q[10:] if EARS else "–") for q in rows]
     d += noise_kinds()
-    (ROOT / "docs" / "validation" / "module_results.md").write_text("\n".join(d) + "\n", encoding="utf-8")
+    page = ROOT / "docs" / "validation" / "module_results.md"
+    before = page.read_text(encoding="utf-8")
+    real = before.find("\n## Schiocchi e respiri di persone vere")  # from here on: recordings that are not made here, measured by other scripts
+    page.write_text("\n".join(d) + "\n" + (before[real:] if real > 0 else ""), encoding="utf-8")
 
 
 if __name__ == "__main__":

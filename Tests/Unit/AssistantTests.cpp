@@ -217,6 +217,7 @@ TEST_CASE ("The assistant hears a mouth that clicks, and leaves one that does no
     REQUIRE (used (r, ModuleId::MouthDeClick));
     CHECK (r.before[(size_t) ModuleId::MouthDeClick].heard);
     CHECK (r.before[(size_t) ModuleId::MouthDeClick].perMinute > 100.0f);
+    CHECK (r.before[(size_t) ModuleId::MouthDeClick].perMinute < 230.0f); // 169 a minute were put in: one that is in both channels is one
 }
 
 TEST_CASE ("The assistant does not look for a mouth in music", "[assistant][music]")

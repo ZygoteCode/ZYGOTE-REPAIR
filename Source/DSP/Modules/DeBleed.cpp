@@ -85,9 +85,9 @@ void DeBleed::reset() noexcept
     leak.fill (0.0f);
     std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
     refDifference = refSum = 0.0f;
-    cut = mute = closed = still = 0;
-    loudest = loudestHere = 0.0f;
-    beginning.reset();
+    edits.fill ({});
+    still = 0;
+    loudest = 0.0f;
     for (auto* set : { &cameRe, &cameIm })
         for (auto& v : *set)
             std::fill (v.begin(), v.end(), 0.0f);
@@ -125,7 +125,7 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
     const float smooth = layout.coefficient (ZR_TUNED (bleedSmooth, 0.020)), decay = layout.coefficient (0.35 / 6.9), rise = (float) (layout.hopSeconds() * 24.0);
     const float quantile = (float) ZR_TUNED (bleedRestQuantile, 0.3);
     const float n2 = (float) norm, settle = layout.coefficient (0.030);
-    float heard = 0.0f, expected = 0.0f;
+    std::array<float, kMaxChannels> heard {}, expected {};
     for (int c = 0; c < channels; ++c)
     {
         auto& er = estimateRe[(std::size_t) c];
@@ -142,9 +142,9 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
             here[k] = frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k];
             there[k] = er[i] * er[i] + ei[i] * ei[i];
             sound += here[k];
-            expected += there[k];
+            expected[(std::size_t) c] += there[k];
         }
-        heard += sound;
+        heard[(std::size_t) c] = sound;
         if (p.version() >= 4 && sound * n2 < 1.0e-13f) // in digital silence nothing is taken out, not even what a sum in single precision leaves of nothing
         {
             std::fill (er.begin(), er.end(), 0.0f);
@@ -174,28 +174,45 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
     }
     // An edit says nothing about the path. Where the recording was cut to silence, or a gate has closed before it came here, the other source goes on in the side-chain, and `nothing arrives` would be
     // learned: with the weight of a silent frame, which is that of all others together, for minutes. That is what happened until version 0.3. The faint noise of a silent track in front says the same.
-    const float level = 4.0f * heard * n2 / (float) channels, slowly = layout.coefficient (26.0); // 10 dB in a minute
+    const float slowly = layout.coefficient (26.0); // 10 dB in a minute
     const int fade = (int) std::ceil (0.1 / layout.hopSeconds());
-    if (beginning.push (level) && p.version() >= 4)
+    std::array<bool, kMaxChannels> absent {};
+    bool silent = false;
+    if (p.version() >= 4)
     {
-        path.forget();
-        std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
-        cut = fade;
+        bool begins = false;
+        const std::array<bool, kMaxChannels> before { edits[0].begun, edits[1].begun };
+        for (int c = 0; c < channels; ++c)
+        {
+            auto& e = edits[(std::size_t) c];
+            const float level = 4.0f * heard[(std::size_t) c] * n2;
+            // A channel that comes in later than the other one has a path nobody has heard yet, and its share of what is known would grow as slowly as everything is forgotten.
+            const bool later = ! e.begun && level >= 1.0e-12f && channels == 2 && before[(std::size_t) (1 - c)];
+            e.begun = e.begun || level >= 1.0e-12f;
+            const bool here = e.beginning.push (level) || later;
+            begins = begins || here;
+            e.loudest = std::max (level, e.loudest * slowly);
+            if (level < std::max (1.0e-12f, 1.0e-6f * e.loudest))
+                e.cut = ++e.mute * layout.hopSeconds() > 0.3 ? fade : (layout.size + layout.hop - 1) / layout.hop; // the frames that still hold a part of it, and the fade behind an edit
+            else
+            {
+                e.mute = 0;
+                e.cut = here ? fade : std::max (0, e.cut - 1);
+            }
+            e.closed = heard[(std::size_t) c] < 0.01f * expected[(std::size_t) c] ? e.closed + 1 : 0;
+            absent[(std::size_t) c] = e.cut > 0 || (e.closed > 0 && e.closed * layout.hopSeconds() < 20.0);
+        }
+        if (begins)
+        {
+            path.forget();
+            std::fill (outputWeight.begin(), outputWeight.end(), 0.0f);
+        }
+        // A pause of the side-chain says nothing either: while its line only hisses, the path would be forgotten.
+        const float given = mid + side;
+        loudest = std::max (given, loudest * slowly);
+        still = given <= 1.0e-5f * loudest ? still + 1 : 0;
+        silent = still * layout.hopSeconds() > 0.13 || (absent[0] && (channels == 1 || absent[1]));
     }
-    loudestHere = std::max (level, loudestHere * slowly);
-    if (level < std::max (1.0e-12f, 1.0e-6f * loudestHere))
-        cut = ++mute * layout.hopSeconds() > 0.3 ? fade : (layout.size + layout.hop - 1) / layout.hop; // the frames that still hold a part of it, and the fade behind an edit
-    else
-    {
-        mute = 0;
-        cut = std::max (0, cut - 1);
-    }
-    closed = heard < 0.01f * expected ? closed + 1 : 0;
-    // A pause of the side-chain says nothing either: while its line only hisses, the path would be forgotten.
-    const float given = mid + side;
-    loudest = std::max (given, loudest * slowly);
-    still = given <= 1.0e-5f * loudest ? still + 1 : 0;
-    const bool silent = p.version() >= 4 && (cut > 0 || (closed > 0 && closed * layout.hopSeconds() < 20.0) || still * layout.hopSeconds() > 0.13);
     if (path.updates() && ! silent)
     {
         // Every frame counts with the inverse power of what the path does not explain: silence of the wanted source decides.
@@ -206,6 +223,8 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
             for (int c = 0; c < channels; ++c)
             {
                 const auto ci = (std::size_t) c;
+                if (absent[ci])
+                    continue;
                 const float yr = frame.re[ci][k], yi = frame.im[ci][k], er = yr - estimateRe[ci][i], ei = yi - estimateIm[ci][i];
                 rest += (er * er + ei * ei) * n2;
                 whole += (yr * yr + yi * yi) * n2;
@@ -215,7 +234,7 @@ void DeBleed::reference (SpectralFrame& frame) noexcept
         }
         const float* re[kMaxChannels] = { frame.re[0], frame.re[1] };
         const float* im[kMaxChannels] = { frame.im[0], frame.im[1] };
-        path.update (re, im, channels, weight.data(), n2);
+        path.update (re, im, channels, weight.data(), n2, absent);
     }
     path.advance();
 
@@ -558,8 +577,9 @@ void DeBleed::together (SpectralFrame& frame, double reductionDb, bool filter) n
         for (int k = 0; k < bins; ++k)
         {
             const float t = doubted ? std::clamp (weight[(std::size_t) k], 0.0f, 1.0f) : 1.0f;
-            frame.re[i][k] = limit * re[i][k] + wet * (xr[k] + t * (frame.re[i][k] - xr[k]));
-            frame.im[i][k] = limit * im[i][k] + wet * (xi[k] + t * (frame.im[i][k] - xi[k]));
+            // The limit counts from what the filter has left, as it always did: what the filter knows it takes out whole.
+            frame.re[i][k] = xr[k] + wet * t * (frame.re[i][k] - xr[k]);
+            frame.im[i][k] = xi[k] + wet * t * (frame.im[i][k] - xi[k]);
         }
     }
     finish (frame, bins, re, im);
@@ -619,9 +639,14 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
     if (network)
         weigh (frame, asCame);
     double before = 1.0e-20, after = 1.0e-20;
+    std::array<double, kMaxChannels> came {};
     for (int c = 0; c < channels; ++c)
+    {
+        double& sum = came[(std::size_t) c];
         for (int k = 0; k < bins; ++k)
-            before += (frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k]) * n2;
+            sum += (frame.re[(std::size_t) c][k] * frame.re[(std::size_t) c][k] + frame.im[(std::size_t) c][k] * frame.im[(std::size_t) c][k]) * n2;
+        before += sum;
+    }
     if (model == 0)
     {
         reference (frame);
@@ -669,16 +694,19 @@ void DeBleed::processFrame (SpectralFrame& frame) noexcept
 
     // Stereo preservation: both channels move towards their common gain.
     const float together = channels == 2 && frame.context->linked ? 1.0f : (float) (channels == 2 ? p.unit (Param::BleedStereo) : 0.0);
+    // A channel in which there is nothing has no say in it: until version 0.3 its closed gain took 6 dB from a voice that was recorded on the other channel alone.
+    const auto nothing = [&] (int c) { return p.version() >= 4 && channels == 2 && came[(std::size_t) c] < 1.0e-4 * came[(std::size_t) (1 - c)]; };
     for (int c = 0; c < channels; ++c)
     {
         auto& ch = state[(std::size_t) c];
         const auto& other = state[(std::size_t) (channels - 1 - c)];
         float* re = frame.re[(std::size_t) c];
         float* im = frame.im[(std::size_t) c];
+        const float share = nothing (c) ? together : (nothing (channels - 1 - c) ? 0.0f : 0.5f * together);
         for (int k = 0; k < bins; ++k)
         {
             const auto i = (std::size_t) k;
-            const float g = ch.gain[i] + 0.5f * together * (other.gain[i] - ch.gain[i]);
+            const float g = ch.gain[i] + share * (other.gain[i] - ch.gain[i]);
             if (frame.wantDetector)
             {
                 re[k] *= 1.0f - g;

@@ -128,6 +128,32 @@ TEST_CASE ("De-Reverb gives back the loudness that went with the room", "[dereve
     }
 }
 
+TEST_CASE ("De-Reverb: nobody hears the voice where only the room is asked for, and two microphones have a loudness each", "[dereverb]")
+{
+    using zygote::repair::Common;
+    using zygote::repair::commonParam;
+    using zygote::repair::ModuleId;
+    const double fs = 48000.0;
+    const int n = samples (12.0, fs), from = samples (6.0, fs);
+    const auto dry = voice (n, fs), wet = convolve (dry, response (fs, 0.9, -5.0, 33));
+    const auto run = [&] (std::initializer_list<std::pair<Param, double>> more, const std::vector<float>& l, const std::vector<float>& r) {
+        auto p = with ({ { Param::ReverbOn, 1 }, { Param::ReverbAmount, 100 } });
+        for (const auto& [k, v] : more)
+            p.set (k, v);
+        return render (p, l, r, fs);
+    };
+    // What was taken out is the same with Keep Level and without it.
+    for (const auto& listening : { std::pair { commonParam (ModuleId::DeReverb, Common::Listen), 1.0 }, std::pair { Param::Delta, 1.0 } })
+        CHECK (run ({ listening, { Param::ReverbLevel, 1 } }, wet, wet).left == run ({ listening, { Param::ReverbLevel, 0 } }, wet, wet).left);
+    // A close microphone and a distant one in one file.
+    const auto both = run ({ { commonParam (ModuleId::DeReverb, Common::Channels), 1 } }, dry, wet);
+    const double close = rmsDb (both.left, from, n) - rmsDb (dry, from, n), distant = rmsDb (both.right, from, n) - rmsDb (wet, from, n);
+    const double linked = rmsDb (run ({}, dry, wet).left, from, n) - rmsDb (dry, from, n);
+    INFO ("the close one " << close << " dB louder (" << linked << " with one gain for both), the distant one " << distant);
+    CHECK (std::abs (close) < 0.5);
+    CHECK (std::abs (distant) < 1.5);
+}
+
 TEST_CASE ("De-Reverb hardly touches a dry voice and nothing at zero amount", "[dereverb]")
 {
     const double fs = 48000.0;

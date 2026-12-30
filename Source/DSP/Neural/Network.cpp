@@ -128,9 +128,14 @@ struct Reader
 {
     const unsigned char* p;
     const unsigned char* end;
-    bool good = true;
-    int count = 0; // weights
+    bool good = true, counting = false; // counting: weights are passed over, only their number is wanted
+    int count = 0;                      // weights
 
+    void pass (std::size_t n)
+    {
+        good = good && (std::size_t) (end - p) >= n;
+        p += good ? n : 0;
+    }
     bool take (void* out, std::size_t n)
     {
         if (! good || (std::size_t) (end - p) < n)
@@ -150,12 +155,24 @@ struct Reader
     }
     void read (std::vector<float>& v, std::size_t n)
     {
+        if (counting)
+        {
+            pass (2 * n);
+            count += (int) n;
+            return;
+        }
         v.resize (n);
         for (auto& x : v)
             x = weight();
     }
     void read (Matrix& m, int rows, int cols)
     {
+        if (counting)
+        {
+            pass ((std::size_t) rows * (sizeof (float) + (std::size_t) cols));
+            count += rows * cols;
+            return;
+        }
         m.size (rows, cols);
         take (m.scale.data(), (std::size_t) rows * sizeof (float));
         for (const float v : m.scale)
@@ -173,6 +190,8 @@ struct Reader
     }
     void read (std::vector<int>& v, std::size_t n, int highest)
     {
+        if (counting)
+            return pass (2 * n);
         v.resize (n);
         for (auto& x : v)
         {
@@ -358,6 +377,95 @@ std::shared_ptr<const NetworkModel> check (const std::shared_ptr<NetworkModel>& 
 }
 } // namespace
 
+namespace
+{
+/** Description, structure and weights, everything between the first byte and the check data. Returns null, or what is wrong. */
+const char* parse (Reader& r, NetworkModel& m)
+{
+    using Kind = NetworkModel::Kind;
+    constexpr int kUnits = NetworkModel::kUnits, kFeatures = NetworkModel::kFeatures, kBands = NetworkModel::kBands, kLow = NetworkModel::kLow, kOrder = NetworkModel::kOrder;
+    char magic[4] {};
+    std::int32_t length = 0, shape[4] {};
+    r.take (magic, 4);
+    const bool fourth = std::memcmp (magic, "ZRN4", 4) == 0, third = fourth || std::memcmp (magic, "ZRN3", 4) == 0, second = third || std::memcmp (magic, "ZRN2", 4) == 0;
+    if (! second && std::memcmp (magic, "ZRN1", 4) != 0)
+        return "not a network of this plug-in";
+    r.take (&length, 4);
+    if (length < 0 || length > 100000)
+        return "bad description";
+    m.description.resize ((std::size_t) length);
+    r.take (m.description.data(), (std::size_t) length);
+    std::int32_t nameLength = 0;
+    r.take (&nameLength, 4);
+    if (nameLength < 0 || nameLength > 64)
+        return "bad name";
+    m.task.resize ((std::size_t) nameLength);
+    r.take (m.task.data(), (std::size_t) nameLength);
+    if (second)
+    {
+        m.kind = Kind::Grid;
+        m.live = r.whole (0, 1) == 1;
+        m.generation = fourth ? 4 : (third ? 3 : 2); // ZRN4: one number more, the guide
+        const int start = (int) (r.end - r.p);
+        r.read (m.grid, m.generation);
+        if (! r.good)
+            return "weights are missing or not finite";
+        m.bytes = start - (int) (r.end - r.p);
+        m.parameters = r.count;
+        return nullptr;
+    }
+    r.take (shape, sizeof (shape));
+    if (! r.good || shape[0] < 0 || shape[0] > 1 || shape[1] < 1 || shape[1] > 8 || shape[2] < 1 || shape[2] > 8 || shape[3] < 0 || shape[3] > 128)
+        return "unknown architecture";
+    m.kind = (Kind) shape[0];
+    m.groups = shape[1];
+    m.layers = shape[2];
+    m.channels = shape[3];
+    const int w = m.width(), c = m.channels, before = (int) (r.end - r.p);
+
+    r.read (m.enter, kFeatures, w);
+    if (m.kind == Kind::Voice)
+    {
+        r.read (m.c1, 2, c, 2, 5, 2, 2, false);
+        r.read (m.c2, c, c, 1, 5, 2, 2, false);
+        r.read (m.c3, c, c, 1, 3, 2, 1, false);
+        r.read (m.low, c * 16, w);
+    }
+    m.core.resize ((std::size_t) (m.layers * m.groups));
+    for (auto& g : m.core)
+        r.read (g, kUnits, kUnits);
+    r.read (m.gains, w, kBands);
+    r.read (m.presence, w, 1);
+    if (m.kind == Kind::Voice)
+    {
+        m.fine.resize (2);
+        for (auto& g : m.fine)
+            r.read (g, kUnits, kUnits);
+        r.read (m.narrow, w, 2 * kUnits);
+        r.read (m.coefficients, 2 * kUnits, kLow * kOrder * 2 / 4);
+        r.read (m.expand, kOrder * 2 + c, kOrder * 2, 1, 4, 2, 1, true);
+        r.read (m.last, kOrder * 2 + c, kOrder * 2, 1, 4, 2, 1, true);
+        r.read (m.alpha, 2 * kUnits, 1);
+    }
+    if (! r.good)
+        return "weights are missing or not finite";
+    m.bytes = before - (int) (r.end - r.p);
+    m.parameters = r.count;
+    return nullptr;
+}
+} // namespace
+
+int NetworkModel::weightsIn (const void* data, std::size_t size)
+{
+    if (data == nullptr || size < 40)
+        return 0;
+    const auto* bytes = static_cast<const unsigned char*> (data);
+    Reader r { bytes, bytes + size - 8 };
+    r.counting = true;
+    NetworkModel m;
+    return parse (r, m) == nullptr ? m.parameters : 0;
+}
+
 std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::size_t size, std::string& error)
 {
     const auto fail = [&error] (const char* why) {
@@ -374,74 +482,9 @@ std::shared_ptr<const NetworkModel> NetworkModel::load (const void* data, std::s
     if (hash != stored)
         return fail ("the file is damaged");
     Reader r { bytes, bytes + size - 8 };
-    char magic[4] {};
-    std::int32_t length = 0, shape[4] {};
-    r.take (magic, 4);
-    const bool fourth = std::memcmp (magic, "ZRN4", 4) == 0, third = fourth || std::memcmp (magic, "ZRN3", 4) == 0, second = third || std::memcmp (magic, "ZRN2", 4) == 0;
-    if (! second && std::memcmp (magic, "ZRN1", 4) != 0)
-        return fail ("not a network of this plug-in");
-    r.take (&length, 4);
-    if (length < 0 || length > 100000)
-        return fail ("bad description");
     auto m = std::make_shared<NetworkModel>();
-    m->description.resize ((std::size_t) length);
-    r.take (m->description.data(), (std::size_t) length);
-    std::int32_t nameLength = 0;
-    r.take (&nameLength, 4);
-    if (nameLength < 0 || nameLength > 64)
-        return fail ("bad name");
-    m->task.resize ((std::size_t) nameLength);
-    r.take (m->task.data(), (std::size_t) nameLength);
-    if (second)
-    {
-        m->kind = Kind::Grid;
-        m->live = r.whole (0, 1) == 1;
-        m->generation = fourth ? 4 : (third ? 3 : 2); // ZRN4: one number more, the guide
-        const int start = (int) (r.end - r.p);
-        r.read (m->grid, m->generation);
-        if (! r.good)
-            return fail ("weights are missing or not finite");
-        m->bytes = start - (int) (r.end - r.p);
-        m->parameters = r.count;
-        return check (m, r, error);
-    }
-    r.take (shape, sizeof (shape));
-    if (! r.good || shape[0] < 0 || shape[0] > 1 || shape[1] < 1 || shape[1] > 8 || shape[2] < 1 || shape[2] > 8 || shape[3] < 0 || shape[3] > 128)
-        return fail ("unknown architecture");
-    m->kind = (Kind) shape[0];
-    m->groups = shape[1];
-    m->layers = shape[2];
-    m->channels = shape[3];
-    const int w = m->width(), c = m->channels, before = (int) (r.end - r.p);
-
-    r.read (m->enter, kFeatures, w);
-    if (m->kind == Kind::Voice)
-    {
-        r.read (m->c1, 2, c, 2, 5, 2, 2, false);
-        r.read (m->c2, c, c, 1, 5, 2, 2, false);
-        r.read (m->c3, c, c, 1, 3, 2, 1, false);
-        r.read (m->low, c * 16, w);
-    }
-    m->core.resize ((std::size_t) (m->layers * m->groups));
-    for (auto& g : m->core)
-        r.read (g, kUnits, kUnits);
-    r.read (m->gains, w, kBands);
-    r.read (m->presence, w, 1);
-    if (m->kind == Kind::Voice)
-    {
-        m->fine.resize (2);
-        for (auto& g : m->fine)
-            r.read (g, kUnits, kUnits);
-        r.read (m->narrow, w, 2 * kUnits);
-        r.read (m->coefficients, 2 * kUnits, kLow * kOrder * 2 / 4);
-        r.read (m->expand, kOrder * 2 + c, kOrder * 2, 1, 4, 2, 1, true);
-        r.read (m->last, kOrder * 2 + c, kOrder * 2, 1, 4, 2, 1, true);
-        r.read (m->alpha, 2 * kUnits, 1);
-    }
-    if (! r.good)
-        return fail ("weights are missing or not finite");
-    m->bytes = before - (int) (r.end - r.p);
-    m->parameters = r.count;
+    if (const char* why = parse (r, *m))
+        return fail (why);
     return check (m, r, error);
 }
 

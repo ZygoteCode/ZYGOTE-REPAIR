@@ -165,6 +165,9 @@ protected:
         the first of them leaves is no recording any more, and the next one takes the traces for something: with wind and noise together PESQ +1.09
         after each other, +1.31 for De-Noise alone. So the next network hears the recording as the one before had heard it, and of the two answers the
         smaller one counts: +1.35. (Defects of different kinds, a room and noise, are better off one after the other.)
+        That was so until version 0.3, and PESQ was the judge. The smaller of two answers also counts wherever one of the two has taken voice for noise: over seven kinds of recordings with wind
+        and noise 0.54 dB of the voice that could be heard went that way, against 0.33 dB one after the other, with the same votes (3.82 and 3.80) and the words as easy to understand (ESTOI
+        0.903 and 0.905). The networks of today leave no traces that another one could take for something. Since version 0.4 they work in a row.
         work(): the module with its network, on the frame. prior: see joinBefore(). */
     template <typename Work>
     void afterFamily (SpectralFrame& frame, int bins, float prior, Work&& work) noexcept

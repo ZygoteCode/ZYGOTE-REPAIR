@@ -146,6 +146,36 @@ TEST_CASE ("De-Bleed cancels a source it knows from the side-chain", "[debleed]"
     CHECK (snrDb (mix, alone.left, 0, n) > 90.0);
 }
 
+TEST_CASE ("De-Bleed: of two microphones in one file each keeps what is known about its own path while it is cut", "[debleed][edited]")
+{
+    const double fs = 48000.0;
+    const int n = samples (20.0, fs), off = samples (6.0, fs), on = samples (14.0, fs);
+    const auto cleanLeft = voice (n, fs), cleanRight = voice (n, fs, 180.0), source = gaussian (n, 77, 0.08f);
+    auto left = cleanLeft, right = cleanRight;
+    for (int i = 0; i < n; ++i)
+    {
+        left[(size_t) i] += i < 200 ? 0.0f : 0.5f * source[(size_t) (i - 200)];
+        right[(size_t) i] += i < 330 ? 0.0f : 0.35f * source[(size_t) (i - 330)];
+    }
+    auto cut = left, late = left;
+    std::fill (cut.begin() + off, cut.begin() + on, 0.0f);
+    std::fill (late.begin(), late.begin() + off, 0.0f);
+    const auto p = with ({ { Param::BleedOn, 1 } });
+    const auto whole = render (p, left, right, fs, 512, nullptr, &source), edited = render (p, cut, right, fs, 512, nullptr, &source), entering = render (p, late, right, fs, 512, nullptr, &source);
+    // Right behind the cut the left one is as clean as if nothing had been cut, and the other one has not noticed it.
+    const int a = on + samples (0.1, fs), b = on + samples (1.5, fs);
+    INFO ("left behind the cut: " << snrDb (cleanLeft, cut, a, b) << " dB came, " << snrDb (cleanLeft, edited.left, a, b) << " after, " << snrDb (cleanLeft, whole.left, a, b) << " without the cut");
+    CHECK (snrDb (cleanLeft, whole.left, a, b) > snrDb (cleanLeft, left, a, b) + 10.0);
+    CHECK (snrDb (cleanLeft, edited.left, a, b) > snrDb (cleanLeft, whole.left, a, b) - 2.0);
+    INFO ("right: " << snrDb (cleanRight, edited.right, off, n) << " dB, " << snrDb (cleanRight, whole.right, off, n) << " without the cut");
+    CHECK (snrDb (cleanRight, edited.right, off, n) > snrDb (cleanRight, whole.right, off, n) - 1.5);
+    // One that comes in later is known a second and a half later, not when all the time before it has been forgotten.
+    const int c = off + samples (1.5, fs), d = off + samples (4.0, fs);
+    INFO ("left, coming in at 6 s: " << snrDb (cleanLeft, entering.left, c, d) << " dB, " << snrDb (cleanLeft, whole.left, c, d) << " if it was there from the start");
+    CHECK (snrDb (cleanLeft, entering.left, c, d) > snrDb (cleanLeft, whole.left, c, d) - 6.0);
+    CHECK (snrDb (cleanLeft, entering.left, c, d) > snrDb (cleanLeft, late, c, d) + 8.0);
+}
+
 TEST_CASE ("De-Bleed learns the spectra of the bleed", "[debleed]")
 {
     const double fs = 48000.0;

@@ -240,6 +240,27 @@ bool examine (RepairEngine& engine, ModuleId m, const Audio& in, const float* co
     });
     if (! complete)
         return false;
+    // What happens in both channels at the same time has happened once. The limits in decide() were found with one channel.
+    if (channels == 2 && ! events.empty())
+    {
+        std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b) { return a.start < b.start; });
+        std::size_t kept = 0;
+        for (const auto d : events)
+        {
+            bool known = false;
+            for (std::size_t j = kept; j > 0 && kept - j < 4 && ! known; --j)
+                if (auto& o = events[j - 1]; (o.channel & d.channel) == 0 && d.start < o.start + o.length)
+                {
+                    o.length = (int) (std::max (o.start + o.length, d.start + d.length) - o.start);
+                    o.severity = std::max (o.severity, d.severity);
+                    o.channel = (std::uint8_t) (o.channel | d.channel);
+                    known = true;
+                }
+            if (! known)
+                events[kept++] = d;
+        }
+        events.resize (kept);
+    }
 
     // The voice: level of the frames with a pitch, and of the pauses. The analysis hears the input of the engine.
     double speech = 0.0, silence = 0.0, anything = 0.0;
@@ -652,7 +673,7 @@ AssistantReport RepairAssistant::run (const float* const* x, int channels, int n
                 if (! examine (engine, m, now, side, fs, settings, music, e, alive))
                     return report;
                 const auto* const net = networks[i][settings.choice (Param::Content) == 0 ? 1 : kForMusic].get();
-                const bool within = (m == ModuleId::MouthDeClick || m == ModuleId::DeBreath) && settings.choice (Param::Networks) == 0; // their networks are a part of the module
+                const bool within = (m == ModuleId::MouthDeClick || m == ModuleId::DeBreath) && settings.version() >= 3; // their networks are a part of the module
                 const int generation = within ? 3 : (net == nullptr ? 0 : net->generation);
                 if (m == ModuleId::DeClip && generation >= 3 && ! listenForDamage (engine, now, fs, settings, music, e, alive))
                     return report;

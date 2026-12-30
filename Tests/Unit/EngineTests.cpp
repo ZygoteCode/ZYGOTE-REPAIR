@@ -61,12 +61,41 @@ TEST_CASE ("Removed plus repaired equals the input for every module", "[engine][
         if (! available (id))
             continue;
         INFO (moduleName (id));
-        const auto wet = render (with ({ { commonParam (id, Common::On), 1 } }), l, r, 48000.0);
-        const auto removed = render (with ({ { commonParam (id, Common::On), 1 }, { commonParam (id, Common::Listen), 1 } }), l, r, 48000.0);
+        // Without Keep Level: what that adds to the voice is not heard among what is taken out (ReverbTests).
+        const auto wet = render (with ({ { commonParam (id, Common::On), 1 }, { Param::ReverbLevel, 0 } }), l, r, 48000.0);
+        const auto removed = render (with ({ { commonParam (id, Common::On), 1 }, { commonParam (id, Common::Listen), 1 }, { Param::ReverbLevel, 0 } }), l, r, 48000.0);
         std::vector<float> sum (l.size());
         for (size_t i = 0; i < l.size(); ++i)
             sum[i] = wet.left[i] + removed.left[i];
         CHECK (snrDb (l, sum, 2000, 48000) > 90.0);
+    }
+}
+
+TEST_CASE ("A silent channel changes nothing on the other one", "[engine][stereo]")
+{
+    // A voice on one side of a stereo track. Until version 0.3 De-Bleed took 6 dB from it, because the closed gain of the empty side counted half.
+    auto x = voice (96000, 48000.0);
+    const auto hiss = gaussian (96000, 4u, 0.003f), side = gaussian (96000, 5u, 0.05f);
+    for (size_t i = 0; i < x.size(); ++i)
+        x[i] += hiss[i];
+    const std::vector<float> nothing (x.size(), 0.0f);
+    const auto compare = [&] (const ParamSet& p) {
+        const auto both = render (p, x, x, 48000.0, 512, nullptr, &side), left = render (p, x, nothing, 48000.0, 512, nullptr, &side), right = render (p, nothing, x, 48000.0, 512, nullptr, &side);
+        CHECK (snrDb (both.left, left.left, 4000, 90000) > 38.0);
+        CHECK (snrDb (both.left, right.right, 4000, 90000) > 38.0);
+        CHECK (rmsDb (left.right, 0, 90000) < -200.0);
+        CHECK (rmsDb (right.left, 0, 90000) < -200.0);
+    };
+    for (int m = 0; m < kNumModules; ++m)
+        if (const auto id = (ModuleId) m; available (id))
+        {
+            INFO (moduleName (id));
+            compare (with ({ { commonParam (id, Common::On), 1 } }));
+        }
+    for (const int model : { 0, 1, 2 })
+    {
+        INFO ("De-Bleed, model " << model);
+        compare (with ({ { Param::BleedOn, 1 }, { Param::BleedModel, model } }));
     }
 }
 

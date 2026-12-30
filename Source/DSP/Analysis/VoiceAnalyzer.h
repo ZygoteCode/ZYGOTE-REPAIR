@@ -11,8 +11,8 @@
 namespace zygote::repair
 {
 /** Where a recording begins. In front of a take a track is silent, but hardly ever quite: the dither of its file lies at -96 dBFS, the model of a preamplifier breathes at -85. What is learned from
-    that - a floor, a path, a room - is wrong for all that follows, for half a minute and more. Everything quieter than `faint` so far, and now something 20 dB above it: here it begins, and what was
-    before does not count. The last frames are left out of the comparison, for a take may be faded in, or come through a gate that opens. (Since version 0.4. A limit alone would not do: whole
+    that - a floor, a path, a room - is wrong for all that follows, for half a minute and more. Everything quieter than `faint` so far, and now something that is not, 20 dB above all of it: here it begins,
+    and what was before does not count. The last frames are left out of the comparison, for a take may be faded in, or come through a gate that opens. (Since version 0.4. A limit alone would not do: whole
     recordings are that quiet.) */
 class Beginning
 {
@@ -28,7 +28,7 @@ public:
     {
         if (! waiting())
             return false;
-        if (loudest > 0.0f && power > 100.0f * loudest)
+        if (loudest > 0.0f && power > std::max (faint, 100.0f * loudest))
         {
             loudest = 1.0f; // it begins once
             return true;

@@ -11,7 +11,9 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <memory>
 
 using zygote::ZygoteRepairProcessor;
 using zygote::repair::Param;
@@ -429,18 +431,43 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
     ModelStore::setFolderOverride (juce::File::createTempFile ("zyrepair-models")); // nothing is installed there
     {
         const ModelStore store;
+        // Nothing is read before a session asks, and then only what it needs: the present networks, and the two of version 0.2 that De-Plosive keeps.
+        CHECK (store.inMemory() == 0);
+        const auto today = store.networks (ModelStore::kCurrent);
+        const int now = store.inMemory();
+        CHECK (now == (int) std::count_if (store.entries().begin(), store.entries().end(), [] (const auto& e) { return e.place != Place::Classic && e.task != "mouth"; })
+                          + (int) std::count_if (store.earlier().begin(), store.earlier().end(), [] (const auto& e) { return e.task == "wind" && e.generation == 2; }));
+        {
+            const auto once = store.networks (ModelStore::kCurrent); // a second instance shares them
+            CHECK (once == today);
+            CHECK (store.inMemory() == now);
+        }
+        const auto first = store.networks (ModelStore::kVersion01), third = store.networks (ModelStore::kVersion03);
         for (const auto& e : store.entries())
         {
             bool there = false;
+            const auto weights = store.weightsOf (e);
+            REQUIRE (weights != nullptr);
             // The large network of Mouth De-Click is there for sessions of 0.2 and 0.3 only.
-            for (const auto& set : store.networks (e.place == Place::Classic ? ModelStore::kVersion01 : (e.task == "mouth" ? ModelStore::kVersion03 : ModelStore::kCurrent)))
-                there = there || std::find (set.begin(), set.end(), e.weights) != set.end();
+            for (const auto& set : e.place == Place::Classic ? first : (e.task == "mouth" ? third : today))
+                there = there || std::find (set.begin(), set.end(), weights) != set.end();
             INFO (e.task << ", " << zygote::models::nameOf (e.place));
             CHECK (there);
         }
+        // What the head of a file says is what its weights are. (weightsOf() checks the sum, the structure and the test frames of each.)
+        for (const auto* some : { &store.entries(), &store.earlier() })
+            for (const auto& e : *some)
+            {
+                INFO (e.task << ", " << zygote::models::nameOf (e.place) << ", generation " << e.generation);
+                const auto weights = store.weightsOf (e);
+                REQUIRE (weights != nullptr);
+                CHECK (juce::String (weights->task) == e.task);
+                CHECK (weights->generation == e.generation);
+                CHECK (weights->parameters == e.parameters);
+                CHECK ((weights->kind == zygote::repair::NetworkModel::Kind::Grid ? (Place) weights->quality() : Place::Classic) == e.place);
+            }
 
         // De-Plosive keeps what 0.2 had for wind, De-Wind has its successors where there are some.
-        const auto today = store.networks (ModelStore::kCurrent);
         CHECK (today[(std::size_t) ModuleId::DePlosive] == store.networks (ModelStore::kVersion02)[(std::size_t) ModuleId::DePlosive]);
         CHECK (today[(std::size_t) ModuleId::DePlosive][1] != nullptr);
 
@@ -463,7 +490,6 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
             }
 
         // What version 0.3 had: a network of its own for nine places, those of 0.2 for the others, and nothing that came later.
-        const auto third = store.networks (ModelStore::kVersion03);
         struct Generation
         {
             ModuleId module;
@@ -510,6 +536,33 @@ TEST_CASE ("Every network inside the plug-in reaches its module, and the version
             CHECK (p.getLatencySamples() == latency);
         }
     }
+    ModelStore::setFolderOverride ({});
+}
+
+// Not part of the suite: zyrepair_plugin_tests.exe [load]
+TEST_CASE ("How long the networks take to open", "[.][load]")
+{
+    using zygote::models::ModelStore;
+    juce::ScopedJuceInitialiser_GUI juce;
+    ModelStore::setFolderOverride (juce::File::createTempFile ("zyrepair-models"));
+    const auto ms = [] (auto&& work) {
+        const auto from = std::chrono::steady_clock::now();
+        work();
+        return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - from).count();
+    };
+    std::unique_ptr<ModelStore> store;
+    const double heads = ms ([&] { store = std::make_unique<ModelStore>(); });
+    decltype (store->networks (0)) today;
+    const double present = ms ([&] { today = store->networks (ModelStore::kCurrent); });
+    const int needed = store->inMemory();
+    std::vector<std::shared_ptr<const zygote::repair::NetworkModel>> all;
+    today = {};
+    const double everything = ms ([&] { // what every plug-in did when it opened, until version 0.3
+        for (const auto* some : { &store->entries(), &store->earlier() })
+            for (const auto& e : *some)
+                all.push_back (store->weightsOf (e));
+    });
+    WARN ("heads of " << all.size() << " networks: " << heads << " ms; the " << needed << " of today: " << present << " ms; all of them, one after the other: " << everything << " ms");
     ModelStore::setFolderOverride ({});
 }
 

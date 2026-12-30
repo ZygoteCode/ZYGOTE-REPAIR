@@ -19,6 +19,8 @@
 
 Riverbero prima del rumore è una misura, non un'opinione: su 24 voci in stanze rumorose +3,8 dB e PESQ +0,67 contro +3,7 e +0,60 nell'ordine inverso, e il vantaggio resta in *Live*
 (+0,37 contro +0,36) e senza reti (+0,26 contro +0,21).
+Con le reti della 0.4, 20 voci con rumore in una stanza, voto stimato da 1 a 5 (com'erano 1,9): 2,99 in quest'ordine, 2,92 nell'altro, 2,87 se tutte e due sentono la registrazione com'era e le risposte si moltiplicano. Da soli: De-Reverb 2,34, De-Noise 1,93.
+Dove rumore non ce n'è, De-Noise dopo De-Reverb non aiuta: in nove stanze 2,81 contro 2,90, con 0,3 dB di voce in meno. L'assistente lo propone solo quando misura del rumore.
 
 L'utente può cambiare l'ordine: ogni modulo ha un parametro *Order* e la corsia (*Main*, *A*, *B*).
 
@@ -56,6 +58,8 @@ Regole scritte nel codice per le coppie K:
 - **Mouth / Breath.** I click dentro un respiro si giudicano con soglia più alta.
 - **Wind / Noise.** De-Wind segue la retta dello spettro e la sua pendenza; De-Noise il minimo su secondi. La raffica è troppo
   veloce per il secondo.
+- **Wind / Plosive / Noise, con le reti.** Ogni rete conosce anche i difetti delle altre due. Dalla 0.4 lavorano in fila: la seconda sente ciò che la prima ha lasciato, e ciò che è già pulito lo fa passare. Fino alla 0.3 sentivano
+  la stessa registrazione e contava la risposta più bassa: due errori invece di uno, e quasi il doppio della voce perso ([misure](neural_inference.md)). De-Plosive dopo De-Wind non fa niente: i colpi li ha già tolti lui.
 
 ## Cosa si controlla
 

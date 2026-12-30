@@ -97,8 +97,14 @@ private:
     void refreshLearned();
     void sendLearned();
     void giveToEngine (const Learned& l) noexcept;
+    struct Networks
+    {
+        int seen = 0, version = 0; // ModelStore::generation(), and whose networks these are
+        std::array<repair::NetworkSet, repair::kNumModules> weights;
+    };
+    [[nodiscard]] Networks takeNetworks() const;
     /** Only while the audio thread is out of the engine. */
-    void giveNetworks();
+    void giveNetworks (const Networks& n);
     void exchangeNetworks();
     std::atomic<float>* networksWanted = nullptr;
     int versionGiven = 0;

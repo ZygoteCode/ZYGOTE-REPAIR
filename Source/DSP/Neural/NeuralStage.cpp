@@ -460,7 +460,8 @@ void NetworkModule::resetNetwork() noexcept
 
 bool NetworkModule::takeBefore (SpectralFrame& frame, int bins) noexcept
 {
-    if (frame.beforeRe[0] == nullptr || ! stage.knowsAllVoices())
+    const bool inARow = frame.context->params->version() >= 4 && ZR_TUNED (familyRow, 1.0) > 0.5; // see afterFamily()
+    if (inARow || frame.beforeRe[0] == nullptr || ! stage.knowsAllVoices())
     {
         waiting = 0;
         return false;

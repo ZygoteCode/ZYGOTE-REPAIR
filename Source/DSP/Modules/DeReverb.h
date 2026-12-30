@@ -70,12 +70,17 @@ private:
     float midPower = 0.0f, sidePower = 0.0f;
     std::array<float, 2> recent {}; // power of the two channels
     /** The room was part of the loudness: without it a voice two metres from the microphone comes out some 5 dB quieter. The gain that gives it back follows what went in and what comes out
-        while somebody speaks, over the last seconds; it never lowers anything and never goes beyond 9 dB. before: spokenPower() of the recording at the time of the frame. */
-    void keepLevel (SpectralFrame& frame, double before) noexcept;
-    [[nodiscard]] double spokenPower (const SpectralFrame& frame) const noexcept;
+        while somebody speaks, over the last seconds; it never lowers anything and never goes beyond 9 dB. One gain for both channels, so that the image stays; two microphones in one file (Dual Mono)
+        have one each. before: spokenPower() of the recording at the time of the frame. */
+    void keepLevel (SpectralFrame& frame, std::array<double, kMaxChannels> before) noexcept;
+    [[nodiscard]] std::array<double, kMaxChannels> spokenPower (const SpectralFrame& frame) const noexcept;
     [[nodiscard]] double spokenPower (const float* re, const float* im) const noexcept;
-    double levelIn = 0.0, levelOut = 0.0, loudest = 0.0, makeup = 1.0;
-    int spoken = 0; // frames with a voice so far
+    struct Level
+    {
+        double in = 0.0, out = 0.0, loudest = 0.0, makeup = 1.0;
+        int spoken = 0; // frames with a voice so far
+    };
+    std::array<Level, kMaxChannels> levels;
     void linearStage (SpectralFrame& frame) noexcept;
     void together (SpectralFrame& frame, double reductionDb, bool predict) noexcept;
     std::array<std::vector<float>, kMaxChannels> cameRe, cameIm; // the recording as it came, while the network waits for the frames it answers

@@ -406,6 +406,13 @@ Letto prima di progettare gli addestramenti lunghi della 0.2. Tutte le cifre son
 | CoFi-Lite, Yang et al. 2026, [arXiv 2607.10142](https://arxiv.org/abs/2607.10142) | 200 ore di dati, 250 000 passi da 80 s | la nostra rete del rumore ne aveva visti quindici volte meno: il collo di bottiglia è la velocità di addestramento |
 | CleanUMamba, 2024, [arXiv 2410.11062](https://arxiv.org/abs/2410.11062) | a parità di pesi Mamba 2,42, LSTM 2,32 | una ricorrenza lineare è stata provata per il tempo di calcolo: sulla RTX 2060 è da tre a cinque volte più lenta della GRU di cuDNN (41-59 ms contro 12 per blocco e passo) |
 
+### Pesi a metà strada fra due reti
+
+Wortsman et al. 2022 (WiSE-FT, CVPR): fra i pesi di una rete e quelli della stessa rete riaddestrata su dati nuovi si può interpolare in linea retta, $w=(1-\alpha)\,w_{prima}+\alpha\,w_{dopo}$. La via di mezzo tiene ciò che il riaddestramento aveva fatto perdere fuori dai dati nuovi, senza calcoli in più né in
+addestramento né in uso. Provato dagli autori su immagini, non su audio.
+
+**Che cosa ne segue qui [misurato]:** le reti della 0.4 ripartono da quelle della 0.3, quindi la retta esiste. Su vento e stanze il mezzo perde meno voce della rete nuova con quasi lo stesso voto, o ha un voto migliore di tutte e due ([addestramento](../machine_learning/training_strategy.md)).
+
 ### Separazione e generazione
 
 Le reti di separazione (MDX23C, HT Demucs, BS e Mel-Band RoFormer, SCNet) lavorano offline su blocchi di secondi. I modelli generativi (SGMSE+, VoiceFixer, Resemble Enhance, Miipher) ricostruiscono il segnale: a SNR basso possono inventare suoni simili al parlato, e le metriche senza riferimento possono non accorgersene. Un confronto del 2026 colloca il contenuto spurio sotto circa -7 dB di SNR.
@@ -428,6 +435,7 @@ Le reti di separazione (MDX23C, HT Demucs, BS e Mel-Band RoFormer, SCNet) lavora
 | non riportato | non riportato (confronto generativo e discriminativo) | arXiv, 2026 | https://arxiv.org/html/2606.02913v1 |
 | non riportato | VoiceFixer | arXiv 2109.13731 | https://arxiv.org/abs/2109.13731 |
 | non riportato | Miipher | arXiv 2303.01664 | https://arxiv.org/abs/2303.01664 |
+| M. Wortsman, G. Ilharco, J. W. Kim, M. Li, S. Kornblith, R. Roelofs, R. Gontijo-Lopes, H. Hajishirzi, A. Farhadi, H. Namkoong, L. Schmidt | Robust fine-tuning of zero-shot models | CVPR, 2022, pp. 7959-7971 | https://arxiv.org/abs/2109.01903 |
 
 ## 14. Metriche di qualità
 

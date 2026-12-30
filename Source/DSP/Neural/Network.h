@@ -64,6 +64,8 @@ struct NetworkModel
 
     /** Returns null and a reason when the data is damaged, unknown, or its own check fails. Not for the audio thread. */
     [[nodiscard]] static std::shared_ptr<const NetworkModel> load (const void* data, std::size_t size, std::string& error);
+    /** How many weights a file holds, without reading one of them; 0 if it is no network. */
+    [[nodiscard]] static int weightsIn (const void* data, std::size_t size);
 
     Kind kind = Kind::Band;
     std::string task, description;

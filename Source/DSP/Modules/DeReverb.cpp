@@ -134,9 +134,7 @@ void DeReverb::reset() noexcept
     self.reset();
     phase = step = steps = minimumCount = minimumAt = 0;
     midPower = sidePower = 0.0f;
-    levelIn = levelOut = loudest = 0.0;
-    makeup = 1.0;
-    spoken = 0;
+    levels.fill ({});
     recent = {};
     reported = 0;
     heardLate = heardAll = 0.0;
@@ -330,44 +328,59 @@ double DeReverb::spokenPower (const float* re, const float* im) const noexcept
     return s;
 }
 
-double DeReverb::spokenPower (const SpectralFrame& frame) const noexcept
+std::array<double, kMaxChannels> DeReverb::spokenPower (const SpectralFrame& frame) const noexcept
 {
-    double s = 0.0;
+    std::array<double, kMaxChannels> s {};
     for (int c = 0; c < frame.channels; ++c)
-        s += spokenPower (frame.re[(std::size_t) c], frame.im[(std::size_t) c]);
+        s[(std::size_t) c] = spokenPower (frame.re[(std::size_t) c], frame.im[(std::size_t) c]);
     return s;
 }
 
-void DeReverb::keepLevel (SpectralFrame& frame, double before) noexcept
+void DeReverb::keepLevel (SpectralFrame& frame, std::array<double, kMaxChannels> before) noexcept
 {
     const auto& p = *frame.context->params;
     if (p.version() < 4 || ! p.on (Param::ReverbLevel))
     {
-        makeup = 1.0;
+        for (auto& l : levels)
+            l.makeup = 1.0;
         return;
     }
     if (frame.wantDetector)
         return; // what is heard there is what was taken out: it says nothing about the voice
-    const double after = spokenPower (frame);
-    loudest = std::max (after, loudest * layout.coefficient (4.0));
-    if (after > 0.01 * loudest && after * norm > 1.0e-10)
+    auto after = spokenPower (frame);
+    const bool apart = frame.channels == 2 && (ChannelMode) p.choice (commonParam (ModuleId::DeReverb, Common::Channels)) == ChannelMode::DualMono;
+    if (! apart)
     {
-        // A mean of everything at first, then of the last three seconds of speech.
-        const double a = std::min ((double) layout.coefficient (3.0), 1.0 - 1.0 / (double) ++spoken);
-        spoken = std::min (spoken, 1 << 20);
-        levelIn = before + a * (levelIn - before);
-        levelOut = after + a * (levelOut - after);
+        before[0] += before[1];
+        after[0] += after[1];
     }
-    double goal = 1.0;
-    if (spoken * layout.hopSeconds() > 0.1 && levelOut > 0.0)
-        goal = std::clamp (std::sqrt (levelIn / levelOut), 1.0, 2.8184); // 9 dB
-    makeup = goal + layout.coefficient (0.4) * (makeup - goal);
-    for (int c = 0; c < frame.channels; ++c)
-        for (int k = 0; k < bins; ++k)
+    // Somebody who listens to the difference wants to hear the room. A voice that has become louder would be in it as well.
+    const bool compared = p.on (Param::Delta) || (Listen) p.choice (commonParam (ModuleId::DeReverb, Common::Listen)) != Listen::Off;
+    for (int d = 0; d < (apart ? 2 : 1); ++d)
+    {
+        auto& l = levels[(std::size_t) d];
+        const double was = before[(std::size_t) d], is = after[(std::size_t) d];
+        l.loudest = std::max (is, l.loudest * layout.coefficient (4.0));
+        if (is > 0.01 * l.loudest && is * norm > 1.0e-10)
         {
-            frame.re[(std::size_t) c][k] *= (float) makeup;
-            frame.im[(std::size_t) c][k] *= (float) makeup;
+            // A mean of everything at first, then of the last three seconds of speech.
+            const double a = std::min ((double) layout.coefficient (3.0), 1.0 - 1.0 / (double) ++l.spoken);
+            l.spoken = std::min (l.spoken, 1 << 20);
+            l.in = was + a * (l.in - was);
+            l.out = is + a * (l.out - is);
         }
+        double goal = 1.0;
+        if (l.spoken * layout.hopSeconds() > 0.1 && l.out > 0.0)
+            goal = std::clamp (std::sqrt (l.in / l.out), 1.0, 2.8184); // 9 dB
+        l.makeup = goal + layout.coefficient (0.4) * (l.makeup - goal);
+        if (! compared)
+            for (int c = d; c < (apart ? d + 1 : frame.channels); ++c)
+                for (int k = 0; k < bins; ++k)
+                {
+                    frame.re[(std::size_t) c][k] *= (float) l.makeup;
+                    frame.im[(std::size_t) c][k] *= (float) l.makeup;
+                }
+    }
 }
 
 void DeReverb::processFrame (SpectralFrame& frame) noexcept
@@ -380,7 +393,7 @@ void DeReverb::processFrame (SpectralFrame& frame) noexcept
         linearStage (frame);
     else if (engine == 0 || ! stage.ready())
     {
-        const double before = spokenPower (frame);
+        const auto before = spokenPower (frame);
         repair (frame);
         keepLevel (frame, before);
     }
@@ -434,9 +447,9 @@ void DeReverb::together (SpectralFrame& frame, double reductionDb, bool predict)
             frame.re[i][k] = limit * re[i][k] + wet * frame.re[i][k];
             frame.im[i][k] = limit * im[i][k] + wet * frame.im[i][k];
         }
-    double before = 0.0;
+    std::array<double, kMaxChannels> before {};
     for (int c = 0; c < frame.channels; ++c)
-        before += spokenPower (re[(std::size_t) c], im[(std::size_t) c]);
+        before[(std::size_t) c] = spokenPower (re[(std::size_t) c], im[(std::size_t) c]);
     finish (frame, bins, re, im); // the meter shows what was taken out, whatever is given back
     keepLevel (frame, before);
 }

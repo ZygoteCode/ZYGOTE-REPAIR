@@ -50,8 +50,9 @@ public:
     void predict (int output, float* re, float* im) const noexcept;
     /** True when the current frame is one that update() uses (every `spacing` frames). */
     [[nodiscard]] bool updates() const noexcept { return phase == 0; }
-    /** Adapts to the current frame of the outputs; weight: per bin, 1 / power of the wanted signal. */
-    void update (const float* const* re, const float* const* im, int outputs, const float* weight, float scale) noexcept;
+    /** Adapts to the current frame of the outputs; weight: per bin, 1 / power of the wanted signal. absent: outputs of which this frame says nothing (they were cut, or a gate has closed). The outputs
+        share what is known about the inputs, which goes on; so such an output is told what its filter expects, and the filter stays as it is. */
+    void update (const float* const* re, const float* const* im, int outputs, const float* weight, float scale, const std::array<bool, kMaxChannels>& absent = {}) noexcept;
     /** Ends the frame. */
     void advance() noexcept;
 
@@ -69,6 +70,7 @@ private:
         std::vector<float> crossRe, crossIm;   // weighted correlation of the inputs with this output
         std::vector<float> total;              // weighted power of this output
         std::vector<float> evidence;           // F statistic: 1 when only chance explains it
+        std::vector<float> share;              // of its power that the filter explains
         std::vector<float> trust;              // 0..1, from the evidence of the neighbourhood
     };
     /** Delay of a tap in units of the spacing. */

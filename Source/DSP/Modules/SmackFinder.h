@@ -2,6 +2,7 @@
 
 #include "DSP/Core/FastMath.h"
 #include "DSP/Core/Simd.h"
+#include "DSP/Core/Tune.h"
 #include "DSP/Modules/MouthSmack.h"
 
 #include <algorithm>
@@ -52,11 +53,14 @@ public:
             whole += s / (float) kPool;
         loud = std::max (loud - (float) (5.0 * seconds * kPool), fastPowerToDb (whole));
         const float top = std::max (loud, -90.0f);
+        // It learned from recordings with a room in them. Behind a gate, between two regions or in front of a take there is none, and there it missed two smacks of three: so it hears a faint one
+        // under everything. Nothing of it reaches the recording.
+        const float room = fastDbToPower (top - (float) ZR_TUNED (msFill, 35.0)) / (float) kLevels;
         auto& now = input[(std::size_t) (at & kMask)];
         for (std::size_t b = 0; b < kUsed; ++b)
         {
-            now[b] = std::clamp ((fastPowerToDb (most[b]) - top) / 20.0f, -4.0f, 1.5f);
-            now[kUsed + b] = std::clamp ((fastPowerToDb (sum[b] / (float) kPool) - top) / 20.0f, -4.0f, 1.5f);
+            now[b] = std::clamp ((fastPowerToDb (most[b] + room) - top) / 20.0f, -4.0f, 1.5f);
+            now[kUsed + b] = std::clamp ((fastPowerToDb (sum[b] / (float) kPool + room) - top) / 20.0f, -4.0f, 1.5f);
         }
         const auto& w = quick ? kQuick : kFull;
         layer<mouthsmack::kInputs> (w[0], mouthsmack::kDilation[0], input, hidden[0], false);
