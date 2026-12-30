@@ -2,7 +2,10 @@
 
     python Analysis/Python/presets.py build [part/parts] [name=text] [plain | networks]
                                                                         searches the settings, writes Presets/parts/*.json
-                                                                        (only those without, or with modules that have a network)
+                                                                        (only those without, or with modules that have a network;
+                                                                        only=3,17: these situations, also where they are there already)
+    python Analysis/Python/presets.py measure [part/parts]              the settings stay, their figures are taken again on the same
+                                                                        recordings (after new networks); says what got worse
     python Analysis/Python/presets.py join                              Presets/factory.json and docs/validation/preset_results.md
 
 Every preset belongs to a situation: a kind of voice with a kind of damage (zr/situations.py). Its settings are searched on
@@ -47,13 +50,14 @@ GRID = {
     "wind": [dict(windReduction=r) for r in (20, 30, 40)],
     "plosive": [dict(plosiveSensitivity=s) for s in (40, 50, 65)],
     "bleed": [dict(bleedStrength=s, bleedLeakage=l) for s, l in ((60, 20), (60, 40), (75, 40))],
-    "mouth": [dict(mouthSensitivity=s) for s in (40, 50, 65)],
+    # Nothing to search: the smacks of these recordings are made by a computer. The middle was set on 183 smacks of real people and on their words, which have to stay.
+    "mouth": [dict(mouthSensitivity=50)],
     "breath": [dict(breathMode="Natural", breathReduction=r) for r in (10, 18, 26)] + [dict(breathMode="Remove", breathReduction=18)],
     "ess": [dict(essTarget=t) for t in (-6, -9, -12, -15)],
     "clip": [{}],
 }
 ENGINE = {"noise": ("noiseMode", ("Voice", "Neural", "Hybrid"), "De-Noise"), "reverb": ("reverbEngine", ("DSP", "Neural", "Hybrid"), "De-Reverb"), "wind": ("windEngine", ("DSP", "Neural", "Hybrid"), "De-Wind"), "plosive": ("plosiveEngine", ("Spectral", "Neural"), "De-Plosive"),
-          "bleed": ("bleedModel", ("Reference", "Reference + Neural"), "De-Bleed"), "clip": ("clipMethod", ("Autoregressive", "Hybrid", "Neural"), "De-Clip"), "mouth": ("mouthEngine", ("Neural", "Neural Repair"), "Mouth De-Click")}
+          "bleed": ("bleedModel", ("Reference", "Reference + Neural"), "De-Bleed"), "clip": ("clipMethod", ("Autoregressive", "Hybrid", "Neural"), "De-Clip"), "mouth": ("mouthEngine", ("Neural Repair",), "Mouth De-Click")}
 # How the gentle and the strong version follow from the best one.
 LESS = {"noiseReduction": 0.4, "reverbAmount": 0.7, "reverbTail": 0.45, "windReduction": 0.5, "breathReduction": 0.6, "bleedLeakage": 0.5, "bleedStrength": 0.8, "humReduction": 0.6, "clipStrength": 0.8, "essRange": 0.65, "plosiveReduction": 0.6, "mouthReduction": 0.4}
 MORE = {"noiseReduction": 1.4, "reverbAmount": 1.3, "reverbTail": 1.4, "windReduction": 1.4, "breathReduction": 1.6, "bleedLeakage": 1.45, "bleedStrength": 1.25, "essRange": 1.4}
@@ -278,8 +282,7 @@ def build(p, bench, seed, known=None):
     scenes = list(bench.pool.map(_scene, [(p["situation"], seed + 13 * i) for i in range(8)]))
     search, check = scenes[:4], scenes[4:]
     votes = {}
-    # An S that is too strong costs no votes (4.47 of 5, as much as the clean voice): De-Ess alone is judged as before.
-    spoken = not {"sing", "whisper"} & set(p["situation"].split()) and p["modules"] != ["ess"]
+    spoken = is_spoken(p)
     base = {**{m + "On": 1 for m in p["modules"]}, **p["fixed"]}
     # The usual middle first, then one module after the other: its amounts, then its engine.
     for m in p["modules"]:
@@ -340,9 +343,12 @@ def build(p, bench, seed, known=None):
     deep = any(base.get(ENGINE[m][0]) in ("Neural", "Hybrid") for m in ("noise", "reverb", "wind") if m in p["modules"]) and "quality" not in base
     if deep and versions[2][0] == " - Strong" and all(versions[2][1].get(k) == base.get(k) for k in set(versions[2][1]) | set(base)):
         versions[2] = (" - Best Quality", dict(base, quality="Studio"))
-    r, came, reports = bench.run([v for _, v in versions], check, votes)
-    best = worth(r[0], spoken)
-    out = []
+    return figures(p, versions, spoken, *bench.run([v for _, v in versions], check, votes))
+
+
+def figures(p, versions, spoken, r, came, reports):
+    """What a preset file holds of the settings of one situation (versions: suffix of the name, settings; the first one is the best) and of their measures (Bench.run)."""
+    base, best, out = versions[0][1], worth(r[0], spoken), []
     for (suffix, s), q, rep in zip(versions, r, reports):
         e, pq, es, lost, vote = (float(np.nanmean(q[:, k])) if np.isfinite(q[:, k]).any() else float("nan") for k in range(5))
         judged = spoken and np.isfinite(vote)
@@ -357,6 +363,39 @@ def build(p, bench, seed, known=None):
     return out
 
 
+def is_spoken(p):
+    """An S that is too strong costs no votes (4.47 of 5, as much as the clean voice): De-Ess alone is judged by PESQ, like singing and whispering, which the judges do not know."""
+    return not {"sing", "whisper"} & set(p["situation"].split()) and p["modules"] != ["ess"]
+
+
+def measured(p, bench, seed, rows):
+    """The settings of `rows` once more on the four recordings they were measured on."""
+    scenes = list(bench.pool.map(_scene, [(p["situation"], seed + 13 * i) for i in range(4, 8)]))
+    return figures(p, [(q["name"][len(p["name"]):], q["parameters"]) for q in rows], is_spoken(p), *bench.run([q["parameters"] for q in rows], scenes, {}))
+
+
+def compared(before, now):
+    """What a second look says about settings that stayed as they were: a line for each that got worse."""
+    out = []
+    for a, b in zip(before, now):
+        if not a["helps"] or a["same"]:
+            continue
+        why = []
+        if a["vote"] and b["vote"] and b["vote"][1] < a["vote"][1] - 0.05:
+            why.append(f"vote {a['vote'][1]:.2f} -> {b['vote'][1]:.2f}")
+        if not b["vote"] and b["pesq"] < a["pesq"] - 0.05:
+            why.append(f"PESQ {a['pesq']:+.2f} -> {b['pesq']:+.2f}")
+        if b["error"] < a["error"] - 0.5:
+            why.append(f"error {a['error']:+.1f} -> {b['error']:+.1f} dB")
+        if b["lost"] > a["lost"] + 0.2:
+            why.append(f"voice lost {a['lost']:.2f} -> {b['lost']:.2f} dB")
+        if not b["helps"]:
+            why.append("no help any more")
+        if why:
+            out.append(f"{b['name']}: {', '.join(why)}")
+    return out
+
+
 def _scene(a):
     return S.make(a[0], a[1], SECONDS)
 
@@ -364,7 +403,7 @@ def _scene(a):
 def main():
     if sys.argv[1] == "join":
         return join()
-    part, parts, name, kind, ready, again = 0, 1, None, None, None, None
+    part, parts, name, kind, ready, again, only, look = 0, 1, None, None, None, None, None, sys.argv[1] == "measure"
     for a in sys.argv[2:]:
         if a.startswith("name="):
             name = a[5:].lower()
@@ -374,10 +413,12 @@ def main():
             ready = set(a[5:].split(","))
         elif a.startswith("again="):  # numbers of situations whose best settings stay: their other versions are looked for again
             again = {int(v) for v in a[6:].split(",")}
+        elif a.startswith("only="):
+            only = {int(v) for v in a[5:].split(",")}
         elif "/" in a:
             part, parts = (int(v) for v in a.split("/"))
     (OUT / "parts").mkdir(parents=True, exist_ok=True)
-    todo = [(i, p) for i, p in enumerate(parse()) if (name is None or name in p["name"].lower()) and i % parts == part
+    todo = [(i, p) for i, p in enumerate(parse()) if (name is None or name in p["name"].lower()) and i % parts == part and (only is None or i in only)
             and (kind is None or any(m in ENGINE for m in p["modules"]) == (kind == "networks"))
             and (ready is None or set() < {m for m in p["modules"] if m in ENGINE} <= ready)]
     with ProcessPoolExecutor(int(os.environ.get("ZYREPAIR_WORKERS", "3"))) as pool:
@@ -386,9 +427,16 @@ def main():
         def one(a):
             i, p = a
             file = OUT / "parts" / f"{i:03d}.json"
-            if file.exists() and name is None and again is None or again is not None and i not in again:
-                return
             t0 = time.time()
+            if look:
+                if file.exists():
+                    before = json.loads(file.read_text())
+                    r = measured(p, bench, 5000 + 211 * i, before)
+                    file.write_text(json.dumps(r, indent=1))
+                    print(f"{i:3d} {p['name']:28s} " + " | ".join(f"{a['vote'][1]:.2f} -> {b['vote'][1]:.2f}" if a["vote"] and b["vote"] else f"PESQ {a['pesq']:+.2f} -> {b['pesq']:+.2f}" for a, b in zip(before, r)) + "".join(f"\n    WORSE {v}" for v in compared(before, r)), flush=True)
+                return
+            if file.exists() and name is None and again is None and only is None or again is not None and i not in again:
+                return
             r = build(p, bench, 5000 + 211 * i, json.loads(file.read_text())[0]["parameters"] if again and file.exists() else None)
             file.write_text(json.dumps(r, indent=1))
             print(f"{i:3d} {p['name']:28s} " + " | ".join((f"{q['vote'][0]:.2f} -> {q['vote'][1]:.2f} " if q["vote"] else "") + f"{q['error']:+5.1f} dB {q['pesq']:+.2f}{'' if q['helps'] else ' NO HELP'}{' same' if q['same'] else ''}" for q in r) + f"  {time.time() - t0:.0f} s", flush=True)

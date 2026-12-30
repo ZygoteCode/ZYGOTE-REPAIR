@@ -42,7 +42,7 @@ Notes
 - Latency depends on the modules in use and is reported to the host: 0 with De-Hum alone, 5 ms for the spectral
   modules in Live; with one network at work 32 ms in Balanced, 11 ms more with every further one.
   In Studio De-Noise, De-Reverb and De-Wind have deeper networks that look 64 ms ahead: 85 ms with one of them, 64 ms more with every further one.
-- Sessions saved with versions 0.1 and 0.2 open with the sound they had, and the MODELS tab says so (SOUND OF 0.2).
+- Sessions saved with versions 0.1, 0.2 and 0.3 open with the sound they had, and the MODELS tab says so (SOUND OF 0.3).
   To hear the present networks open that page and set SOUND OF to Current.
 - The neural networks run on the processor; no graphics card is needed.
 - The binaries are not code-signed. No Visual C++ redistributable is required.

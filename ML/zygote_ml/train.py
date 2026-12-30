@@ -317,12 +317,13 @@ class Trainer:
     def fair(v):
         """A limit that can be kept. Until 0.3 it was the share the reference had lost, and nothing beyond it: 0.22 % of the places above 2.5 kHz in De-Wind, where 0.12 and 0.29 % are the same thing twice. The
         price fought for that tenth of a percent all night long, against the critic and everything else; validation, at the beginning, at its best and at the end of the runs of 0.3: De-Reverb, where no
-        limit was reached, 0.564, 0.508, 0.508; De-Wind 0.852, 0.827 (minute 4 of 30), 0.848; De-Noise 1.939, 1.912 (minute 40 of 60), 2.017. So half a percent more may go of words. What is lost of
-        laughs and coughs hangs on a handful of them (the same network 2.9 % on one set of scenes, 1.1 % on another): there none of the four regions is held to less than one and a half times their mean,
-        and two percent more may go."""
+        limit was reached, 0.564, 0.508, 0.508; De-Wind 0.852, 0.827 (minute 4 of 30), 0.848; De-Noise 1.939, 1.912 (minute 40 of 60), 2.017. So 0.3 percent more may go of words. What is lost of
+        laughs and coughs hangs on a handful of them (the same network 2.9 % on one set of scenes, 1.1 % on another): there none of the four regions is held to less than 1.2 times their mean,
+        and one percent more may go. (De-Wind of 0.4 in Balanced still had half a percent, one and a half times, and two: it used all of it, and lost 2.9 % of what could be heard instead of 2.0, for votes
+        of 3.02 instead of 2.52 at telephones outdoors.)"""
         v = v.clone()
-        v[:4] += 0.005
-        v[4:] = v[4:].clamp(min=1.5 * float(v[4:].mean())) + 0.02
+        v[:4] += 0.003
+        v[4:] = v[4:].clamp(min=1.2 * float(v[4:].mean())) + 0.01
         return v
 
     @staticmethod
@@ -337,7 +338,9 @@ class Trainer:
         long as more of it is lost than the network of the release before loses, and falls when there is room (a dual ascent; Platt & Barr 1988). Scenes differ: over fifty pieces what
         is lost wavers by a third, and the price ran after that; over two hundred it follows the network. But a price alone comes too late: when the critic came in half way, more was
         lost than allowed until the end (27 December 2026: in wind 14 % instead of 10). So what the last forty pieces lose too much pushes at once, and the price remembers (a
-        proportional part beside the integral one; Stooke, Achiam, Abbeel 2020). It rises faster than it falls: the condition is a limit, not a goal.
+        proportional part beside the integral one; Stooke, Achiam, Abbeel 2020). It rises faster than it falls: the condition is a limit, not a goal. The network answers after some hundred steps; with
+        0.15 instead of 0.06 below the price swung between 1 and 8 every eight minutes, and the validation with it by 3 %. And it answers the less the lower the learning rate is: in the last ten minutes of
+        De-Wind the price ran from 2 to 8 over a tenth of a percent while the network could hardly move any more, and only the haze came back. So the price moves with the learning rate.
         What counts is in how many places something was heard. Laughs and coughs are one place in fifty: a single long one that was lost sent their price to its end, 20, and there it
         stayed for the rest of the night (De-Noise of 0.3 stopped getting better at minute 40 of 60). So every class begins with ENOUGH places in which exactly as much was lost as is allowed: a few
         places say little against them. No price goes beyond 8, that of laughs and coughs not beyond 3: the losses know them as well."""
@@ -345,7 +348,8 @@ class Trainer:
             return
         limit = self.allowed.clamp(min=0.002)
         slow, quick = ((t[2] + n * limit) / (t[1] + n) / limit - 1 for t, n in ((self.running, self.ENOUGH), (self.quick, self.ENOUGH / 2)))
-        self.price = torch.minimum((self.price * torch.exp(0.15 * slow.clamp(-0.5, 1))).clamp(min=0.2), self.DEAREST.to(self.price))
+        gain = 0.06 * self.rate() / self.a.lr
+        self.price = torch.minimum((self.price * torch.exp(gain * slow.clamp(-0.5, 1))).clamp(min=0.2), self.DEAREST.to(self.price))
         self.push = self.price * (1 + 2 * quick.clamp(0, 1))
 
     def weights(self):
